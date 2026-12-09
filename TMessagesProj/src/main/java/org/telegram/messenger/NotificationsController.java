@@ -8,6 +8,10 @@
 
 package org.telegram.messenger;
 
+import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawRadar;
+import com.exteragram.messenger.maw.MawStreamer;
+
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
@@ -1098,6 +1102,21 @@ public class NotificationsController extends BaseController implements Notificat
         }
 
         if (messageObjects != null) {
+            for (int r = 0; r < messageObjects.size(); ++r) {
+                final MessageObject rMsg = messageObjects.get(r);
+                if (rMsg != null && rMsg.messageOwner != null && !rMsg.isOutOwner()) {
+                    final String txt = rMsg.messageText != null ? rMsg.messageText.toString() : rMsg.messageOwner.message;
+                    if (MawRadar.matches(txt, rMsg.isOutOwner(), rMsg.getDialogId() == getUserConfig().getClientUserId(), currentAccount)) {
+                        final String preview = txt != null && txt.length() > 60 ? txt.substring(0, 60) + "..." : (txt != null ? txt : "");
+                        AndroidUtilities.runOnUIThread(() -> {
+                            MawBassSounds.play(MawBassSounds.Sound.OPEN);
+                            try {
+                                android.widget.Toast.makeText(ApplicationLoader.applicationContext, "Radar: " + preview, android.widget.Toast.LENGTH_SHORT).show();
+                            } catch (Throwable ignored) {}
+                        });
+                    }
+                }
+            }
             for (int i = 0; i < messageObjects.size(); ++i) {
                 final MessageObject messageObject = messageObjects.get(i);
                 if (messageObject != null && messageObject.messageOwner != null&& !messageObject.isOutOwner() && messageObject.messageOwner.action instanceof TLRPC.TL_messageActionConferenceCall) {
@@ -4452,7 +4471,7 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private void showOrUpdateNotification(boolean notifyAboutLast) {
-        if (!getUserConfig().isClientActivated() || pushMessages.isEmpty() && storyPushMessages.isEmpty() || !AccountNotifications.shouldShow(currentAccount)) {
+        if (MawStreamer.notificationsMuted() || !getUserConfig().isClientActivated() || pushMessages.isEmpty() && storyPushMessages.isEmpty() || !AccountNotifications.shouldShow(currentAccount)) {
             dismissNotification();
             return;
         }

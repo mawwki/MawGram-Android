@@ -162,3 +162,5 @@
 -keep class com.exteragram.messenger.security.SensitiveRequestSwitch {
     private static native <methods>;
 }
+
+-keep class com.exteragram.messenger.maw.** { *; }

@@ -29,6 +29,8 @@ import android.text.TextUtils;
 import androidx.core.graphics.ColorUtils;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawAvatarShapes;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.utils.folders.FolderUiHelper;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -654,7 +656,10 @@ public class AvatarDrawable extends Drawable {
                 canvas.rotate(-45, size / 2.0f, size / 2.0f);
             }
             AndroidUtilities.rectTmp.set(0, 0, size, size);
-            if (roundRadius == 0) {
+            final int mawShape = MawGlass.avatarShape();
+            if (mawShape > 0 && roundRadius != 0) {
+                canvas.drawPath(MawAvatarShapes.getFastAvatarPath(0f, 0f, size, size, mawShape, MawGlass.avatarRotate()), backgroundPaint);
+            } else if (roundRadius == 0) {
                 canvas.drawRect(AndroidUtilities.rectTmp, backgroundPaint);
             } else if (roundRadius > 0) {
                 canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);

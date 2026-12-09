@@ -160,6 +160,9 @@ import com.exteragram.messenger.plugins.utils.MenuContextBuilder;
 import com.exteragram.messenger.profilecolor.ProfileColorTheme;
 import com.exteragram.messenger.profilecolor.ProfilePhotoFade;
 import com.exteragram.messenger.regdate.RegDateController;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawLiteGram;
+import com.exteragram.messenger.maw.ui.MawMainPreferencesActivity;
 import com.exteragram.messenger.preferences.MainPreferencesActivity;
 import com.exteragram.messenger.preferences.utils.SettingsRegistry;
 import com.exteragram.messenger.utils.AppUtils;
@@ -1478,7 +1481,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 paint.setColor(currentColor);
                 updateBackgroundPaint();
                 final float progressToGradient = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * hasColorAnimated.set(hasColorById);
-                if (progressToGradient < 1) {
+                if (progressToGradient < 1 && !(MawGlass.unifiedBackground() && !hasColorById)) {
                     canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
                 }
                 if (progressToGradient > 0) {
@@ -1520,7 +1523,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     canvas.drawRect(0, y1, getMeasuredWidth(), Math.min(v, mediaTop), gapPaint);
                 }
             }
-            if (y1 > 0) {
+            if (y1 > 0 && !MawGlass.unifiedBackground()) {
                 var a = calculateHeaderExtraDiff() * (playProfileAnimation == 0 ? 1.0f : avatarAnimationProgress);
                 if (a > 0) {
                     paint.setColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundGray), a));
@@ -3288,6 +3291,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             did = 0;
         }
         fragmentView = new NestedFrameLayout(context) {
+            {
+                setWillNotDraw(false);
+            }
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                MawGlass.paintUnifiedWindowBackground(canvas, this);
+                super.onDraw(canvas);
+            }
 
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
@@ -4820,7 +4832,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 fragment.setInfo(chatInfo);
                 presentFragment(fragment);
             } else if (position == exteraRow) {
-                presentFragment(new MainPreferencesActivity());
+                presentFragment(new MawMainPreferencesActivity());
             } else if (position == notificationRow) {
                 presentFragment(new NotificationsSettingsActivity());
             } else if (position == privacyRow) {
@@ -8637,7 +8649,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         sharedMediaLayout.setPagesInsets(tabsTop,
             pagesOverscanTop,
             BaseFragmentSimpleGlass.getOverscan(navigationBarHeight),
-            navigationBarHeight + additionNavigationBarHeight + MainTabsUiHelper.getFloatingTabsPadding(hasMainTabs));
+            navigationBarHeight + (hasMainTabs ? Math.max(additionNavigationBarHeight, dp(76)) : additionNavigationBarHeight) + MainTabsUiHelper.getFloatingTabsPadding(hasMainTabs));
         // the blur fades out towards its bottom: the subtitle at the bottom of the header row is above the fade, and
         // over the media the tabs and the player are on the blur; both blurs are the same, they take each other's place
         headerBlurBaseHeight = headerHeight + dp(44);
@@ -11553,20 +11565,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 devicesRow = rowCount++;
                 languageRow = rowCount++;
                 devicesSectionRow = rowCount++;
-                if (!getMessagesController().premiumFeaturesBlocked()) {
+                if (!getMessagesController().premiumFeaturesBlocked() && !MawLiteGram.hidePremium()) {
                     premiumRow = rowCount++;
                 }
-                if (getMessagesController().starsPurchaseAvailable()) {
+                if (getMessagesController().starsPurchaseAvailable() && !MawLiteGram.hideStars()) {
                     starsRow = rowCount++;
                 }
                 StarsController.getInstance(currentAccount, true).getBalance();
-                if (BuildVars.isBetaApp() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive()))) {
+                if (!MawLiteGram.hideWallet() && (BuildVars.isBetaApp() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive())))) {
                     tonRow = rowCount++;
                 }
-                if (!getMessagesController().premiumFeaturesBlocked()) {
+                if (!getMessagesController().premiumFeaturesBlocked() && !MawLiteGram.hideBusiness()) {
                     businessRow = rowCount++;
                 }
-                if (!getMessagesController().premiumPurchaseBlocked()) {
+                if (!getMessagesController().premiumPurchaseBlocked() && !MawLiteGram.hideGifts()) {
                     premiumGiftingRow = rowCount++;
                 }
                 if (premiumRow >= 0 || starsRow >= 0 || tonRow >= 0 || businessRow >= 0 || premiumGiftingRow >= 0) {
@@ -14837,7 +14849,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         if (IconManager.INSTANCE.isBasePackOnly(IconPackType.DEFAULT))
                             textCell.setImageLeft(23);
                     } else if (position == exteraRow) {
-                        textCell.setTextAndIcon(LocaleController.getString(R.string.Preferences), R.drawable.extera_outline, true);
+                        textCell.setTextAndIcon("MawGram", R.drawable.msg_settings, true);
                     } else if (position == notificationRow) {
                         textCell.setTextAndIcon(LocaleController.getString(R.string.NotificationsAndSounds), R.drawable.msg2_notifications, true);
                     } else if (position == privacyRow) {

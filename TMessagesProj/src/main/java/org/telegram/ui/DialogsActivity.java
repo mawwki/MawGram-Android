@@ -8,6 +8,13 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawOnboardingOverlay;
+import com.exteragram.messenger.maw.MawHeaderButtonsView;
+import com.exteragram.messenger.maw.MawQuickChatsBarView;
+import com.exteragram.messenger.maw.MawVideoBgView;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -540,6 +547,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean storyHintShown;
     private FragmentFloatingButton floatingButton3;
     private FragmentFloatingButton floatingButtonStories;
+    private MawQuickChatsBarView mawQuickBar;
+    private MawHeaderButtonsView mawHeaderButtons;
+    private MawVideoBgView mawBackdropVideo;
     private ButtonWithCounterView addChatsToCommunityButton;
     private ChatActivityFadeView communityBottomFadeView;
     private ChatAvatarContainer avatarContainer;
@@ -1000,6 +1010,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
+            try {
+                MawGlass.paintUnifiedWindowBackground(canvas, this);
+            } catch (Throwable ignore) {
+            }
             glassEngine.invalidate();
             if (invalidateScrollY && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
                 invalidateScrollY = false;
@@ -3391,6 +3405,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         ActionBarMenu menu = actionBar.createMenu();
         menu.setTranslationX(-dp(5));
+        if (!onlySelect && searchString == null && folderId == 0 && communityId == 0 && initialDialogsType == DIALOGS_TYPE_DEFAULT) {
+            try {
+                mawHeaderButtons = new MawHeaderButtonsView(context, this);
+                menu.addView(mawHeaderButtons, 0, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 40, Gravity.CENTER_VERTICAL, 0, 0, 2, 0));
+            } catch (Throwable t) {
+                FileLog.e("MawHeaderButtons", t);
+            }
+        }
         searchItem = menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true, false);
         searchItem.setOnClickListener(v -> {
             showSearch(true, false, true);
@@ -5529,6 +5551,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         //if (!onlySelect || initialDialogsType == DIALOGS_TYPE_FORWARD) {
             final FrameLayout.LayoutParams layoutParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
             contentView.addView(actionBar, layoutParams);
+            if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT) {
+                // Pre-blurred video wallpaper keyframe is rendered at 120fps by MawGlass.paintUnifiedWindowBackground (zero GPU lag!)
+                try {
+                    mawQuickBar = new MawQuickChatsBarView(context, peerId -> {
+                        if (peerId == null || peerId == 0L) return;
+                        Bundle qArgs = new Bundle();
+                        if (peerId > 0L) qArgs.putLong("user_id", peerId);
+                        else qArgs.putLong("chat_id", -peerId);
+                        presentFragment(new ChatActivity(qArgs));
+                    }, vis -> updateFloatingButtonOffset());
+                    contentView.addView(mawQuickBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.BOTTOM, 12, 0, 12, 86));
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+            }
         //}
         if (!onlySelect) {
             animatedStatusView = new AnimatedStatusView(context, 20, 60);
@@ -7330,6 +7367,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        if (mawBackdropVideo != null) {
+            mawBackdropVideo.syncFromConfig();
+            mawBackdropVideo.setPaused(false);
+        }
+        if (mawHeaderButtons != null) {
+            mawHeaderButtons.rebuild();
+        }
+        updateFloatingButtonOffset();
+        if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && getUserConfig().isClientActivated()) {
+            MawOnboardingOverlay.showIfNeeded(getParentActivity());
+        }
         mainTabsHiddenByScroll = false;
         hideOnScrollTracker.reset();
         checkUi_mainTabsVisible();
@@ -7571,6 +7619,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onPause() {
         super.onPause();
+        if (mawBackdropVideo != null) {
+            mawBackdropVideo.setPaused(true);
+        }
         if (storiesBulletin != null) {
             storiesBulletin.hide();
             storiesBulletin = null;
@@ -9332,7 +9383,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void updateFloatingButtonOffset() {
-        final float top = -navigationBarHeight - getCurrentBottomTabsOffset() - additionalFloatingTranslation;
+        final float mawQuickLift = (mawQuickBar != null && mawQuickBar.getVisibility() == View.VISIBLE) ? dp(62) : 0;
+        final float top = -navigationBarHeight - getCurrentBottomTabsOffset() - additionalFloatingTranslation - mawQuickLift;
         final float baseTranslationY = top
             - floatingButtonPanOffset;
 

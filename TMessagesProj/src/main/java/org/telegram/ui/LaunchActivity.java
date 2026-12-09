@@ -94,6 +94,11 @@ import androidx.core.view.ViewCompat;
 
 import com.exteragram.messenger.messageexport.ChatScreenshotExportBridge;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawConfig;
+import com.exteragram.messenger.maw.MawMotion;
+import com.exteragram.messenger.maw.MawOnboardingOverlay;
+import com.exteragram.messenger.maw.MawSplashOverlay;
 import com.exteragram.messenger.export.ui.ExportProgressSheet;
 import com.exteragram.messenger.export.ui.ExportUiHelper;
 import com.exteragram.messenger.player.PlayerLauncher;
@@ -542,6 +547,26 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         frameLayout.setClipToPadding(false);
         frameLayout.setClipChildren(false);
         setContentView(frameLayout);
+        frameLayout.post(() -> {
+            if (frameLayout != null) {
+                try {
+                    if (UserConfig.getInstance(currentAccount).isClientActivated()) {
+                        MawOnboardingOverlay.showIfNeeded(LaunchActivity.this);
+                    }
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+                try {
+                    if (MawMotion.splashEnabled()) {
+                        MawSplashOverlay mawSplash = new MawSplashOverlay(LaunchActivity.this);
+                        frameLayout.addView(mawSplash, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+                        mawSplash.bringToFront();
+                    }
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+            }
+        });
         rootAnimatedInsetsListener = new WindowAnimatedInsetsProvider(frameLayout);
         PipCoordinator.getInstance().onActivityCreate(this, createActivityVisibilityController(false));
 
@@ -7465,6 +7490,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         super.onResume();
+        MawMotion.applyPreferredRefreshRate(getWindow());
+        if (MawGlass.frameless() && getWindow() != null) {
+            getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        }
         WidgetMedia.onAppPaused(false);
         isResumed = true;
         PipCoordinator.getInstance().onActivityResume(this);

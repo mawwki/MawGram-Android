@@ -19,6 +19,10 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import com.exteragram.messenger.plugins.PluginsController
 import com.exteragram.messenger.plugins.ui.PluginsActivity
+import com.exteragram.messenger.maw.MawUpdater
+import com.exteragram.messenger.maw.ui.MawGlassPreferencesActivity
+import com.exteragram.messenger.maw.ui.MawMainPreferencesActivity
+import com.exteragram.messenger.maw.ui.MawMediaEffectsPreferencesActivity
 import com.exteragram.messenger.preferences.appearance.AppearancePreferencesActivity
 import com.exteragram.messenger.preferences.chats.ChatsPreferencesActivity
 import com.exteragram.messenger.preferences.components.CommunityCardCell
@@ -46,6 +50,9 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
 
     enum class PreferenceItem {
         HEADER_CELL,
+        MAW_GLASS_CATEGORY,
+        MAW_MEDIA_EFFECTS_CATEGORY,
+        MAW_HUB_CATEGORY,
         GENERAL_CATEGORY,
         APPEARANCE_CATEGORY,
         CHATS_CATEGORY,
@@ -88,6 +95,9 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
         items.add(UItem.asCustomShadow(headerSettingsCell, 198).setId(PreferenceItem.HEADER_CELL.id))
 
         items.add(UItem.asHeader(getString(R.string.Categories)))
+        items.add(uButton(PreferenceItem.MAW_GLASS_CATEGORY, "MawGram Glass & MD3E", R.drawable.msg_theme, linkAlias = "mawGlass"))
+        items.add(uButton(PreferenceItem.MAW_MEDIA_EFFECTS_CATEGORY, "Обои, печать, звуки и котики", R.drawable.msg_media, linkAlias = "mawEffects"))
+        items.add(uButton(PreferenceItem.MAW_HUB_CATEGORY, "Настройки MawGram (2x4)", R.drawable.msg_settings, linkAlias = "mawHub"))
         items.add(uButton(PreferenceItem.GENERAL_CATEGORY, getString(R.string.General), R.drawable.msg_media, linkAlias = "general"))
         items.add(uButton(PreferenceItem.APPEARANCE_CATEGORY, getString(R.string.Appearance), R.drawable.msg_theme, linkAlias = "appearance"))
         items.add(uButton(PreferenceItem.CHATS_CATEGORY, getString(R.string.SearchAllChatsShort), R.drawable.msg_discussion, linkAlias = "chats"))
@@ -96,19 +106,7 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
         items.add(UItem.asShadow())
 
         items.add(UItem.asHeader(getString(R.string.Links)))
-        val community = findCommunity()
-        val linkedPeers = community?.let { messagesController.getChatFull(it.id)?.linked_peers }
-        val chat = community ?: findChannel()
-        val title = chat?.title ?: getString(R.string.exteraAppName)
-        val subtitle = if (linkedPeers.isNullOrEmpty()) "@$CHANNEL_USERNAME · @$FORUM_USERNAME" else formatPluralString("CommunityWithChats", linkedPeers.size)
-        items.add(
-            CommunityCardCell.Factory.of(PreferenceItem.COMMUNITY.id, chat, title, subtitle)
-                .setLinkAlias("community", this)
-                .setLinkAlias("channel", this)
-                .setLinkAlias("chat", this)
-        )
-        items.add(uButton(PreferenceItem.CROWDIN, getString(R.string.Crowdin), R.drawable.msg_translate, "Crowdin", linkAlias = "crowdin"))
-        items.add(uButton(PreferenceItem.SOURCE_CODE, getString(R.string.SourceCode), R.drawable.msg_delete, "GitHub", showDivider = false, linkAlias = "sourceCode"))
+        items.add(uButton(PreferenceItem.SOURCE_CODE, "MawGram GitHub", R.drawable.msg_link, "mawwki/MawGram-Android", showDivider = false, linkAlias = "sourceCode"))
         items.add(UItem.asShadow())
     }
 
@@ -116,7 +114,10 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
         if (item.id <= 0 || item.id > PreferenceItem.entries.size) return
         val clickedItem = PreferenceItem.entries[item.id - 1]
         when (clickedItem) {
-            PreferenceItem.HEADER_CELL -> if (!BuildVars.PM_BUILD) (parentActivity as? LaunchActivity)?.checkAppUpdate(true)
+            PreferenceItem.HEADER_CELL -> parentActivity?.let { MawUpdater.showUpdateDialog(it) }
+            PreferenceItem.MAW_GLASS_CATEGORY -> presentFragment(MawGlassPreferencesActivity())
+            PreferenceItem.MAW_MEDIA_EFFECTS_CATEGORY -> presentFragment(MawMediaEffectsPreferencesActivity())
+            PreferenceItem.MAW_HUB_CATEGORY -> presentFragment(MawMainPreferencesActivity())
             PreferenceItem.GENERAL_CATEGORY -> presentFragment(GeneralPreferencesActivity())
             PreferenceItem.APPEARANCE_CATEGORY -> presentFragment(AppearancePreferencesActivity())
             PreferenceItem.CHATS_CATEGORY -> presentFragment(ChatsPreferencesActivity())
@@ -133,7 +134,7 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
                 }
             }
             PreferenceItem.CROWDIN -> Browser.openUrl(parentActivity, "https://crowdin.com/project/exteralocales")
-            PreferenceItem.SOURCE_CODE -> Browser.openUrl(parentActivity, "https://github.com/exteraSquad/exteraGram")
+            PreferenceItem.SOURCE_CODE -> Browser.openUrl(parentActivity, "https://github.com/mawwki/MawGram-Android")
         }
     }
 

@@ -67,6 +67,8 @@ import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.GlassOutlineStyle;
 import com.exteragram.messenger.config.BottomNavigationBar;
 import com.exteragram.messenger.debug.DebugActivity;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.ui.MawMainPreferencesActivity;
 import com.exteragram.messenger.preferences.MainPreferencesActivity;
 import com.exteragram.messenger.utils.AppUtils;
 import com.exteragram.messenger.utils.ui.tabs.HideOnScrollTracker;
@@ -294,6 +296,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView = new SizeNotifierFrameLayout(context) {
             @Override
             protected void dispatchDraw(Canvas canvas) {
+                try {
+                    MawGlass.paintUnifiedWindowBackground(canvas, this);
+                } catch (Throwable ignore) {
+                }
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
                 super.dispatchDraw(canvas);
@@ -381,7 +387,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
         listView.setSections();
-        listView.setSectionsDrawBackground(true);
+        listView.setSectionsDrawBackground(!MawGlass.unifiedBackground());
         BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight + MainTabsUiHelper.getFloatingTabsPadding(hasMainTabs));
         listView.setClipToPadding(false);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -852,7 +858,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         }
 
-        items.add(SettingCell.Factory.of(-1, 0xFFE83030, 0xFFE83030, Theme.isCurrentThemeMonet() ? R.drawable.ic_foreground_solid : R.drawable.ic_foreground, getString(R.string.Preferences)));
+        items.add(SettingCell.Factory.of(-1, MawGlass.accentColor(), MawGlass.accentColor(), R.drawable.ic_mawgram_settings, "MawGram"));
 
         items.add(UItem.asShadow(null));
 
@@ -992,7 +998,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         switch (item.id) {
             case -1:
-                presentSettingFragment(new MainPreferencesActivity());
+                presentSettingFragment(new MawMainPreferencesActivity());
                 break;
             case 1:
                 presentSettingFragment(new UserInfoActivity());
@@ -1544,7 +1550,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     item.subtext,
                     item.textValue
                 );
-                cell.getIconView().setScaleType(item.id == -1 ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.CENTER);
+                cell.getIconView().setScaleType(ImageView.ScaleType.CENTER);
             }
 
             public static UItem of(int id, int iconColorTop, int iconColorBottom, int icon, CharSequence title) {

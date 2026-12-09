@@ -8,6 +8,8 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawAyuController;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
@@ -1382,6 +1384,24 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
         //messageObject.messageOwner.destroyTime = (int) (System.currentTimeMillis() / 1000 + ConnectionsManager.getInstance().getTimeDifference()) + 4;
 
         ignoreDelete = messageObject.messageOwner.ttl == 0x7FFFFFFF;
+        if (MawAyuController.ttlSaverEnabled() && messageObject.messageOwner != null) {
+            final MessageObject ttlMsg = messageObject;
+            final int ttlAcc = currentAccount;
+            org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                try {
+                    java.io.File src = FileLoader.getInstance(ttlAcc).getPathToMessage(ttlMsg.messageOwner);
+                    if (src != null && src.exists()) {
+                        String ext = ttlMsg.isVideo() ? "mp4" : "jpg";
+                        java.io.File saved = MawAyuController.saveTtlMedia(src, String.valueOf(ttlMsg.getDialogId()), ttlMsg.getId(), ttlMsg.messageOwner.date, ext);
+                        if (saved != null) {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                try { android.widget.Toast.makeText(org.telegram.messenger.ApplicationLoader.applicationContext, "TTL сохранён: " + saved.getName(), android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+                            });
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            });
+        }
         this.onClose = onClose;
 
         currentProvider = provider;

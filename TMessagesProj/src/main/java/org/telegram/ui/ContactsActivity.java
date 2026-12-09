@@ -80,6 +80,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
+import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
@@ -421,6 +422,11 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         listViewAdapter.includeSearch = false;
 
         fragmentView = contentView = new SizeNotifierFrameLayout(context) {
+            @Override
+            protected void dispatchDraw(android.graphics.Canvas canvas) {
+                try { MawGlass.paintUnifiedWindowBackground(canvas, this); } catch (Throwable ignore) {}
+                super.dispatchDraw(canvas);
+            }
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 measureChildWithMargins(simpleActionBar, widthMeasureSpec, 0, heightMeasureSpec, 0);

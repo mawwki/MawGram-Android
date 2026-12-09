@@ -1,0 +1,735 @@
+package com.exteragram.messenger.maw.ui
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.SweepGradient
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import com.exteragram.messenger.maw.MawAvatarShapes
+import com.exteragram.messenger.maw.MawConfig
+import com.exteragram.messenger.maw.MawGlass
+import com.exteragram.messenger.maw.MawMotion
+import com.exteragram.messenger.maw.MawPalette
+import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.AndroidUtilities.dp
+import org.telegram.messenger.AndroidUtilities.dpf2
+import org.telegram.messenger.R
+import org.telegram.ui.ActionBar.ActionBar
+import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.ActionBar.BaseFragment
+import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.Components.LayoutHelper
+import org.telegram.ui.Components.Switch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * 1:1 port of Maw::Glass::BuildSettingsContent (Telegram/SourceFiles/extera/maw_glass.cpp lines 1052-1617).
+ * Every toggle, slider, mode strip, swatch, and avatar shape applies live immediately.
+ */
+class MawGlassPreferencesActivity : BaseFragment() {
+
+    private var previewCard: LiveGlassPreviewView? = null
+    private var styleStrip: SpringSegmentStrip? = null
+    private var swatchStrip: AccentSwatchStrip? = null
+    private var animStrip: SpringSegmentStrip? = null
+    private var shapeStrip: AvatarShapeStrip? = null
+    private var rootGlass: MawGlassRootFrame? = null
+    private var rootScroll: ScrollView? = null
+    private var accentHeaderLabel: TextView? = null
+
+    override fun createView(context: Context): View {
+        val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back)
+        actionBar.setTitle("Оформление")
+        actionBar.setAllowOverlayTitle(true)
+        actionBar.setBackgroundColor(MawGlassCards.cardFillColor())
+        actionBar.setTitleColor(barFg)
+        actionBar.setItemsColor(barFg, false)
+        actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
+            override fun onItemClick(id: Int) {
+                if (id == -1) finishFragment()
+            }
+        })
+
+        val glassRoot = MawGlassRootFrame(context)
+        rootGlass = glassRoot
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        rootScroll = scroll
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(12f), dp(12f), dp(92f))
+        }
+        scroll.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
+        glassRoot.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+
+        // 1. Live Glassmorphism / MD3E Preview Card (168dp exact PC height)
+        val preview = LiveGlassPreviewView(context)
+        previewCard = preview
+        root.addView(preview, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 168, 0f, 0f, 0f, 12f))
+
+        // 2. 4-way Style Mode Switcher card
+        val styleCard = createGroupedCard(context)
+        addSectionHeader(styleCard, "Режим стиля")
+        val sStrip = SpringSegmentStrip(
+            context,
+            arrayOf("Glass + MD3E", "MD3E", "baseMD3", "Telegram"),
+            MawGlass.currentStyleMode()
+        ) { idx ->
+            MawGlass.setStyleMode(idx)
+            refreshAllVisuals()
+        }
+        styleStrip = sStrip
+        styleCard.addView(sStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 12f, 4f, 12f, 12f))
+        root.addView(styleCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+
+        // 3. Accent Color Swatches card
+        val accentCard = createGroupedCard(context)
+        val hexInit = MawConfig.stringValue("maw_accent_color").ifEmpty { "#A6979C" }.uppercase()
+        accentHeaderLabel = addSectionHeader(accentCard, "Акцентный цвет · $hexInit")
+        val sw = AccentSwatchStrip(context, { hex ->
+            MawConfig.setString("maw_accent_color", hex)
+            MawGlass.syncMd3Palette()
+            MawGlass.invalidateCache()
+            MawGlass.notifyStyleChanged()
+            refreshAllVisuals()
+        }, {
+            showCustomColorDialog(context)
+        })
+        swatchStrip = sw
+        accentCard.addView(sw, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 10f, 4f, 10f, 12f))
+        root.addView(accentCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+
+        // 4. Glass & Edge-to-Edge Toggles card
+        val glassToggleCard = createGroupedCard(context)
+        addSectionHeader(glassToggleCard, "Стекло и фон")
+        addToggleRow(glassToggleCard, "Edge-to-Edge (прозрачные панели)", "maw_frameless") {
+            refreshAllVisuals()
+        }
+        addToggleRow(glassToggleCard, "Единый атмосферный фон", "maw_glass_unified_bg") {
+            refreshAllVisuals()
+        }
+        addToggleRow(glassToggleCard, "Контуры стеклянных панелей", "maw_glass_border") {
+            refreshAllVisuals()
+        }
+        addSliderRow(glassToggleCard, "Размытие стекла", "maw_glass_blur", 0, 48, " px") {
+            refreshAllVisuals()
+        }
+        addSliderRow(glassToggleCard, "Прозрачность панелей", "maw_glass_opacity", 15, 85, "%") {
+            refreshAllVisuals()
+        }
+        addSliderRow(glassToggleCard, "Прозрачность пузырей", "maw_glass_bubble_opacity", 20, 95, "%") {
+            refreshAllVisuals()
+        }
+        addSliderRow(glassToggleCard, "Радиус скругления", "maw_glass_radius", 8, 28, " px") {
+            refreshAllVisuals()
+        }
+        root.addView(glassToggleCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+
+        // 5. Global Animation Settings card (1:1 maw_glass.cpp lines 1366-1504)
+        val animCard = createGroupedCard(context)
+        addSectionHeader(animCard, "Анимации интерфейса")
+        addToggleRow(animCard, "Включить анимации MawGram", "maw_anim_enabled") { on ->
+            if (on && MawConfig.intValue("maw_anim_intensity") <= 0) {
+                MawConfig.setInt("maw_anim_intensity", 2)
+            }
+            animStrip?.setSelectedIndex(MawGlass.animIntensity(), animated = true)
+            refreshAllVisuals()
+        }
+        val aStrip = SpringSegmentStrip(
+            context,
+            arrayOf("Выкл", "Плавно", "Expressive"),
+            MawGlass.animIntensity()
+        ) { idx ->
+            MawConfig.setBool("maw_anim_enabled", idx > 0)
+            if (idx > 0) {
+                MawConfig.setInt("maw_anim_intensity", idx)
+            }
+            refreshAllVisuals()
+        }
+        animStrip = aStrip
+        animCard.addView(aStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 12f, 4f, 12f, 8f))
+        addSliderRow(animCard, "Скорость анимаций", "maw_anim_speed", 50, 180, "%") {
+            refreshAllVisuals()
+        }
+        addSliderRow(animCard, "Частота кадров анимаций", "maw_anim_fps", 30, 240, " FPS") {
+            MawMotion.applyPreferredRefreshRate(parentActivity?.window)
+            refreshAllVisuals()
+        }
+        addToggleRow(animCard, "Анимация запуска MawGram", "maw_anim_splash") {}
+        root.addView(animCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+
+        // 6. Avatar Shapes card (9 shapes + Rotate toggle)
+        val avatarCard = createGroupedCard(context)
+        addSectionHeader(avatarCard, "Форма аватарок")
+        val avStrip = AvatarShapeStrip(context) { idx ->
+            MawConfig.setInt("maw_avatar_shape", idx)
+            MawGlass.notifyStyleChanged()
+            refreshAllVisuals()
+        }
+        shapeStrip = avStrip
+        avatarCard.addView(avStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 80, 8f, 4f, 8f, 8f))
+        addToggleRow(avatarCard, "Вращение фигурных аватарок", "maw_avatar_rotate") {
+            shapeStrip?.invalidate()
+            MawGlass.notifyStyleChanged()
+        }
+        root.addView(avatarCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+
+        fragmentView = glassRoot
+        return glassRoot
+    }
+
+    private fun refreshAllVisuals() {
+        MawGlass.syncMd3Palette()
+        MawGlass.invalidateCache()
+        val hex = MawConfig.stringValue("maw_accent_color").ifEmpty { "#A6979C" }.uppercase()
+        accentHeaderLabel?.text = "Акцентный цвет · $hex"
+        rootGlass?.invalidate()
+        previewCard?.invalidate()
+        styleStrip?.invalidate()
+        swatchStrip?.invalidate()
+        animStrip?.invalidate()
+        shapeStrip?.invalidate()
+    }
+
+    private fun createGroupedCard(context: Context): LinearLayout {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6f), 0, dp(6f))
+        }
+        card.background = MawGlassCards.groupedDrawable(MawGlassCards.POS_SINGLE)
+        return card
+    }
+
+    private fun addSectionHeader(parent: LinearLayout, title: String): TextView {
+        val tv = TextView(parent.context).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader))
+            setPadding(dp(16f), dp(10f), dp(16f), dp(6f))
+        }
+        parent.addView(tv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        return tv
+    }
+
+    private fun addToggleRow(parent: LinearLayout, title: String, key: String, onChanged: (Boolean) -> Unit) {
+        val ctx = parent.context
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+        }
+        val tv = TextView(ctx).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+        }
+        val sw = MawMd3ToggleView(ctx).apply {
+            setChecked(MawConfig.boolValue(key), false)
+            onCheckedChanged = { next ->
+                MawConfig.setBool(key, next)
+                MawGlass.syncMd3Palette()
+                MawGlass.invalidateCache()
+                MawGlass.notifyStyleChanged()
+                onChanged(next)
+            }
+        }
+        row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        row.addView(sw, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+        row.setOnClickListener { sw.toggle(true) }
+        parent.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+    }
+
+    private fun addSliderRow(
+        parent: LinearLayout,
+        label: String,
+        key: String,
+        minVal: Int,
+        maxVal: Int,
+        suffix: String,
+        onChanged: (Int) -> Unit
+    ) {
+        val ctx = parent.context
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(6f), dp(16f), dp(10f))
+        }
+        val current = MawConfig.intValue(key).coerceIn(minVal, maxVal)
+        val header = TextView(ctx).apply {
+            text = "$label: $current$suffix"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+        }
+        val seek = MawMd3SliderView(ctx).apply {
+            setRangeAndValue(minVal, maxVal, current)
+            onValueChanged = { v, fromUser ->
+                header.text = "$label: $v$suffix"
+                if (fromUser) {
+                    MawConfig.setInt(key, v)
+                    onChanged(v)
+                }
+            }
+            onDragFinished = {
+                MawGlass.notifyStyleChanged()
+            }
+        }
+        box.addView(header, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 4f))
+        box.addView(seek, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        parent.addView(box, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+    }
+
+    private fun showCustomColorDialog(context: Context) {
+        val input = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText(MawConfig.stringValue("maw_accent_color").ifEmpty { "#A6979C" })
+            hint = "#RRGGBB"
+            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+        }
+        val hsvContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+        }
+        val previewSwatch = View(context).apply {
+            setBackgroundColor(MawGlass.accentColor())
+        }
+        hsvContainer.addView(previewSwatch, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0f, 0f, 0f, 10f))
+
+        val curHsv = FloatArray(3)
+        Color.colorToHSV(MawGlass.accentColor(), curHsv)
+        fun updateFromHsv() {
+            val c = Color.HSVToColor(curHsv)
+            previewSwatch.setBackgroundColor(c)
+            input.setText(String.format("#%06X", 0xFFFFFF and c))
+        }
+        val hueBar = SeekBar(context).apply {
+            max = 360
+            progress = curHsv[0].roundToInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) { curHsv[0] = p.toFloat(); updateFromHsv() }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        val satBar = SeekBar(context).apply {
+            max = 100
+            progress = (curHsv[1] * 100).roundToInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) { curHsv[1] = p / 100f; updateFromHsv() }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        val valBar = SeekBar(context).apply {
+            max = 100
+            progress = (curHsv[2] * 100).roundToInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) { curHsv[2] = p / 100f; updateFromHsv() }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        hsvContainer.addView(hueBar)
+        hsvContainer.addView(satBar)
+        hsvContainer.addView(valBar)
+        hsvContainer.addView(input)
+
+        AlertDialog.Builder(context)
+            .setTitle("Свой акцентный цвет")
+            .setView(hsvContainer)
+            .setPositiveButton("Применить") { _, _ ->
+                val raw = input.text.toString().trim()
+                val normalized = if (raw.startsWith("#")) raw else "#$raw"
+                try {
+                    val parsed = Color.parseColor(normalized)
+                    val hex = String.format("#%06X", 0xFFFFFF and parsed)
+                    MawConfig.setString("maw_accent_color", hex)
+                    MawGlass.syncMd3Palette()
+                    MawGlass.invalidateCache()
+                    MawGlass.notifyStyleChanged()
+                    refreshAllVisuals()
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // --- Live Glassmorphism / MD3E Preview Card (1:1 maw_glass.cpp lines 1057-1155) ---
+    private class LiveGlassPreviewView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        private val clipPath = Path()
+        private val rectF = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val accent = MawGlass.accentColor()
+            val dark = MawGlass.isDarkTheme()
+            val md3e = MawGlass.md3ExpressiveMode()
+            val pal = MawPalette.compute(accent, dark)
+            val rad = dpf2((if (md3e) max(MawGlass.cornerRadius(), 20) else MawGlass.cornerRadius()).toFloat())
+
+            rectF.set(0f, 0f, w, h)
+            clipPath.reset()
+            clipPath.addRoundRect(rectF, rad, rad, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+
+            if (md3e) {
+                paint.shader = null
+                paint.color = pal.surface
+                canvas.drawRect(rectF, paint)
+                paint.color = MawGlass.withAlpha(pal.primaryContainer, if (dark) 150 else 170)
+                canvas.drawPath(
+                    MawAvatarShapes.organicBlobPath(RectF(w - dpf2(78f), -dpf2(22f), w + dpf2(30f), dpf2(86f)), 5, 0.16, 0.06, 18.0),
+                    paint
+                )
+                paint.color = MawGlass.withAlpha(pal.tertiaryContainer, if (dark) 140 else 165)
+                canvas.drawPath(
+                    MawAvatarShapes.scallopedCookiePath(RectF(w - dp(48f), h - dp(46f), w + dp(6f), h + dp(8f)), 10, 0.09, 10.0),
+                    paint
+                )
+            } else {
+                paint.shader = LinearGradient(
+                    0f, 0f, w, h,
+                    intArrayOf(
+                        MawGlass.blendColors(Color.rgb(46, 38, 54), accent, 0.35),
+                        MawGlass.blendColors(Color.rgb(82, 66, 78), accent, 0.45),
+                        MawGlass.blendColors(Color.rgb(34, 30, 42), accent, 0.25)
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(rectF, paint)
+                paint.shader = null
+            }
+
+            val pad = dpf2(10f)
+            val listW = w * 0.38f
+            val listR = RectF(pad, pad, pad + listW, h - pad)
+            val chatR = RectF(listR.right + pad, pad, w - pad, h - pad)
+
+            val panelAlpha = MawGlass.panelOpacity() / 100f
+            val glassTint = MawGlass.withAlphaF(Color.rgb(28, 25, 34), panelAlpha)
+            paint.color = if (md3e) pal.surfaceContainerLow else glassTint
+            canvas.drawRoundRect(listR, rad * 0.75f, rad * 0.75f, paint)
+            if (!md3e && MawGlass.borderEnabled()) {
+                strokePaint.color = Color.argb(36, 255, 255, 255)
+                canvas.drawRoundRect(RectF(listR).apply { inset(0.5f, 0.5f) }, rad * 0.7f, rad * 0.7f, strokePaint)
+            }
+
+            // Active chat pill in preview
+            val pillR = RectF(listR.left + dp(6f), listR.top + dp(34f), listR.right - dp(6f), listR.top + dp(68f))
+            MawGlass.paintGlassPill(canvas, pillR, if (md3e) dpf2(17f) else rad * 0.55f, accent, 1f, active = true, withBorder = true)
+
+            val avR = RectF(pillR.left + dp(7f), pillR.top + dp(6f), pillR.left + dp(29f), pillR.top + dp(28f))
+            if (md3e) {
+                paint.color = MawGlass.withAlpha(pal.tertiary, 155)
+                val haloR = RectF(avR).apply { offset(dpf2(1.5f), -dpf2(1.5f)) }
+                canvas.drawPath(MawAvatarShapes.scallopedCookiePath(haloR, 10, 0.11, 18.0), paint)
+                paint.color = pal.primary
+                canvas.drawPath(MawAvatarShapes.scallopedCookiePath(avR, 10, 0.09, 0.0), paint)
+            } else {
+                paint.color = accent
+                canvas.drawPath(MawAvatarShapes.avatarShapePath(avR, MawGlass.avatarShape(), false), paint)
+            }
+
+            paint.color = if (md3e) pal.onPrimaryContainer else Color.argb(210, 255, 255, 255)
+            canvas.drawRoundRect(
+                RectF(pillR.left + dp(35f), pillR.top + dp(10f), max(pillR.left + dp(45f), pillR.right - dp(13f)), pillR.top + dp(15f)),
+                dpf2(2.5f), dpf2(2.5f), paint
+            )
+            paint.color = MawGlass.withAlpha(if (md3e) pal.onPrimaryContainer else Color.WHITE, 125)
+            canvas.drawRoundRect(
+                RectF(pillR.left + dp(35f), pillR.top + dp(20f), max(pillR.left + dp(42f), pillR.right - dp(27f)), pillR.top + dp(24f)),
+                dpf2(2f), dpf2(2f), paint
+            )
+
+            // Incoming & outgoing bubbles
+            val inB = RectF(chatR.left + dp(4f), chatR.top + dp(14f), chatR.left + dp(4f) + chatR.width() * 0.62f, chatR.top + dp(46f))
+            MawGlass.paintGlassBubble(canvas, inB, dpf2(16f), dpf2(16f), dpf2(5f), dpf2(16f), outbg = false, selected = false, baseColor = Color.rgb(42, 40, 48))
+            val outB = RectF(chatR.right - chatR.width() * 0.65f - dp(4f), chatR.top + dp(56f), chatR.right - dp(4f), chatR.top + dp(90f))
+            MawGlass.paintGlassBubble(canvas, outB, dpf2(16f), dpf2(16f), dpf2(16f), dpf2(5f), outbg = true, selected = false, baseColor = accent)
+
+            // Floating compose pill + expressive squircle FAB
+            val composeR = RectF(chatR.left + dp(4f), chatR.bottom - dp(32f), chatR.right - dp(38f), chatR.bottom - dp(6f))
+            paint.color = if (md3e) pal.surfaceContainerHigh else glassTint
+            canvas.drawRoundRect(composeR, dpf2(13f), dpf2(13f), paint)
+            val fabR = RectF(composeR.right + dp(6f), composeR.top, composeR.right + dp(32f), composeR.bottom)
+            paint.color = if (md3e) pal.primary else accent
+            if (md3e) {
+                canvas.drawRoundRect(fabR, dpf2(9f), dpf2(9f), paint)
+            } else {
+                canvas.drawOval(fabR, paint)
+            }
+
+            canvas.restore()
+        }
+    }
+
+    // --- Spring-sliding segmented strip (4-way Style & 3-way Anim Intensity) ---
+    private class SpringSegmentStrip(
+        context: Context,
+        private val labels: Array<String>,
+        initialIdx: Int,
+        private val onSelect: (Int) -> Unit
+    ) : View(context) {
+        private var selectedIdx = initialIdx.coerceIn(0, labels.lastIndex)
+        private var animPos = selectedIdx.toFloat()
+        private var animator: ValueAnimator? = null
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = dpf2(12.5f)
+        }
+        private val rectF = RectF()
+
+        fun setSelectedIndex(idx: Int, animated: Boolean) {
+            val clamped = idx.coerceIn(0, labels.lastIndex)
+            if (selectedIdx == clamped) return
+            selectedIdx = clamped
+            animator?.cancel()
+            if (animated && MawMotion.enabled()) {
+                val from = animPos
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = MawMotion.duration(300L)
+                    interpolator = MawMotion.spatialDefaultInterpolator()
+                    addUpdateListener { va ->
+                        val p = va.animatedValue as Float
+                        animPos = from + (clamped - from) * p
+                        invalidate()
+                    }
+                    start()
+                }
+            } else {
+                animPos = clamped.toFloat()
+                invalidate()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val accent = MawGlass.accentColor()
+            val cellW = w / labels.size
+            val r = dpf2(12f)
+
+            for (i in labels.indices) {
+                rectF.set(i * cellW + dpf2(2.5f), dpf2(2f), (i + 1) * cellW - dpf2(2.5f), h - dpf2(2f))
+                MawGlass.paintGlassPill(canvas, rectF, r, accent, 0.30f, active = false, withBorder = false)
+            }
+
+            rectF.set(animPos * cellW + dpf2(2.5f), dpf2(2f), (animPos + 1f) * cellW - dpf2(2.5f), h - dpf2(2f))
+            MawGlass.paintGlassPill(canvas, rectF, r, accent, 1f, active = true, withBorder = false)
+
+            val subFg = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText)
+            val mainFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+            val fm = textPaint.fontMetrics
+            val baseline = h * 0.5f - (fm.ascent + fm.descent) * 0.5f
+
+            for (i in labels.indices) {
+                val dist = (1f - abs(animPos - i)).coerceIn(0f, 1f)
+                textPaint.color = MawMotion.lerpColor(subFg, mainFg, dist)
+                textPaint.typeface = if (dist > 0.5f) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                canvas.drawText(labels[i], (i + 0.5f) * cellW, baseline, textPaint)
+            }
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) {
+                val idx = ((event.x / max(1f, width.toFloat())) * labels.size).toInt().coerceIn(0, labels.lastIndex)
+                setSelectedIndex(idx, animated = true)
+                onSelect(idx)
+                return true
+            }
+            return true
+        }
+    }
+
+    // --- 6 Preset Swatches + 7th Rainbow '+' Custom Picker ---
+    private class AccentSwatchStrip(
+        context: Context,
+        private val onPresetClick: (String) -> Unit,
+        private val onCustomClick: () -> Unit
+    ) : View(context) {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dpf2(2.5f)
+            color = Color.argb(235, 255, 255, 255)
+        }
+        private val plusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dpf2(1.8f)
+            strokeCap = Paint.Cap.ROUND
+            color = Color.argb(240, 255, 255, 255)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val presets = MawGlass.ACCENT_PRESETS
+            val curHex = MawConfig.stringValue("maw_accent_color").uppercase()
+            val total = presets.size + 1
+            val cellW = w / total
+            val cy = h * 0.5f
+            var matched = false
+
+            for (i in presets.indices) {
+                val cx = (i + 0.5f) * cellW
+                val sel = presets[i].hex.uppercase() == curHex
+                if (sel) matched = true
+                val rad = dpf2(if (sel) 14f else 12f)
+                fillPaint.shader = null
+                fillPaint.color = Color.parseColor(presets[i].hex)
+                canvas.drawCircle(cx, cy, rad, fillPaint)
+                if (sel) {
+                    canvas.drawCircle(cx, cy, rad, ringPaint)
+                }
+            }
+
+            // 7th rainbow '+' custom picker
+            val cx = (presets.size + 0.5f) * cellW
+            val sel = !matched
+            val rad = dpf2(if (sel) 14f else 12f)
+            fillPaint.shader = SweepGradient(
+                cx, cy,
+                intArrayOf(
+                    Color.rgb(255, 90, 95),
+                    Color.rgb(255, 190, 80),
+                    Color.rgb(120, 220, 140),
+                    Color.rgb(90, 180, 255),
+                    Color.rgb(180, 120, 255),
+                    Color.rgb(255, 90, 95)
+                ),
+                null
+            )
+            canvas.drawCircle(cx, cy, rad, fillPaint)
+            fillPaint.shader = null
+            if (sel) {
+                canvas.drawCircle(cx, cy, rad, ringPaint)
+                fillPaint.color = MawGlass.accentColor()
+                canvas.drawCircle(cx, cy, dpf2(7f), fillPaint)
+            }
+            val pLen = dpf2(4f)
+            canvas.drawLine(cx - pLen, cy, cx + pLen, cy, plusPaint)
+            canvas.drawLine(cx, cy - pLen, cx, cy + pLen, plusPaint)
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) {
+                val presets = MawGlass.ACCENT_PRESETS
+                val total = presets.size + 1
+                val idx = ((event.x / max(1f, width.toFloat())) * total).toInt().coerceIn(0, total - 1)
+                if (idx < presets.size) {
+                    onPresetClick(presets[idx].hex)
+                } else {
+                    onCustomClick()
+                }
+                return true
+            }
+            return true
+        }
+    }
+
+    // --- 9-Shape Avatar Selector Strip (1:1 maw_glass.cpp lines 1550-1597) ---
+    private class AvatarShapeStrip(
+        context: Context,
+        private val onSelect: (Int) -> Unit
+    ) : View(context) {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = dpf2(9.5f)
+        }
+        private val cellR = RectF()
+        private val iconR = RectF()
+        private val shapePath = Path()
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val count = 9
+            val cellW = w / count
+            val current = MawGlass.avatarShape()
+            val rot = MawGlass.avatarRotate()
+            val accent = MawGlass.accentColor()
+            val subFg = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText)
+            val mainFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+
+            for (i in 0 until count) {
+                cellR.set(i * cellW, 0f, (i + 1) * cellW, h)
+                val sel = i == current
+                if (sel) {
+                    val pill = RectF(cellR).apply { inset(dpf2(1.5f), dp(2f).toFloat()) }
+                    MawGlass.paintGlassPill(canvas, pill, dpf2(10f), accent, 1f, active = true, withBorder = true)
+                }
+                val iconSz = min(dpf2(26f), cellW - dp(6f))
+                val cx = cellR.centerX()
+                iconR.set(cx - iconSz * 0.5f, dpf2(10f), cx + iconSz * 0.5f, dpf2(10f) + iconSz)
+                fillPaint.color = if (sel) accent else subFg
+                canvas.drawPath(MawAvatarShapes.avatarShapePath(iconR, i, rot, shapePath), fillPaint)
+
+                labelPaint.color = if (sel) mainFg else subFg
+                canvas.drawText(MawAvatarShapes.SHAPE_NAMES_RU[i], cx, h - dp(12f), labelPaint)
+            }
+            if (rot && current > 0) {
+                postInvalidateDelayed(33L)
+            }
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) {
+                val idx = ((event.x / max(1f, width.toFloat())) * 9).toInt().coerceIn(0, 8)
+                onSelect(idx)
+                invalidate()
+                return true
+            }
+            return true
+        }
+    }
+}

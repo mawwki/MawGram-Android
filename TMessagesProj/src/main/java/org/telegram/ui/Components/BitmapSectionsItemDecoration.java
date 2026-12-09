@@ -24,6 +24,7 @@ import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.Components.blur3.capture.IBlur3Capture;
@@ -554,6 +555,8 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             } else {
                 canvas.drawRect(rect, sectionPaint);
             }
+        } else if (MawGlass.unifiedBackground()) {
+            MawGlass.paintGlassSectionCard(canvas, rect, radius, alpha);
         } else {
             drawSectionBackground.run(canvas, rect, 0.0f, 0.0f, alpha);
         }
@@ -660,7 +663,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
 
     @Override
     public void onDrawOver(@NonNull Canvas canvas, @NonNull RecyclerView recyclerView, @NonNull RecyclerView.State state) {
-        if (recyclerView != parent || radius <= 0.0f) return;
+        if (recyclerView != parent || radius <= 0.0f || (!drawBackground && MawGlass.unifiedBackground())) return;
         updateBackgroundColor();
         ensureBitmaps();
         collectingCornerVertices = drawBackground && drawingMode == RecyclerListView.SectionsDrawingMode.DRAW_VERTICES;

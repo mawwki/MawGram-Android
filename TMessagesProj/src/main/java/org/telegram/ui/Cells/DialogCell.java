@@ -8,6 +8,10 @@
 
 package org.telegram.ui.Cells;
 
+import com.exteragram.messenger.maw.MawAvatarShapes;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawStreamer;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
@@ -2840,6 +2844,18 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
         }
 
+        if (MawStreamer.active() && currentDialogId != 0) {
+            MawStreamer.ChatType sType = currentDialogId > 0 ? (user != null && user.bot ? MawStreamer.ChatType.BOT : MawStreamer.ChatType.PRIVATE) : (chat != null && ChatObject.isChannel(chat) && !chat.megagroup ? MawStreamer.ChatType.CHANNEL : MawStreamer.ChatType.GROUP);
+            MawStreamer.ChatHide sHide = MawStreamer.forPeer(currentDialogId, sType);
+            if (sHide.getName()) {
+                nameString = MawStreamer.placeholderName();
+            }
+            if (sHide.getText()) {
+                messageString = MawStreamer.placeholderName();
+                messageNameString = null;
+                checkMessage = false;
+            }
+        }
         if (checkMessage) {
             if (messageString == null) {
                 messageString = "";
@@ -5048,7 +5064,33 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (isShareToStoryCell) {
                     storyParams.forceState = StoriesUtilities.STATE_HAS_UNREAD;
                 }
-                StoriesUtilities.drawAvatarWithStory(currentDialogId, canvas, avatarImage, storyParams);
+                boolean mawHideAv = false;
+                if (MawStreamer.active() && currentDialogId != 0) {
+                    MawStreamer.ChatType sType = currentDialogId > 0 ? (user != null && user.bot ? MawStreamer.ChatType.BOT : MawStreamer.ChatType.PRIVATE) : (chat != null && ChatObject.isChannel(chat) && !chat.megagroup ? MawStreamer.ChatType.CHANNEL : MawStreamer.ChatType.GROUP);
+                    mawHideAv = MawStreamer.forPeer(currentDialogId, sType).getAvatar();
+                }
+                if (!mawHideAv) {
+                    final int mawAvShape = MawGlass.avatarShape();
+                    if (mawAvShape > 0 && avatarImage != null && avatarImage.getImageWidth() > 0f && !isDialogFolder()) {
+                        final int mawSc = canvas.save();
+                        try {
+                            canvas.clipPath(MawAvatarShapes.getFastAvatarPath(
+                                    avatarImage.getImageX(),
+                                    avatarImage.getImageY(),
+                                    avatarImage.getImageX2(),
+                                    avatarImage.getImageY2(),
+                                    mawAvShape,
+                                    MawGlass.avatarRotate()));
+                            StoriesUtilities.drawAvatarWithStory(currentDialogId, canvas, avatarImage, storyParams);
+                        } catch (Throwable ignore) {
+                            StoriesUtilities.drawAvatarWithStory(currentDialogId, canvas, avatarImage, storyParams);
+                        } finally {
+                            canvas.restoreToCount(mawSc);
+                        }
+                    } else {
+                        StoriesUtilities.drawAvatarWithStory(currentDialogId, canvas, avatarImage, storyParams);
+                    }
+                }
                 if (storyParams.drawnLive) {
                     checkTtl();
                 }

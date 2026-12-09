@@ -8,6 +8,9 @@
 
 package org.telegram.ui.Cells;
 
+import com.exteragram.messenger.maw.MawAyuController;
+import com.exteragram.messenger.maw.MawGlass;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.find;
@@ -16698,6 +16701,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             additionalDrawableWidth = Theme.chat_pencilIconDrawable.getIntrinsicWidth();
         }
 
+        if (currentMessageObject != null && MawAyuController.isMessageDeleted(currentMessageObject.getDialogId(), currentMessageObject.getId())) {
+            String mawPrefix = MawAyuController.deletedMarkPrefix();
+            if (!mawPrefix.isEmpty()) {
+                timeString = mawPrefix + " " + timeString;
+            }
+        }
         currentTimeString = new SpannableStringBuilder(timeString);
         if (currentMessageObject.isStakedDice()) {
             currentTimeString = SpannableStringBuilder.valueOf(TextUtils.concat("💎", StarsIntroActivity.formatTON(currentMessageObject.getStakedDiceAmount()), "  ", currentTimeString));
@@ -18944,7 +18953,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
 
-        final int sponosoredAlpha = (int) (255 * (1f - isSponsoredMessageHidden.getFloatValue()));
+        int sponosoredAlpha = (int) (255 * (1f - isSponsoredMessageHidden.getFloatValue()));
+        if (MawAyuController.isTranslucentDeleted() && MawAyuController.isMessageDeleted(currentMessageObject.getDialogId(), currentMessageObject.getId())) {
+            sponosoredAlpha = Math.min(sponosoredAlpha, 145);
+        }
         if (sponosoredAlpha == 0) {
             return;
         }

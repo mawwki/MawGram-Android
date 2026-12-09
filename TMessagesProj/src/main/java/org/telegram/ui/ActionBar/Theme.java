@@ -76,6 +76,7 @@ import androidx.core.math.MathUtils;
 
 import com.exteragram.messenger.DividerStyle;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawThemeOverlay;
 import com.exteragram.messenger.utils.text.LocaleUtils;
 import com.exteragram.messenger.utils.ui.MonetUtils;
 
@@ -6643,11 +6644,11 @@ public class Theme {
     }
 
     public static boolean isCurrentThemeDark() {
-        return currentTheme.isDark();
+        return currentTheme != null && currentTheme.isDark();
     }
 
     public static boolean isCurrentThemeMonet() {
-        return currentTheme.isMonet();
+        return currentTheme != null && currentTheme.isMonet();
     }
 
     public static boolean isCurrentThemeMonet(ResourcesProvider resourcesProvider) {
@@ -9285,6 +9286,15 @@ public class Theme {
         if (key == key_divider && !resolvingDividerColor && ExteraConfig.getDividerStyle() != DividerStyle.LINE) {
             return 0x00ffffff;
         }
+        if (provider == null && currentTheme != null) {
+            try {
+                final int mawColor = MawThemeOverlay.resolveColorOrSentinel(key, isCurrentThemeDark());
+                if (!MawThemeOverlay.isSentinel(mawColor)) {
+                    return mawColor;
+                }
+            } catch (Throwable ignore) {
+            }
+        }
         if (provider != null) {
             if (provider.isCompactMode()) {
                 final Integer compactColor = getCompactColor(key, provider);
@@ -9319,6 +9329,15 @@ public class Theme {
         }
         if (key == key_divider && !resolvingDividerColor && ExteraConfig.getDividerStyle() != DividerStyle.LINE) {
             return 0x00ffffff;
+        }
+        if (currentTheme != null) {
+            try {
+                final int mawColor = MawThemeOverlay.resolveColorOrSentinel(key, isCurrentThemeDark());
+                if (!MawThemeOverlay.isSentinel(mawColor)) {
+                    return mawColor;
+                }
+            } catch (Throwable ignore) {
+            }
         }
         return getRawColor(key, isDefault, ignoreAnimation);
     }

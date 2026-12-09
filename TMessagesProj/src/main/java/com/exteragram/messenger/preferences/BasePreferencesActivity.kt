@@ -14,6 +14,10 @@
 
 package com.exteragram.messenger.preferences
 
+import android.graphics.Canvas
+import android.graphics.Color
+import com.exteragram.messenger.maw.MawGlass
+
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
@@ -92,7 +96,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
         }
 
         val contentView = HeaderContentView(context)
-        contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray))
+        contentView.setBackgroundColor(if (MawGlass.unifiedBackground()) Color.TRANSPARENT else getThemedColor(Theme.key_windowBackgroundGray))
 
         actionBar.menu ?: actionBar.createMenu()
 
@@ -116,6 +120,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
 
         listView = UniversalRecyclerView(this, ::fillItems, ::onClick, ::onLongClick).apply {
             setSections()
+            setSectionsDrawBackground(!MawGlass.unifiedBackground())
             if (needHideTitle()) actionBar.setAdaptiveBackground(this, true)
             adapter.setApplyBackground(false)
             setClipToPadding(false)
@@ -165,6 +170,16 @@ abstract class BasePreferencesActivity : BaseFragment() {
 
     private inner class HeaderContentView(context: Context) : FrameLayout(context), Theme.Colorable {
 
+        init {
+            setWillNotDraw(false)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (!MawGlass.paintUnifiedWindowBackground(canvas, this)) {
+                super.onDraw(canvas)
+            }
+        }
+
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             headerFadeView?.let {
@@ -177,7 +192,8 @@ abstract class BasePreferencesActivity : BaseFragment() {
         }
 
         override fun updateColors() {
-            setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray))
+            setBackgroundColor(if (MawGlass.unifiedBackground()) Color.TRANSPARENT else getThemedColor(Theme.key_windowBackgroundGray))
+            invalidate()
         }
     }
 

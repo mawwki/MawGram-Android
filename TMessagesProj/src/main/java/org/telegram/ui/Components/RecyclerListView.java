@@ -100,6 +100,7 @@ import java.util.Objects;
 
 import com.exteragram.messenger.DividerStyle;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.utils.system.VibratorUtils;
 
 @SuppressWarnings("JavaReflectionMemberAccess")
@@ -3802,7 +3803,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         private final Paint backgroundPaint = new Paint();
 
         private void drawListBackground(Canvas canvas) {
-            if (!parent.bitmapSectionsDrawBackground) {
+            if (!parent.bitmapSectionsDrawBackground || MawGlass.unifiedBackground()) {
                 return;
             }
             backgroundPaint.setColor(parent.getSectionsBackgroundColorForDecoration());

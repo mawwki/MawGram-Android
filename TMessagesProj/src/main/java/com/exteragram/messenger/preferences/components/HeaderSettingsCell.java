@@ -60,15 +60,9 @@ public class HeaderSettingsCell extends LinearLayout implements CustomPreference
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER);
 
-        Drawable arrow = ContextCompat.getDrawable(context, R.drawable.ic_foreground).mutate();
-        Theme.ThemeInfo theme = Theme.getActiveTheme();
+        Drawable arrow = ContextCompat.getDrawable(context, R.drawable.mawgram_logo);
+        if (arrow != null) arrow = arrow.mutate();
         int color = ContextCompat.getColor(context, R.color.ic_background);
-
-        if (theme.isMonet() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            color = MonetUtils.getColor(theme.isDark() ? "a2_800" : "a1_100");
-            arrow = ContextCompat.getDrawable(context, R.drawable.ic_foreground_solid).mutate();
-            arrow.setColorFilter(new PorterDuffColorFilter(MonetUtils.getColor(theme.isDark() ? "a1_200" : "a1_700"), PorterDuff.Mode.MULTIPLY));
-        }
 
         imageView = new RLottieImageView(context) {
             @Override

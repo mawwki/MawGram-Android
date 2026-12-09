@@ -205,6 +205,7 @@ public class EditTextCell extends FrameLayout implements Theme.Colorable {
             }
         };
         limit.setCallback(editText);
+        editText.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
         ThemeBind.hintTextColor(editText, Theme.key_windowBackgroundWhiteHintText, resourceProvider);
         ThemeBind.textColor(editText, Theme.key_windowBackgroundWhiteBlackText, resourceProvider);

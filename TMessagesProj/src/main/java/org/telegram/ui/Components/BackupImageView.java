@@ -29,6 +29,8 @@ import androidx.annotation.NonNull;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ImageLoader;
+import com.exteragram.messenger.maw.MawAvatarShapes;
+import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.SecureDocument;
@@ -351,9 +353,47 @@ public class BackupImageView extends View {
                 blurImageReceiver.setImageCoords(0, 0, getWidth(), getHeight());
             }
         }
-        imageReceiver.draw(canvas);
-        if (blurAllowed) {
-            blurImageReceiver.draw(canvas);
+        boolean clipped = false;
+        try {
+            final int mawShape = MawGlass.avatarShape();
+            final boolean clipMawShape = mawShape > 0
+                    && imageReceiver != null
+                    && animatedEmojiDrawable == null
+                    && imageReceiver.getRoundRadius() != null
+                    && imageReceiver.getRoundRadius().length > 0
+                    && imageReceiver.getRoundRadius()[0] > 0
+                    && Math.abs(imageReceiver.getImageWidth() - imageReceiver.getImageHeight()) < 2f
+                    && imageReceiver.getImageWidth() > 0f;
+            if (clipMawShape) {
+                clipped = true;
+                final int sc = canvas.save();
+                final boolean rot = MawGlass.avatarRotate();
+                try {
+                    canvas.clipPath(MawAvatarShapes.getFastAvatarPath(
+                            imageReceiver.getImageX(),
+                            imageReceiver.getImageY(),
+                            imageReceiver.getImageX2(),
+                            imageReceiver.getImageY2(),
+                            mawShape, rot));
+                    imageReceiver.draw(canvas);
+                    if (blurAllowed) {
+                        blurImageReceiver.draw(canvas);
+                    }
+                } finally {
+                    canvas.restoreToCount(sc);
+                }
+                if (rot && isAttachedToWindow()) {
+                    postInvalidateDelayed(33L);
+                }
+            }
+        } catch (Throwable ignore) {
+            clipped = false;
+        }
+        if (!clipped) {
+            imageReceiver.draw(canvas);
+            if (blurAllowed) {
+                blurImageReceiver.draw(canvas);
+            }
         }
     }
 

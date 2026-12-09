@@ -120,6 +120,11 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.exteragram.messenger.components.QuickTilesMenu;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawAyuController;
+import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawLiteGram;
+import com.exteragram.messenger.maw.MawSafety;
 import com.exteragram.messenger.inline.InlineMathController;
 import com.exteragram.messenger.IconPackType;
 import com.exteragram.messenger.VideoMessagesCamera;
@@ -2814,6 +2819,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         textFieldContainer.addView(frameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM, 0, 0, DEFAULT_HEIGHT, 0));
 
         emojiButton = new ChatActivityEnterViewAnimatedIconView(context, 32, ChatInputIconUiHelper.getStaticIcons());
+        if (MawLiteGram.hideEmojiBtn()) { emojiButton.setVisibility(GONE); }
         emojiButton.setContentDescription(getString(R.string.AccDescrEmojiButton));
         emojiButton.setFocusable(true);
         int padding = dp(9.5f);
@@ -2961,6 +2967,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             attachButton.setImageResource(R.drawable.msg_input_attach2);
             ThemeBind.selectorBackground(attachButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
             messageEditTextContainer.addView(attachButton, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT));
+            if (MawLiteGram.hideAttachBtn()) { attachButton.setVisibility(GONE); }
             attachButton.setOnClickListener(v -> {
                 if (adjustPanLayoutHelper != null && adjustPanLayoutHelper.animationInProgress() || attachLayoutPaddingAlpha == 0f) {
                     return;
@@ -3676,6 +3683,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         sendButton.setAlpha(0.0f);
         sendButtonContainer.addView(sendButton, LayoutHelper.createFrame(100, DEFAULT_HEIGHT, Gravity.RIGHT | Gravity.BOTTOM));
         sendButton.setOnClickListener(view -> {
+            MawBassSounds.play(MawBassSounds.Sound.SEND);
             if ((messageSendPreview != null && messageSendPreview.isShowing()) || (runningAnimationAudio != null && runningAnimationAudio.isRunning()) || moveToSendStateRunnable != null) {
                 return;
             }
@@ -4901,6 +4909,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         drawBackground(canvas, true);
     }
 
+    private final android.graphics.RectF mawComposerRect = new android.graphics.RectF();
+
     public void drawBackground(Canvas canvas, boolean withComposeShadowDrawable) {
         if (!shouldDrawBackground) {
             return;
@@ -4918,6 +4928,13 @@ public class ChatActivityEnterView extends FrameLayout implements
             //Theme.chat_composeShadowDrawable.draw(canvas);
         }
 
+        if (MawGlass.currentStyleMode() != MawGlass.STYLE_TELEGRAM) {
+            float padX = dp(8);
+            float padY = dp(4);
+            mawComposerRect.set(padX, bottom + padY, Math.max(padX + 1f, getWidth() - padX), Math.max(bottom + padY + 1f, getHeight() - padY));
+            MawGlass.paintGlassPanel(canvas, this, mawComposerRect, MawGlass.cornerRadiusPx(), -1f, 0, true);
+            return;
+        }
         if (allowBlur) {
             backgroundPaint.setColor(getThemedColor(Theme.key_chat_messagePanelBackground));
             if (SharedConfig.chatBlurEnabled() && sizeNotifierLayout != null) {
@@ -8057,6 +8074,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (checkPremiumAnimatedEmoji(currentAccount, dialog_id, parentFragment, null, message)) {
                 return;
             }
+            MawAyuController.onUserActionInChat(dialog_id);
             if (processSendingText(message, notify, scheduleDate, scheduleRepeatPeriod, payStars)) {
                 if (delegate.hasForwardingMessages() || (scheduleDate != 0 && !isInScheduleMode()) || isInScheduleMode()) {
                     if (messageEditText != null) {
@@ -8086,6 +8104,19 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             updateSendButtonPaid();
         };
+        CharSequence mawCheckText = (audioToSend == null && !richDraftActive && messageEditText != null) ? messageEditText.getTextToUse() : null;
+        if (allowConfirmFinal && MawSafety.pasteGuardEnabled() && mawCheckText != null && MawSafety.looksLikeSecret(mawCheckText.toString()) && parentActivity != null) {
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(parentActivity)
+                .setTitle("Внимание: обнаружен секрет")
+                .setMessage("Сообщение похоже на API-ключ, токен или пароль. Отправить всё равно?")
+                .setPositiveButton("Отправить", (d, w) -> {
+                    boolean paidShown = AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialog_id, getMessagesCount(), starsPrice -> sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, starsPrice, false), payStars);
+                    if (!paidShown) send.run();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+            return true;
+        }
         if (allowConfirmFinal) {
             boolean alertShown = AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialog_id, getMessagesCount(), starsPrice -> sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, starsPrice, false), payStars);
             if (alertShown && sendButtonVisible) {

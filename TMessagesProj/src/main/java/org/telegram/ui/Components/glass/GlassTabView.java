@@ -32,6 +32,9 @@ import androidx.dynamicanimation.animation.SpringAnimation;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.IconPackType;
 import com.exteragram.messenger.icons.IconManager;
+import com.exteragram.messenger.maw.MawAvatarShapes;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawPalette;
 import com.exteragram.messenger.utils.ui.tabs.MainTabsUiHelper;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -212,7 +215,18 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             final float drawScale = scale * MathUtils.clamp(attachScale, 0, 1);
             canvas.save();
             canvas.scale(drawScale, drawScale, tmpRectF.centerX(), tmpRectF.centerY());
-            canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+            if (MawGlass.currentStyleMode() != MawGlass.STYLE_TELEGRAM) {
+                final boolean dark = MawGlass.isDarkTheme();
+                final float f = MathUtils.clamp(indicatorFactor, 0f, 1f);
+                final com.exteragram.messenger.maw.Md3Palette pal = MawPalette.current(dark);
+                final int pillColor = MawGlass.enabled()
+                        ? MawGlass.withAlphaF(MawGlass.blendColors(dark ? Color.WHITE : Color.BLACK, MawGlass.accentColor(), dark ? 0.22 : 0.30), f * (dark ? 0.16f : 0.12f))
+                        : MawGlass.withAlphaF(pal.getPrimaryContainer(), f * 0.90f);
+                paintCounterBackground.setColor(pillColor);
+                canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+            } else {
+                canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+            }
             canvas.restore();
         }
 

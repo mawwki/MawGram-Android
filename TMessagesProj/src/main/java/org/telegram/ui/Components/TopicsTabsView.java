@@ -43,6 +43,7 @@ import org.telegram.ui.recyclerview.ChatListItemAnimator;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
@@ -499,6 +500,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         }
     }
 
+    private final RectF mawTopicGlassRect = new RectF();
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (sideTabsContainer.getVisibility() == VISIBLE) {
@@ -507,14 +509,24 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                     (int) sideMenuBackgroundMarginTop,
                     (int) (sideTabsContainer.getTranslationX() + dp(7 + 7 + 64)),
                     (int) (getMeasuredHeight() - sideMenuBackgroundMarginBottom));
-            sideMenuBackgroundDrawable.draw(canvas);
+            if (MawGlass.enabled()) {
+                mawTopicGlassRect.set(sideTabsContainer.getTranslationX() + dp(7), sideMenuBackgroundMarginTop + dp(7), sideTabsContainer.getTranslationX() + dp(7 + 64), getMeasuredHeight() - sideMenuBackgroundMarginBottom - dp(7));
+                if (mawTopicGlassRect.height() > dp(16)) MawGlass.paintGlassPanel(canvas, this, mawTopicGlassRect, dp(16), 0.56f, 0, true);
+            } else {
+                sideMenuBackgroundDrawable.draw(canvas);
+            }
         }
         if (topTabsContainer.getVisibility() == VISIBLE) {
             topMenuBackgroundDrawable.setAlpha((int) (255 * topTabsContainer.getAlpha()));
             topMenuBackgroundDrawable.setBounds(
                     0, (int) topTabsContainer.getTranslationY(),
                     getMeasuredWidth(), (int) (topTabsContainer.getTranslationY() + dp(TOP_TABS_HEIGHT + 7 + 7)));
-            topMenuBackgroundDrawable.draw(canvas);
+            if (MawGlass.enabled()) {
+                mawTopicGlassRect.set(dp(7), topTabsContainer.getTranslationY() + dp(7), getMeasuredWidth() - dp(7), topTabsContainer.getTranslationY() + dp(TOP_TABS_HEIGHT + 7));
+                if (mawTopicGlassRect.width() > dp(24)) MawGlass.paintGlassPanel(canvas, this, mawTopicGlassRect, dp(18), 0.56f, 0, true);
+            } else {
+                topMenuBackgroundDrawable.draw(canvas);
+            }
         }
 
         canvas.save();
@@ -895,18 +907,23 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     }
 
     private void onTabClick(UItem item, View view, int position, float x, float y) {
-        if (mono) {
-            if (onDialogSelected != null) {
-                onDialogSelected.run(item.longValue, false);
-            }
-        } else {
-            if (item.longValue == -2) {
-                if (onTopicCreated != null) {
-                    onTopicCreated.run();
+        if (item == null || item.red) return;
+        try {
+            if (mono) {
+                if (onDialogSelected != null) {
+                    onDialogSelected.run(item.longValue, false);
                 }
-            } else if (onTopicSelected != null) {
-                onTopicSelected.run(item.id, false);
+            } else {
+                if (item.longValue == -2 || item.id == -2) {
+                    if (onTopicCreated != null) {
+                        onTopicCreated.run();
+                    }
+                } else if (onTopicSelected != null) {
+                    onTopicSelected.run(item.id, false);
+                }
             }
+        } catch (Throwable t) {
+            FileLog.e("TopicsTabsView.onTabClick", t);
         }
     }
 

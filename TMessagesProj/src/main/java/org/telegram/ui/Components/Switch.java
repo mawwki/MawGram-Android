@@ -36,6 +36,7 @@ import androidx.annotation.Keep;
 import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
 
+import com.exteragram.messenger.maw.MawBassSounds;
 import com.exteragram.messenger.utils.ui.material.SwitchUiHelper;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -331,6 +332,7 @@ public class Switch extends View implements Theme.Colorable {
         if (checked != isChecked) {
             isChecked = checked;
             if (attachedToWindow && animated) {
+                MawBassSounds.play(MawBassSounds.Sound.SWITCH);
                 animateToCheckedState(checked);
             } else {
                 cancelCheckAnimator();

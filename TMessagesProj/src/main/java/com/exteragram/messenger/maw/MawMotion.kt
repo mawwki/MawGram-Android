@@ -1,0 +1,250 @@
+package com.exteragram.messenger.maw
+
+import android.animation.TimeInterpolator
+import android.graphics.Color
+import android.os.Build
+import android.provider.Settings
+import android.view.Display
+import android.view.Window
+import android.view.WindowManager
+import org.telegram.messenger.ApplicationLoader
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * 1:1 port of Telegram/SourceFiles/extera/maw_motion.h
+ * + anim::ExdSpring / anim::ExdEmphasized from Telegram/lib_ui/ui/effects/animation_value.cpp.
+ *
+ * CRITICAL RULE: Springs produce overshoot (~[-0.06, 1.06]).
+ * Keep spring curves for spatial transforms (x, y, scale, morph),
+ * ALWAYS clamp progress via clamp01() for colors and alpha!
+ */
+object MawMotion {
+
+    @JvmStatic
+    fun cubicBezier(x1: Double, y1: Double, x2: Double, y2: Double, x: Double): Double {
+        if (x <= 0.0) return 0.0
+        if (x >= 1.0) return 1.0
+        fun coord(a: Double, b: Double, t: Double): Double {
+            val u = 1.0 - t
+            return 3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t
+        }
+        var lo = 0.0
+        var hi = 1.0
+        var t = x
+        for (i in 0 until 20) {
+            t = (lo + hi) * 0.5
+            if (coord(x1, x2, t) < x) {
+                lo = t
+            } else {
+                hi = t
+            }
+        }
+        return coord(y1, y2, t)
+    }
+
+    @JvmStatic
+    fun dampedSpring(dt: Double, zeta: Double, omega: Double): Double {
+        if (dt <= 0.0) return 0.0
+        if (dt >= 1.0) return 1.0
+        val damped = omega * sqrt(max(1e-6, 1.0 - zeta * zeta))
+        val decay = exp(-zeta * omega * dt)
+        val value = 1.0 - decay * (cos(damped * dt) + (zeta * omega / damped) * sin(damped * dt))
+        val tail = exp(-zeta * omega)
+        return value + (1.0 - value) * tail * dt
+    }
+
+    @Volatile
+    private var cachedReducedMotion: Boolean = false
+
+    @Volatile
+    private var lastReducedCheckMs: Long = 0L
+
+    @JvmStatic
+    fun systemReducedMotion(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastReducedCheckMs < 5000L && lastReducedCheckMs != 0L) {
+            return cachedReducedMotion
+        }
+        lastReducedCheckMs = now
+        val ctx = ApplicationLoader.applicationContext ?: return false
+        cachedReducedMotion = try {
+            val scale = Settings.Global.getFloat(
+                ctx.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+            scale <= 0.01f
+        } catch (_: Throwable) {
+            false
+        }
+        return cachedReducedMotion
+    }
+
+    /** 0 = Off/Reduced, 1 = Smooth (Standard), 2 = Expressive (Rich springs). */
+    @JvmStatic
+    fun intensity(): Int {
+        if (!MawConfig.boolValue("maw_anim_enabled")) {
+            return 0
+        }
+        val raw = MawConfig.intValue("maw_anim_intensity").coerceIn(0, 2)
+        if (systemReducedMotion() && raw > 1) {
+            return 1
+        }
+        return raw
+    }
+
+    @JvmStatic
+    fun enabled(): Boolean = intensity() > 0
+
+    @JvmStatic
+    fun hoverEnabled(): Boolean = enabled() && MawConfig.boolValue("maw_anim_hover")
+
+    @JvmStatic
+    fun messagesEnabled(): Boolean = enabled() && MawConfig.boolValue("maw_anim_messages")
+
+    @JvmStatic
+    fun splashEnabled(): Boolean = enabled() && MawConfig.boolValue("maw_anim_splash")
+
+    @JvmStatic
+    fun motionBlurEnabled(): Boolean = enabled() && MawConfig.boolValue("maw_motion_blur")
+
+    @JvmStatic
+    fun speedPercent(): Int = MawConfig.intValue("maw_anim_speed").coerceIn(50, 180)
+
+    @JvmStatic
+    fun targetFps(): Int = MawConfig.intValue("maw_anim_fps").coerceIn(30, 240)
+
+    @JvmStatic
+    fun tickMs(): Long = max(4L, 1000L / targetFps())
+
+    @JvmStatic
+    fun isExpressive(): Boolean = intensity() >= 2 || (intensity() >= 1 && MawConfig.boolValue("md3_expressive"))
+
+    @JvmStatic
+    fun duration(baseMs: Long): Long {
+        val level = intensity()
+        if (level <= 0) return 1L
+        val speedScale = 100.0 / max(50, speedPercent())
+        val levelScale = if (level == 1) 1.0 else 1.12
+        return max(1L, (baseMs * levelScale * speedScale).roundToLong())
+    }
+
+    // --- Exact PC curves ---
+
+    @JvmStatic
+    fun emphasizedDecelerate(dt: Double): Double = cubicBezier(0.05, 0.7, 0.1, 1.0, dt)
+
+    @JvmStatic
+    fun emphasizedAccelerate(dt: Double): Double = cubicBezier(0.3, 0.0, 0.8, 0.15, dt)
+
+    @JvmStatic
+    fun standardDecelerate(dt: Double): Double = cubicBezier(0.0, 0.0, 0.0, 1.0, dt)
+
+    @JvmStatic
+    fun silkyOut(dt: Double): Double = cubicBezier(0.16, 1.0, 0.3, 1.0, dt)
+
+    @JvmStatic
+    fun exdEmphasized(dt: Double): Double = cubicBezier(0.2, 0.0, 0.0, 1.0, dt)
+
+    @JvmStatic
+    fun exdSpring(dt: Double): Double = dampedSpring(dt, 0.62, 10.2)
+
+    @JvmStatic
+    fun springSoft(dt: Double): Double = dampedSpring(dt, 0.80, 9.6)
+
+    @JvmStatic
+    fun springFast(dt: Double): Double = dampedSpring(dt, 0.78, 12.2)
+
+    @JvmStatic
+    fun springDefault(dt: Double): Double = dampedSpring(dt, 0.74, 10.4)
+
+    @JvmStatic
+    fun springBouncy(dt: Double): Double = dampedSpring(dt, 0.70, 10.5)
+
+    // --- Android TimeInterpolator adapters ---
+
+    @JvmStatic
+    fun spatialFastInterpolator(): TimeInterpolator = TimeInterpolator { t ->
+        (if (isExpressive()) springFast(t.toDouble()) else emphasizedDecelerate(t.toDouble())).toFloat()
+    }
+
+    @JvmStatic
+    fun spatialDefaultInterpolator(): TimeInterpolator = TimeInterpolator { t ->
+        (if (isExpressive()) springDefault(t.toDouble()) else emphasizedDecelerate(t.toDouble())).toFloat()
+    }
+
+    @JvmStatic
+    fun spatialBouncyInterpolator(): TimeInterpolator = TimeInterpolator { t ->
+        (if (isExpressive()) springBouncy(t.toDouble()) else emphasizedDecelerate(t.toDouble())).toFloat()
+    }
+
+    @JvmStatic
+    fun exdSpringInterpolator(): TimeInterpolator = TimeInterpolator { t ->
+        (if (isExpressive()) exdSpring(t.toDouble()) else exdEmphasized(t.toDouble())).toFloat()
+    }
+
+    @JvmStatic
+    fun effectsInInterpolator(): TimeInterpolator = TimeInterpolator { t ->
+        silkyOut(t.toDouble()).toFloat()
+    }
+
+    @JvmStatic
+    fun effectsOutInterpolator(): TimeInterpolator = TimeInterpolator { t ->
+        emphasizedAccelerate(t.toDouble()).toFloat()
+    }
+
+    @JvmStatic
+    fun clamp01(v: Double): Double = v.coerceIn(0.0, 1.0)
+
+    @JvmStatic
+    fun clamp01(v: Float): Float = v.coerceIn(0f, 1f)
+
+    @JvmStatic
+    fun lerpColor(a: Int, b: Int, t: Double): Int {
+        val k = clamp01(t)
+        val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * k).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * k).roundToInt().coerceIn(0, 255)
+        val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).roundToInt().coerceIn(0, 255)
+        val al = (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * k).roundToInt().coerceIn(0, 255)
+        return Color.argb(al, r, g, bl)
+    }
+
+    @JvmStatic
+    fun lerpColor(a: Int, b: Int, t: Float): Int = lerpColor(a, b, t.toDouble())
+
+    /**
+     * Requests the closest supported display refresh rate (60/90/120/144/240Hz)
+     * matching maw_anim_fps.
+     */
+    @JvmStatic
+    fun applyPreferredRefreshRate(window: Window?) {
+        if (window == null) return
+        try {
+            val target = targetFps().toFloat()
+            val lp = window.attributes
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val display: Display? = window.context.display
+                if (display != null) {
+                    val best = display.supportedModes.minByOrNull { kotlin.math.abs(it.refreshRate - target) }
+                    if (best != null && lp.preferredDisplayModeId != best.modeId) {
+                        lp.preferredDisplayModeId = best.modeId
+                        lp.preferredRefreshRate = best.refreshRate
+                        window.attributes = lp
+                        return
+                    }
+                }
+            }
+            if (lp.preferredRefreshRate != target) {
+                lp.preferredRefreshRate = target
+                window.attributes = lp
+            }
+        } catch (_: Throwable) {
+        }
+    }
+}

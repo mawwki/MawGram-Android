@@ -389,7 +389,7 @@ public class SessionBottomSheet extends BottomSheet {
             int[] colors = new int[]{0x000000, Theme.getColor(colorKey)};
             imageView.setAnimation(iconId, 50, 50, colors);
         } else {
-            var icon = ContextCompat.getDrawable(getContext(), isExtera ? R.drawable.ic_foreground : iconId).mutate();
+            var icon = ContextCompat.getDrawable(getContext(), isExtera ? R.drawable.mawgram_logo : iconId).mutate();
             if (isExtera) {
                 icon = new BitmapDrawable(ApplicationLoader.applicationContext.getResources(), UIUtil.drawableToBitmap(icon, dp(70), dp(70)));
             }

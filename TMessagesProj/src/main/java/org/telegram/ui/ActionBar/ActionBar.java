@@ -57,6 +57,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.utils.ui.ActionBarTitleCollapseHelper;
+import com.exteragram.messenger.maw.MawBassSounds;
 import com.exteragram.messenger.utils.ui.ChatHeaderUiHelper;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -552,6 +553,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 closeSearchField();
                 return;
             }
+            MawBassSounds.play(MawBassSounds.Sound.BACK);
             if (actionBarMenuOnItemClick != null) {
                 actionBarMenuOnItemClick.onItemClick(-1);
             }

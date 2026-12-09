@@ -38,6 +38,9 @@ import androidx.work.Configuration.Provider;
 
 import com.exteragram.messenger.appicons.AppIconController;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawConfig;
+import com.exteragram.messenger.maw.MawAyuController;
 import com.exteragram.messenger.ProxyDisableCondition;
 import com.exteragram.messenger.debug.FreezeMonitor;
 import com.exteragram.messenger.debug.HeapMonitor;
@@ -377,7 +380,7 @@ public class ApplicationLoader extends Application implements Provider {
             FileLog.d("load libs time = " + (SystemClock.elapsedRealtime() - startTime));
         }
 
-        if (BuildVars.DEBUG_VERSION || ExteraConfig.getPluginsEngine()) {
+        {
             var oldDefaultUncaughtExceptionHandler = Thread.getDefaultUncaughtExceptionHandler();
             Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
                 var stackTrace = Log.getStackTraceString(e);
@@ -399,10 +402,21 @@ public class ApplicationLoader extends Application implements Provider {
                         }
                     }
 
+                    try {
+                        File extDir = ApplicationLoader.applicationContext.getExternalFilesDir(null);
+                        File target = extDir != null ? new File(extDir, "maw_crash.txt") : new File(ApplicationLoader.applicationContext.getFilesDir(), "maw_crash.txt");
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(target)) {
+                            fos.write(stackTrace.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    } catch (Throwable ignore) {
+                    }
+
                     android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
-                    android.content.ClipData clip = android.content.ClipData.newPlainText("label", stackTrace);
-                    clipboard.setPrimaryClip(clip);
-                } catch (Exception ex) {
+                    if (clipboard != null) {
+                        android.content.ClipData clip = android.content.ClipData.newPlainText("MawGram Crash", stackTrace);
+                        clipboard.setPrimaryClip(clip);
+                    }
+                } catch (Throwable ex) {
                     FileLog.e(ex);
                 }
                 FileLog.e(stackTrace);
@@ -418,6 +432,13 @@ public class ApplicationLoader extends Application implements Provider {
         AndroidUtilities.runOnUIThread(ApplicationLoader::startPushService);
 
         AppIconController.fixLauncherIconIfNeeded();
+        try {
+            MawConfig.init();
+            MawBassSounds.init();
+            MawAyuController.initAsync();
+        } catch (Throwable t) {
+            FileLog.e(t);
+        }
         ProxyRotationController.init();
         ProxyPingController.init();
 
@@ -498,11 +519,15 @@ public class ApplicationLoader extends Application implements Provider {
 
     private void initFirebase() {
         AndroidUtilities.runOnUIThread(() -> {
-            firebaseAnalytics = FirebaseAnalytics.getInstance(this);
-            firebaseCrashlytics = FirebaseCrashlytics.getInstance();
-            firebaseCrashlytics.setCustomKey("app_flavor", BuildVars.IS_LITE_VERSION ? "lite" : "full");
-            firebaseAnalytics.setAnalyticsCollectionEnabled(ExteraConfig.getUseGoogleAnalytics());
-            firebaseCrashlytics.setCrashlyticsCollectionEnabled(ExteraConfig.getUseGoogleCrashlytics());
+            try {
+                firebaseAnalytics = FirebaseAnalytics.getInstance(this);
+                firebaseCrashlytics = FirebaseCrashlytics.getInstance();
+                firebaseCrashlytics.setCustomKey("app_flavor", BuildVars.IS_LITE_VERSION ? "lite" : "full");
+                firebaseAnalytics.setAnalyticsCollectionEnabled(ExteraConfig.getUseGoogleAnalytics());
+                firebaseCrashlytics.setCrashlyticsCollectionEnabled(ExteraConfig.getUseGoogleCrashlytics());
+            } catch (Throwable t) {
+                FileLog.e(t);
+            }
         });
     }
 

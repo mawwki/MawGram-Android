@@ -50,6 +50,8 @@ import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 import org.telegram.ui.ActionBar.INavigationLayout;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawMotion;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.BlurSettingsBottomSheet;
 import org.telegram.ui.ChatBackgroundDrawable;
@@ -167,8 +169,18 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             super(context);
         }
 
+        private final android.graphics.Rect mawBgRect = new android.graphics.Rect();
+
         @Override
         protected void onDraw(Canvas canvas) {
+            if (!skipBackgroundDrawing && MawGlass.shouldUseAtmosphericWallpaper() && getWidth() > 0 && getHeight() > 0) {
+                mawBgRect.set(0, 0, getWidth(), getHeight());
+                MawGlass.paintWallpaperSlice(canvas, this, mawBgRect, false);
+                if (MawGlass.md3ExpressiveMode() && MawMotion.enabled() && isAttachedToWindow()) {
+                    postInvalidateDelayed(33L);
+                }
+                return;
+            }
             if (backgroundDrawable == null || skipBackgroundDrawing) {
                 return;
             }

@@ -65,6 +65,7 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.AlertDialogDecor;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.FloatingToolbar;
+import com.exteragram.messenger.maw.MawTypingAnimHelper;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.LaunchActivity;
@@ -100,6 +101,8 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
     public interface EditTextCaptionDelegate {
         void onSpansChanged();
     }
+
+    private MawTypingAnimHelper mawTypingAnimHelper;
 
     public EditTextCaption(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -1054,6 +1057,23 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mawTypingAnimHelper == null) {
+            mawTypingAnimHelper = new MawTypingAnimHelper(this);
+        }
+        mawTypingAnimHelper.attach();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mawTypingAnimHelper != null) {
+            mawTypingAnimHelper.detach();
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         if (quoteColor == themedQuoteColor) {
             // follow theme changes unless a custom quote color was set
@@ -1062,6 +1082,9 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
         canvas.save();
         canvas.translate(0, offsetY);
         super.onDraw(canvas);
+        if (mawTypingAnimHelper != null) {
+            mawTypingAnimHelper.onDraw(canvas);
+        }
         try {
             if (captionLayout != null && userNameLength == length()) {
                 Paint paint = getPaint();

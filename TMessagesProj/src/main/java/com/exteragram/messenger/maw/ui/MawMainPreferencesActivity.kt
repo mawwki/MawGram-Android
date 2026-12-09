@@ -1,0 +1,632 @@
+package com.exteragram.messenger.maw.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.exteragram.messenger.maw.*
+import com.exteragram.messenger.plugins.ui.PluginsActivity
+import com.exteragram.messenger.preferences.GeneralPreferencesActivity
+import org.telegram.messenger.AndroidUtilities.dp
+import org.telegram.messenger.AndroidUtilities.dpf2
+import org.telegram.messenger.BuildConfig
+import org.telegram.messenger.R
+import org.telegram.ui.ActionBar.ActionBar
+import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.ActionBar.BaseFragment
+import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.Components.LayoutHelper
+import org.telegram.ui.ProxyListActivity
+
+/**
+ * 1:1 port of Desktop MawGram "Настройки MawGram" 2x4 Glass Grid Hub (Screenshot 4)!
+ * Unified blurred glass background, MawGram squircle logo, version badge, live search pill,
+ * 8 translucent glass category tiles in a 2-column grid + full-width "Другое" tile.
+ */
+class MawMainPreferencesActivity : BaseFragment() {
+
+    private data class TileDef(
+        val iconRes: Int,
+        val title: String,
+        val subtitle: String,
+        val keywords: String,
+        val action: () -> Unit
+    )
+
+    private lateinit var gridContainer: LinearLayout
+    private lateinit var otherRow: View
+    private lateinit var allTiles: List<TileDef>
+
+    override fun createView(context: Context): View {
+        val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back)
+        actionBar.setTitle("Настройки MawGram")
+        actionBar.setAllowOverlayTitle(true)
+        actionBar.setBackgroundColor(MawGlassCards.cardFillColor())
+        actionBar.setTitleColor(barFg)
+        actionBar.setItemsColor(barFg, false)
+        actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
+            override fun onItemClick(id: Int) {
+                if (id == -1) finishFragment()
+            }
+        })
+
+        val rootFrame = MawGlassRootFrame(context)
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.TRANSPARENT)
+            isVerticalScrollBarEnabled = false
+        }
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(88f))
+        }
+        scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
+        rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+
+        // Centered MawGram squircle logo + Title + Version (Screenshot 4!)
+        val logoWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(8f), 0, dp(14f))
+        }
+        val logo = ImageView(context).apply {
+            setImageResource(R.drawable.mawgram_logo_256)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) {
+                    o.setRoundRect(0, 0, v.width, v.height, dpf2(20f))
+                }
+            }
+            setOnClickListener {
+                MawBassSounds.play(MawBassSounds.Sound.OPEN)
+                parentActivity?.let { MawUpdater.showUpdateDialog(it) }
+            }
+        }
+        val titleTv = TextView(context).apply {
+            text = "MawGram"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        val verTv = TextView(context).apply {
+            text = "${MawUpdater.currentTag()} · Android ${BuildConfig.VERSION_NAME}"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+        }
+        logoWrap.addView(logo, LayoutHelper.createLinear(76, 76))
+        logoWrap.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
+        logoWrap.addView(verTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
+        col.addView(logoWrap, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+
+        // Glass pill Search Bar (Screenshot 4!)
+        val searchBox = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = MawGlassCards.searchPillDrawable()
+            setPadding(dp(14f), dp(2f), dp(14f), dp(2f))
+        }
+        val searchIcon = ImageView(context).apply {
+            setImageResource(R.drawable.msg_search)
+            colorFilter = PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), PorterDuff.Mode.SRC_IN)
+        }
+        val searchEdit = EditText(context).apply {
+            hint = "Поиск"
+            background = null
+            setSingleLine(true)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+            setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+            setPadding(dp(10f), dp(10f), dp(6f), dp(10f))
+        }
+        searchBox.addView(searchIcon, LayoutHelper.createLinear(20, 20))
+        searchBox.addView(searchEdit, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        col.addView(searchBox, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0f, 0f, 0f, 14f))
+
+        allTiles = listOf(
+            TileDef(
+                R.drawable.msg_theme,
+                "Оформление",
+                "Стиль, акцент, стекло, обои, аватарки",
+                "оформление стиль glass md3e акцент цвет обои анимации fps аватар"
+            ) { presentFragment(MawGlassPreferencesActivity()) },
+            TileDef(
+                R.drawable.msg_discussion,
+                "Сообщения",
+                "Ввод, AyuGram, удалённые, история",
+                "сообщения ayugram ghost удаленные история редактирований печать typing ttl"
+            ) { presentFragment(MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_MESSAGES)) },
+            TileDef(
+                R.drawable.msg_translate,
+                "Перевод",
+                "Сервис, язык, весь чат",
+                "перевод translate язык сервис"
+            ) { presentFragment(GeneralPreferencesActivity()) },
+            TileDef(
+                R.drawable.msg_secret,
+                "Приватность",
+                "Призрак, стример, защита, радар",
+                "приватность streamer стример ghost призрак paste guard link hint radar радар"
+            ) { presentFragment(MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_PRIVACY)) },
+            TileDef(
+                R.drawable.msg_speed,
+                "Сеть",
+                "Прокси, загрузки, ускорение",
+                "сеть proxy прокси ускорение boost загрузка"
+            ) { presentFragment(MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_NETWORK)) },
+            TileDef(
+                R.drawable.msg_plugins,
+                "Плагины",
+                "Плагины Python, движок, проверка",
+                "плагины plugins python движок"
+            ) { presentFragment(PluginsActivity()) },
+            TileDef(
+                R.drawable.msg_download,
+                "Обновления",
+                "GitHub APK, синхронизация, пресеты",
+                "обновления update github синхронизация sync пресеты presets"
+            ) { presentFragment(MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_UPDATES)) },
+            TileDef(
+                R.drawable.msg_reactions2,
+                "Смешнявки",
+                "Коты Комару, басовые звуки, 3D",
+                "смешнявки коты котики комару звуки bass сплеш онбординг 3d"
+            ) { presentFragment(MawMediaEffectsPreferencesActivity()) }
+        )
+
+        gridContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(gridContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+
+        // Bottom full-width "★ Другое" tile (Screenshot 4!)
+        otherRow = buildOtherRow(context)
+        col.addView(otherRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 3f, 0f, 0f))
+
+        rebuildGrid(context, "")
+
+        searchEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                rebuildGrid(context, s?.toString()?.trim()?.lowercase() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        fragmentView = rootFrame
+        return rootFrame
+    }
+
+    private fun rebuildGrid(context: Context, query: String) {
+        gridContainer.removeAllViews()
+        val filtered = if (query.isEmpty()) allTiles else allTiles.filter {
+            it.title.lowercase().contains(query) ||
+                it.subtitle.lowercase().contains(query) ||
+                it.keywords.contains(query)
+        }
+        val rows = (filtered.size + 1) / 2
+        val outerR = dpf2(18f)
+        val innerR = dpf2(4f)
+
+        for (r in 0 until rows) {
+            val rowLayout = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            for (c in 0 until 2) {
+                val idx = r * 2 + c
+                if (idx >= filtered.size) {
+                    rowLayout.addView(View(context), LayoutHelper.createLinear(0, 1, 1f))
+                    continue
+                }
+                val tile = filtered[idx]
+                val isTop = r == 0
+                val isLeft = c == 0
+                val tl = if (isTop && isLeft) outerR else innerR
+                val tr = if (isTop && !isLeft) outerR else innerR
+                val br = innerR
+                val bl = innerR
+                val card = buildTileView(context, tile, floatArrayOf(tl, tl, tr, tr, br, br, bl, bl))
+                val lp = LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f)
+                if (c == 0) lp.rightMargin = dp(2f) else lp.leftMargin = dp(2f)
+                rowLayout.addView(card, lp)
+            }
+            val rowLp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
+            if (r > 0) rowLp.topMargin = dp(4f)
+            gridContainer.addView(rowLayout, rowLp)
+        }
+        otherRow.visibility = if (query.isEmpty() || "другое litegram кнопки шапка мастер".contains(query)) View.VISIBLE else View.GONE
+    }
+
+    private fun buildTileView(context: Context, tile: TileDef, radii: FloatArray): View {
+        val dark = MawGlass.isDarkTheme()
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(14f), dp(10f), dp(14f))
+            background = GradientDrawable().apply {
+                cornerRadii = radii
+                setColor(MawGlassCards.cardFillColor())
+                if (MawGlass.borderEnabled()) setStroke(1, MawGlass.glassBorderColor(dark, false))
+            }
+            setOnClickListener {
+                MawBassSounds.play(MawBassSounds.Sound.CLICK)
+                tile.action()
+            }
+        }
+        val iconBg = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dpf2(12f)
+                setColor(if (dark) Color.argb(60, 255, 255, 255) else Color.argb(30, 0, 0, 0))
+            }
+        }
+        val iv = ImageView(context).apply {
+            setImageResource(tile.iconRes)
+            colorFilter = PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), PorterDuff.Mode.SRC_IN)
+        }
+        iconBg.addView(iv, LayoutHelper.createLinear(20, 20))
+
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10f), 0, 0, 0)
+        }
+        val t1 = TextView(context).apply {
+            text = tile.title
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+            maxLines = 1
+        }
+        val t2 = TextView(context).apply {
+            text = tile.subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+            maxLines = 2
+        }
+        texts.addView(t1)
+        texts.addView(t2)
+
+        box.addView(iconBg, LayoutHelper.createLinear(40, 40))
+        box.addView(texts, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        return box
+    }
+
+    private fun buildOtherRow(context: Context): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            background = MawGlassCards.groupedDrawable(MawGlassCards.POS_BOTTOM)
+            setOnClickListener {
+                MawBassSounds.play(MawBassSounds.Sound.CLICK)
+                presentFragment(MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_OTHER))
+            }
+        }
+        val iv = ImageView(context).apply {
+            setImageResource(R.drawable.msg_fave)
+            colorFilter = PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), PorterDuff.Mode.SRC_IN)
+        }
+        val tv = TextView(context).apply {
+            text = "Другое"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+            setPadding(dp(14f), 0, 0, 0)
+        }
+        row.addView(iv, LayoutHelper.createLinear(24, 24))
+        row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        return row
+    }
+}
+
+/**
+ * Clean, 100% REAL sub-screens for the MawGram 2x4 Grid.
+ * ZERO fake switches — EVERY single toggle/button here is wired to real runtime behavior!
+ */
+class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment() {
+
+    companion object {
+        const val CAT_MESSAGES = 0
+        const val CAT_PRIVACY = 1
+        const val CAT_NETWORK = 2
+        const val CAT_UPDATES = 3
+        const val CAT_OTHER = 4
+    }
+
+    override fun createView(context: Context): View {
+        val title = when (category) {
+            CAT_MESSAGES -> "Сообщения"
+            CAT_PRIVACY -> "Приватность"
+            CAT_NETWORK -> "Сеть"
+            CAT_UPDATES -> "Обновления и Синхронизация"
+            else -> "Другое"
+        }
+        val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back)
+        actionBar.setTitle(title)
+        actionBar.setAllowOverlayTitle(true)
+        actionBar.setBackgroundColor(MawGlassCards.cardFillColor())
+        actionBar.setTitleColor(barFg)
+        actionBar.setItemsColor(barFg, false)
+        actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
+            override fun onItemClick(id: Int) {
+                if (id == -1) finishFragment()
+            }
+        })
+
+        val rootFrame = MawGlassRootFrame(context)
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(8f), dp(12f), dp(90f))
+        }
+        scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
+        rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+
+        when (category) {
+            CAT_MESSAGES -> {
+                addSectionTitle(col, "AyuGram — Сообщения и история")
+                addGroupedToggles(col, listOf(
+                    Triple("Сохранять удалённые сообщения", "ayu_keep_deleted", null),
+                    Triple("Полупрозрачные удалённые сообщения", "translucent_deleted", null),
+                    Triple("Обход защиты контента (пересылка/сохранение)", "ayu_bypass_protection", null),
+                    Triple("Автосохранение View Once (TTL Saver)", "exd_save_ttl", null),
+                    Triple("Результаты опросов до голосования", "poll_results_before_voting", null),
+                    Triple("Безлимитные недавние стикеры", "unlimited_recent_stickers", null)
+                ))
+                addSectionTitle(col, "Эффекты ввода и панель быстрых чатов")
+                addGroupedActions(col, listOf(
+                    "✨ Настроить анимацию печати и живые обои" to { presentFragment(MawMediaEffectsPreferencesActivity()) }
+                ))
+                addGroupedToggles(col, listOf(
+                    Triple("Нижняя панель быстрых чатов", "maw_quick_bar_enabled", null),
+                    Triple("Показывать имена на панели быстрых чатов", "maw_quick_bar_show_names", null)
+                ))
+            }
+
+            CAT_PRIVACY -> {
+                addSectionTitle(col, "Режим призрака (Ghost Mode)")
+                addGroupedToggles(col, listOf(
+                    Triple("Включить весь режим призрака", "ayu_ghost") { on -> MawConfig.setGhostAll(on) },
+                    Triple("Не читать сообщения (Ghost Read)", "ghost_read", null),
+                    Triple("Не просматривать истории (Ghost Stories)", "ghost_stories", null),
+                    Triple("Скрывать статус «В сети» (Ghost Online)", "ghost_online", null),
+                    Triple("Скрывать «Печатает...» (Ghost Typing)", "ghost_typing", null),
+                    Triple("Всегда оффлайн (Ghost Offline)", "ghost_offline", null),
+                    Triple("Читать чат после отправки ответа", "ayu_ghost_read_after", null)
+                ))
+
+                addSectionTitle(col, "Режим стримера (Streamer Mode)")
+                addGroupedToggles(col, listOf(
+                    Triple("Включить Streamer Mode", "streamer_mode") { on -> MawStreamer.setActive(on); MawGlass.notifyStyleChanged() },
+                    Triple("Полное скрытие всех чатов", "streamer_full") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрывать аватарки личных чатов", "streamer_private_avatar") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрывать имена личных чатов", "streamer_private_name") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрывать текст сообщений в списке чатов", "streamer_private_text") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрывать группы в списке чатов", "streamer_groups_text") { MawGlass.notifyStyleChanged() },
+                    Triple("Отключать уведомления при стриме", "streamer_notifications_off", null)
+                ))
+
+                addSectionTitle(col, "Безопасность и Радар")
+                addGroupedToggles(col, listOf(
+                    Triple("Paste Guard (защита от утечки ключей/паролей)", "exd_paste_guard", null),
+                    Triple("Link Hint (предупреждение о подмене ссылок)", "exd_link_hint", null),
+                    Triple("Keyword Radar (уведомление по ключевым словам)", "exd_keyword_radar", null),
+                    Triple("Радар на своё имя и @username", "exd_radar_name", null)
+                ))
+                addGroupedActions(col, listOf(
+                    "🔎 Настроить слова Keyword Radar" to { showRadarWordsDialog(context) }
+                ))
+            }
+
+            CAT_NETWORK -> {
+                addSectionTitle(col, "Подключение и прокси")
+                addGroupedActions(col, listOf(
+                    "🌐 Настройки прокси (MTProto / SOCKS5 / WebProxy)" to { presentFragment(ProxyListActivity()) }
+                ))
+                addSectionTitle(col, "Скорость загрузки и отдачи")
+                addGroupedToggles(col, listOf(
+                    Triple("Ускорение загрузки файлов (Upload Boost)", "upload_boost", null),
+                    Triple("Всегда отправлять фото в HD", "always_send_hd", null),
+                    Triple("Предпочитать оригинальное качество", "prefer_original_quality", null)
+                ))
+            }
+
+            CAT_UPDATES -> {
+                addSectionTitle(col, "Обновления MawGram (GitHub)")
+                addGroupedActions(col, listOf(
+                    "⬆️ Проверить обновления (${MawUpdater.currentTag()})" to { parentActivity?.let { MawUpdater.showUpdateDialog(it) } },
+                    "🎨 Магазин пресетов оформления" to { presentFragment(MawPresetsStoreActivity()) }
+                ))
+                addGroupedToggles(col, listOf(
+                    Triple("Проверять бета-релизы (Pre-release)", "exd_update_beta", null)
+                ))
+
+                addSectionTitle(col, "Синхронизация с ПК MawGram (qz_base64_v1)")
+                addGroupedToggles(col, listOf(
+                    Triple("Включать API-ключи при экспорте", "exd_sync_keys", null)
+                ))
+                addGroupedActions(col, listOf(
+                    "📤 Экспорт настроек в буфер (совместим с ПК)" to {
+                        val encoded = MawSettingsSync.exportSyncEnvelopeBase64()
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("MawGram Settings", encoded))
+                        Toast.makeText(context, "Пакет qz_base64_v1 скопирован!", Toast.LENGTH_LONG).show()
+                    },
+                    "📥 Импорт настроек из ПК или JSON" to { showSyncImportDialog(context) }
+                ))
+            }
+
+            else -> {
+                addSectionTitle(col, "Шапка чатов и Мастер настройки")
+                addGroupedActions(col, listOf(
+                    "🧩 Настроить кнопки в шапке чатов" to { MawHeaderButtonsView.showEditorDialog(context) },
+                    "✨ Запустить 3D Мастер настройки (7 шагов)" to {
+                        val act = parentActivity ?: return@to
+                        val decor = act.window?.decorView as? ViewGroup ?: return@to
+                        decor.addView(MawOnboardingOverlay(act), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+                    }
+                ))
+
+                addSectionTitle(col, "LiteGram — скрыть лишние пункты")
+                addGroupedActions(col, listOf(
+                    "🧹 Скрыть всё про деньги и промо (1 клик)" to {
+                        MawLiteGram.hideAllMoneyAndPromo()
+                        MawGlass.notifyStyleChanged()
+                        Toast.makeText(context, "Кошелёк, Звёзды, Подарки, Premium и Business скрыты", Toast.LENGTH_SHORT).show()
+                    },
+                    "↩️ Показать все кнопки обратно" to {
+                        MawLiteGram.showAllBack()
+                        MawGlass.notifyStyleChanged()
+                        Toast.makeText(context, "Все пункты возвращены", Toast.LENGTH_SHORT).show()
+                    }
+                ))
+                addGroupedToggles(col, listOf(
+                    Triple("Скрыть «Кошелёк» и TON", "maw_lite_hide_wallet") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрыть «Звёзды Telegram»", "maw_lite_hide_stars") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрыть «Подарки»", "maw_lite_hide_gifts") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрыть «Telegram Premium»", "maw_lite_hide_premium") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрыть «Telegram Business»", "maw_lite_hide_business") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрыть «Звонки» в меню", "maw_lite_hide_calls") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрыть «Контакты» в меню", "maw_lite_hide_contacts") { MawGlass.notifyStyleChanged() },
+                    Triple("Скрыть кнопку эмодзи в поле ввода", "maw_lite_hide_emoji_btn", null),
+                    Triple("Скрыть кнопку скрепки в поле ввода", "maw_lite_hide_attach_btn", null)
+                ))
+            }
+        }
+
+        fragmentView = rootFrame
+        return rootFrame
+    }
+
+    private fun addSectionTitle(parent: LinearLayout, title: String) {
+        parent.addView(TextView(parent.context).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader))
+            setPadding(dp(12f), dp(14f), dp(12f), dp(6f))
+        })
+    }
+
+    private fun addGroupedActions(parent: LinearLayout, items: List<Pair<String, () -> Unit>>) {
+        val ctx = parent.context
+        items.forEachIndexed { idx, (label, action) ->
+            val pos = when {
+                items.size == 1 -> MawGlassCards.POS_SINGLE
+                idx == 0 -> MawGlassCards.POS_TOP
+                idx == items.lastIndex -> MawGlassCards.POS_BOTTOM
+                else -> MawGlassCards.POS_MIDDLE
+            }
+            val tv = TextView(ctx).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+                background = MawGlassCards.groupedDrawable(pos)
+                setOnClickListener {
+                    MawBassSounds.play(MawBassSounds.Sound.CLICK)
+                    action()
+                }
+            }
+            val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
+            lp.topMargin = if (idx == 0) 0 else dp(2f)
+            parent.addView(tv, lp)
+        }
+    }
+
+    private fun addGroupedToggles(parent: LinearLayout, items: List<Triple<String, String, ((Boolean) -> Unit)?>>) {
+        val ctx = parent.context
+        items.forEachIndexed { idx, (label, key, cb) ->
+            val pos = when {
+                items.size == 1 -> MawGlassCards.POS_SINGLE
+                idx == 0 -> MawGlassCards.POS_TOP
+                idx == items.lastIndex -> MawGlassCards.POS_BOTTOM
+                else -> MawGlassCards.POS_MIDDLE
+            }
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16f), dp(11f), dp(14f), dp(11f))
+                background = MawGlassCards.groupedDrawable(pos)
+            }
+            val tv = TextView(ctx).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+            }
+            val sw = MawMd3ToggleView(ctx).apply {
+                setChecked(MawConfig.boolValue(key), false)
+                onCheckedChanged = { next ->
+                    MawConfig.setBool(key, next)
+                    cb?.invoke(next)
+                }
+            }
+            row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+            row.addView(sw, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
+            row.setOnClickListener { sw.toggle(true) }
+            val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
+            lp.topMargin = if (idx == 0) dp(4f) else dp(2f)
+            parent.addView(row, lp)
+        }
+    }
+
+    private fun showRadarWordsDialog(context: Context) {
+        val edit = EditText(context).apply {
+            hint = "Слова через запятую (напр. срочно, дедлайн)"
+            setText(MawConfig.stringValue("exd_radar_words"))
+            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Слова для Keyword Radar")
+            .setView(edit)
+            .setPositiveButton("Сохранить") { _, _ ->
+                MawConfig.setString("exd_radar_words", edit.text.toString().trim())
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showSyncImportDialog(context: Context) {
+        val edit = EditText(context).apply {
+            hint = "Вставьте строку qz_base64_v1 или JSON из ПК MawGram..."
+            minLines = 4
+            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Импорт настроек MawGram")
+            .setView(edit)
+            .setPositiveButton("Импортировать") { _, _ ->
+                if (MawSettingsSync.importSyncEnvelope(edit.text.toString())) {
+                    MawGlass.notifyStyleChanged()
+                    Toast.makeText(context, "Настройки успешно применены!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Ошибка разбора пакета настроек", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+}

@@ -1,5 +1,7 @@
 package org.telegram.ui.Stories;
 
+import com.exteragram.messenger.maw.MawAyuController;
+
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Intent;
@@ -1343,6 +1345,9 @@ public class StoriesController {
     }
 
     public boolean markStoryAsRead(TL_stories.PeerStories userStories, TL_stories.StoryItem storyItem, boolean profile) {
+        if (MawAyuController.shouldBlockStoryRead()) {
+            return false;
+        }
         if (storyItem == null || userStories == null) {
             return false;
         }

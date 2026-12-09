@@ -134,6 +134,10 @@ import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawCatsOnComposerView;
+import com.exteragram.messenger.maw.MawSafety;
+import com.exteragram.messenger.maw.MawVideoBgView;
 import com.exteragram.messenger.export.ui.ExportActivity;
 import com.exteragram.messenger.player.PlayerLauncher;
 import com.exteragram.messenger.player.mini.MiniPlayerUiHelper;
@@ -8473,8 +8477,15 @@ public class ChatActivity extends BaseFragment implements
         d.setAlpha(232);
         roundVideoRecordBackground.setBackground(d);
 
+        int mawVideoIdx = contentView.getChildCount() > 0 ? 1 : 0;
+        contentView.addView(new MawVideoBgView(context), mawVideoIdx, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         contentView.addView(roundVideoRecordBackground, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         contentView.addView(chatInputViewsContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        MawCatsOnComposerView mawCatsView = new MawCatsOnComposerView(context);
+        mawCatsView.setDialogId(dialog_id);
+        mawCatsView.bindComposerView(chatActivityEnterView);
+        contentView.addView(mawCatsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        MawBassSounds.play(MawBassSounds.Sound.OPEN);
 
         if (chatMode != MODE_EDIT_BUSINESS_LINK) {
             chatActivityEnterView.checkChannelRights();
@@ -10957,7 +10968,8 @@ public class ChatActivity extends BaseFragment implements
             presentFragment(TopicCreateFragment.create(-dialog_id, 0).setOpenInChatActivity(this));
         });
         topicsTabs.setOnTopicSelected((topicId, fromMessage) -> {
-            if (topicId == getTopicId()) return;
+            try {
+            if (topicId == getTopicId() || topicsTabs == null) return;
             hasSendingMessagesInBotForum = false;
             if (updateStreamingTopic != null) {
                 AndroidUtilities.cancelRunOnUIThread(updateStreamingTopic);
@@ -10977,6 +10989,15 @@ public class ChatActivity extends BaseFragment implements
                     topic = topicLocal;
                     message = topic.topicStartMessage;
                 }
+            }
+            if (message == null && topic != null && topicId != 0) {
+                TLRPC.TL_messageService stub = new TLRPC.TL_messageService();
+                stub.id = topic.id;
+                stub.peer_id = getMessagesController().getPeer(dialog_id);
+                stub.date = topic.date;
+                stub.action = new TLRPC.TL_messageActionTopicCreate();
+                stub.action.title = topic.title != null ? topic.title : "";
+                message = stub;
             }
             if (message == null && topicId != 0) {
                 return;
@@ -11040,13 +11061,15 @@ public class ChatActivity extends BaseFragment implements
             firstLoadMessages();
 
             updateTitle(true);
-            avatarContainer.updateSubtitle(true);
-            if (topic != null) {
-                updateTopicTitleIcon();
-            } else {
-                avatarContainer.checkAndUpdateAvatar();
+            if (avatarContainer != null) {
+                avatarContainer.updateSubtitle(true);
+                if (topic != null) {
+                    updateTopicTitleIcon();
+                } else {
+                    avatarContainer.checkAndUpdateAvatar();
+                }
             }
-            topicsTabs.setCurrentTopic(getTopicId());
+            if (topicsTabs != null) topicsTabs.setCurrentTopic(getTopicId());
             updateTopPanel(true);
             updateBottomOverlay(true);
             getMessagesController().setForumLastTopicId(-getDialogId(), getTopicId());
@@ -11078,8 +11101,12 @@ public class ChatActivity extends BaseFragment implements
             if (UserObject.isBotForum(currentUser)) {
                 getMediaDataController().loadBotKeyboard(MessagesStorage.TopicKey.of(dialog_id, topicId), true);
             }
+            } catch (Throwable t) {
+                FileLog.e("MawTopicSwitch", t);
+            }
         });
         topicsTabs.setOnDialogSelected((dialogId, fromMessage) -> {
+            try {
             if (dialogId == getTopicId()) return;
 
             lastSwitchTopicTime = SystemClock.uptimeMillis();
@@ -11179,7 +11206,9 @@ public class ChatActivity extends BaseFragment implements
             if (searchItemListener != null && actionBar.isSearchFieldVisible()) {
                 searchItemListener.onSearchPressed(null);
             }
-            //
+            } catch (Throwable t) {
+                FileLog.e("MawDialogTopicSwitch", t);
+            }
         });
 
         final int index2 = contentView.indexOfChild(chatActivityFadeView);
@@ -44432,6 +44461,28 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void didPressUrl(ChatMessageCell cell, final CharacterStyle url, boolean longPress) {
+            if (!longPress && MawSafety.linkHintEnabled() && url instanceof android.text.style.URLSpan && getParentActivity() != null) {
+                String targetUrl = ((android.text.style.URLSpan) url).getURL();
+                CharSequence display = cell != null && cell.getMessageObject() != null ? cell.getMessageObject().messageText : null;
+                String spanText = null;
+                if (display instanceof android.text.Spanned) {
+                    int sStart = ((android.text.Spanned) display).getSpanStart(url);
+                    int sEnd = ((android.text.Spanned) display).getSpanEnd(url);
+                    if (sStart >= 0 && sEnd > sStart && sEnd <= display.length()) {
+                        spanText = display.subSequence(sStart, sEnd).toString();
+                    }
+                }
+                String warn = MawSafety.linkWarning(spanText, targetUrl);
+                if (warn != null && !warn.isEmpty()) {
+                    new AlertDialog.Builder(getParentActivity())
+                        .setTitle("Подозрительная ссылка")
+                        .setMessage(warn)
+                        .setPositiveButton("Открыть", (d, w) -> didPressMessageUrl(url, false, cell.getMessageObject(), cell))
+                        .setNegativeButton("Отмена", null)
+                        .show();
+                    return;
+                }
+            }
             didPressMessageUrl(url, longPress, cell.getMessageObject(), cell);
         }
 
