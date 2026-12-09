@@ -33,8 +33,6 @@
 
 Скачайте `MawGram-Android-arm64-v8a.apk` из раздела **[Releases](https://github.com/mawwki/MawGram-Android/releases)** (пакет `com.mawwki.mawgram` устанавливается рядом с обычным Telegram / exteraGram).
 
-Также в релизе доступен отдельный плагин **`MawGram.plugin`** для установки в обычный exteraGram.
-
 ---
 
 ## Сборка из исходников
