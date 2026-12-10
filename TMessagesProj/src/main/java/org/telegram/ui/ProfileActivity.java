@@ -4501,7 +4501,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         listView.applyPaddingToSections = false;
         // the rows above the list's top go under the header's blur, with their cards
         listView.setSectionsOverscanTop(AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight());
-        ThemeBind.backgroundColor(listView, Theme.key_windowBackgroundGray, resourcesProvider);
+        // The unified glass backdrop is painted by the window behind every child: an opaque list background would
+        // cover it and cut the screen with a hard line right under the action bar - the glass bar above, a flat
+        // surface below. The header overlay follows the same rule (see the !unifiedBackground() check in TopView),
+        // and the preferences screens make their content transparent the same way.
+        if (!MawGlass.unifiedBackground()) {
+            ThemeBind.backgroundColor(listView, Theme.key_windowBackgroundGray, resourcesProvider);
+        }
         listView.setVerticalScrollBarEnabled(false);
         final IBlur3Capture listViewCapture = new ViewGroupPartRenderer(listView, (ViewGroup) fragmentView, (canvas, child, drawingTime) -> {
             if (child == sharedMediaLayout) {
