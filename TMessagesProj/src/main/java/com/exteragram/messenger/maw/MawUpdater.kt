@@ -161,7 +161,13 @@ object MawUpdater {
                 conn.disconnect()
 
                 val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!expectedHash.isNullOrEmpty() && actualHash != expectedHash) {
+                if (expectedHash.isNullOrEmpty()) {
+                    // never install an APK we cannot verify: a release without a checksum must not reach PackageInstaller
+                    outFile.delete()
+                    AndroidUtilities.runOnUIThread { onDone(null, "В релизе нет SHA-256, установка отменена") }
+                    return@postRunnable
+                }
+                if (actualHash != expectedHash) {
                     outFile.delete()
                     AndroidUtilities.runOnUIThread { onDone(null, "Ошибка проверки SHA-256!") }
                     return@postRunnable

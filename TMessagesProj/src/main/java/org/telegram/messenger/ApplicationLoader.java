@@ -412,7 +412,9 @@ public class ApplicationLoader extends Application implements Provider {
                     }
 
                     android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (clipboard != null) {
+                    // Only for developers: a release build must not put a stack trace into the clipboard on its own —
+                    // it overwrites what the user copied and every app on the device can read it
+                    if (clipboard != null && (BuildVars.DEBUG_VERSION || ExteraConfig.getPluginsEngine())) {
                         android.content.ClipData clip = android.content.ClipData.newPlainText("MawGram Crash", stackTrace);
                         clipboard.setPrimaryClip(clip);
                     }

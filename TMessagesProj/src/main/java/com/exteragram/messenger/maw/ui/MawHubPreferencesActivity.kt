@@ -166,9 +166,20 @@ class MawHubPreferencesActivity : BaseFragment() {
         // 7. TG-WS-Proxy & PC-Compatible Settings Sync
         val syncCard = createCard(context)
         addHeader(syncCard, "TG-WS-Proxy и Синхронизация с ПК MawGram")
-        addToggle(syncCard, "Встроенный TG-WS-Proxy (127.0.0.1:1443+)", "ws_proxy") { on ->
-            MawWsProxy.setEnabled(on)
-        }
+        // this one is applied before the switch moves: a proxy pointed at a dead port cuts the connection
+        addCheckedToggle(
+            syncCard,
+            "Встроенный TG-WS-Proxy (127.0.0.1:1443+)",
+            MawConfig.boolValue("ws_proxy"),
+            onCheck = { next -> MawWsProxy.setEnabled(next) },
+            onRejected = {
+                Toast.makeText(
+                    context,
+                    "WS-прокси не запущен на этом порту — Telegram продолжит работать напрямую",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        )
         addToggle(syncCard, "Включать API-ключи при синхронизации", "exd_sync_keys") {}
         addActionRow(syncCard, "📤 Экспорт настроек (формат PC qz_base64_v1)") {
             val encoded = MawSettingsSync.exportSyncEnvelopeBase64()
@@ -275,6 +286,42 @@ class MawHubPreferencesActivity : BaseFragment() {
             sw.setChecked(next, true)
             MawConfig.setBool(key, next)
             onChanged(next)
+        }
+        parent.addView(row)
+    }
+
+    /**
+     * A switch that moves only after [onCheck] accepted the change: the caller applies the setting itself, so a
+     * rejected change leaves both the switch and the preference as they were.
+     */
+    private fun addCheckedToggle(
+        parent: LinearLayout,
+        title: String,
+        checked: Boolean,
+        onCheck: (Boolean) -> Boolean,
+        onRejected: () -> Unit
+    ) {
+        val ctx = parent.context
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+        }
+        val tv = TextView(ctx).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+        }
+        val sw = Switch(ctx).apply { setChecked(checked, false) }
+        row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        row.addView(sw, LayoutHelper.createLinear(44, 28, Gravity.CENTER_VERTICAL))
+        row.setOnClickListener {
+            val next = !sw.isChecked
+            if (onCheck(next)) {
+                sw.setChecked(next, true)
+            } else {
+                onRejected()
+            }
         }
         parent.addView(row)
     }

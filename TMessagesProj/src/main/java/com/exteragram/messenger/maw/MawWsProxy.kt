@@ -63,20 +63,49 @@ object MawWsProxy {
         }
     }
 
-    @JvmStatic
-    fun setEnabled(on: Boolean) {
-        MawConfig.setBool("ws_proxy", on)
-        if (on) {
-            applyProxyToTelegram()
-        } else {
-            disableProxyInTelegram()
+    /** Whether something really accepts connections on the loopback port: the proxy server has to be running. */
+    private fun hasLocalListener(port: Int): Boolean {
+        return try {
+            java.net.Socket().use { socket ->
+                socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 250)
+                true
+            }
+        } catch (_: Throwable) {
+            false
         }
+    }
+
+    /**
+     * @return whether the proxy was applied. Nothing listens on the loopback port unless a proxy server runs there,
+     * and pointing Telegram at a dead port cuts the connection entirely — so the proxy is not applied in that case.
+     */
+    @JvmStatic
+    fun setEnabled(on: Boolean): Boolean {
+        if (on) {
+            val port = choosePort()
+            if (!hasLocalListener(port)) {
+                // no proxy server on 127.0.0.1:port — leave Telegram on a direct connection
+                MawConfig.setBool("ws_proxy", false)
+                FileLog.e("MawWsProxy: nothing listens on 127.0.0.1:" + port + ", proxy not applied")
+                return false
+            }
+            MawConfig.setBool("ws_proxy", true)
+            applyProxyToTelegram(port)
+            return true
+        }
+        MawConfig.setBool("ws_proxy", false)
+        disableProxyInTelegram()
+        return true
     }
 
     @JvmStatic
     fun applyProxyToTelegram() {
+        applyProxyToTelegram(choosePort())
+    }
+
+    @JvmStatic
+    fun applyProxyToTelegram(port: Int) {
         try {
-            val port = choosePort()
             val secretStr = buildMtprotoSecret()
             val settings = ProxySettings.builder()
                 .setType(ProxySettings.Type.MTPROTO)
