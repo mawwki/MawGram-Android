@@ -642,6 +642,14 @@ object MawGlass {
             canvas.drawRect(tmpRect, fillPaint)
             return true
         }
+        if (mode == STYLE_GLASS_MD3E) {
+            // Glass without the unified wallpaper: a screen whose own background is transparent would otherwise show
+            // the screen under it through itself (the previous fragment's text). Never leave the window transparent.
+            val pal = MawPalette.compute(accentColor(), isDarkTheme())
+            fillPaint.color = pal.surface
+            canvas.drawRect(tmpRect, fillPaint)
+            return true
+        }
         return false
     }
 
@@ -802,7 +810,8 @@ object MawGlass {
     fun paintGlassSectionCard(canvas: Canvas, rect: RectF, radius: Float, alpha: Float) {
         if (rect.isEmpty || alpha <= 0.01f) return
         val dark = isDarkTheme()
-        val baseAlpha = if (dark) ((panelOpacity() / 100f) + 0.14f).coerceIn(0.42f, 0.68f) else ((panelOpacity() / 100f) + 0.28f).coerceIn(0.62f, 0.84f)
+        // Dense enough that the rows and the text under the card never read through it: a card carries the text on it
+        val baseAlpha = if (dark) ((panelOpacity() / 100f) + 0.30f).coerceIn(0.70f, 0.88f) else ((panelOpacity() / 100f) + 0.42f).coerceIn(0.78f, 0.94f)
         val tintBase = if (dark) blendColors(Color.rgb(26, 26, 33), accentColor(), 0.07) else Color.rgb(255, 254, 255)
         fillPaint.color = withAlphaF(tintBase, baseAlpha * alpha.coerceIn(0f, 1f))
         val clampedR = min(radius, min(rect.width(), rect.height()) * 0.5f)

@@ -767,7 +767,20 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         if (!getGlassSettings().isBlurEnabled) {
             return staticSource;
         }
-        return isLiquidGlassEffectEnabled() ? glassSource : frostedSource;
+        final GlassSource picked = isLiquidGlassEffectEnabled() ? glassSource : frostedSource;
+        if (picked.hasNoContent() && isStaticSourceOpaque()) {
+            // nothing was captured behind the glass (a screen without a capture, a glass outside the root): the tint
+            // alone would let the text under it read sharply through it, so the glass goes solid instead.
+            // Only when the static source really is an opaque color: a scrim over a photo must stay a scrim.
+            return staticSource;
+        }
+        return picked;
+    }
+
+    /** The glass without a capture would be a solid surface of this color, not a see-through tint. */
+    private boolean isStaticSourceOpaque() {
+        final GlassSource unwrapped = unwrap(staticSource);
+        return unwrapped instanceof GlassSourceColor && Color.alpha(((GlassSourceColor) unwrapped).getColor()) == 255;
     }
 
     @Override
@@ -836,6 +849,15 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         checkGlassSettings();
         if (boundProps.boundsWithPadding.isEmpty()) {
             return;
+        }
+
+        // the capture may appear or be lost without an invalidation of the drawable: a screen laid out late, a glass
+        // moved outside the root. The glass follows it, going solid while there is nothing to blur
+        final GlassSource picked = pickSource();
+        if (picked != source) {
+            source = picked;
+            implInvalidated = true;
+            invalidateDisplayList();
         }
 
         Impl impl = resolveImpl();

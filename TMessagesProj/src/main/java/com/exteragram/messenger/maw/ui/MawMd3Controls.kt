@@ -60,7 +60,9 @@ object MawGlassCards {
                 if (dark) 0.10 else 0.06
             )
             MawGlass.STYLE_GLASS_MD3E -> {
-                val alpha = ((MawGlass.panelOpacity() / 100f) + 0.10f).coerceIn(0.32f, 0.64f)
+                // The cards (and the bar of these screens) carry the text themselves: dense enough that what scrolls
+                // under them never reads through
+                val alpha = ((MawGlass.panelOpacity() / 100f) + 0.42f).coerceIn(0.62f, 0.88f)
                 MawGlass.withAlphaF(
                     if (dark) Color.rgb(32, 30, 42) else Color.rgb(255, 253, 255),
                     alpha

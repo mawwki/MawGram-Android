@@ -302,6 +302,24 @@ public class GlassCaptureSourceCanvas {
         }
 
         @Override
+        public boolean hasNoContent() {
+            if (positionsCount == 0) {
+                // nothing was ever captured: the glass has no blur of the screen behind it
+                return true;
+            }
+            if (index.isFrosted()) {
+                for (int a = 0; a < positionsCount; a++) {
+                    if (positions.get(a).hasFrostedContent) {
+                        return false;
+                    }
+                }
+                // every position lies outside the root: the frosted glass was recorded empty
+                return true;
+            }
+            return false;
+        }
+
+        @Override
         public int getDownsample() {
             return index.isFrosted()
                     ? frostedGlassDownsample : glassDownsample;
@@ -368,6 +386,9 @@ public class GlassCaptureSourceCanvas {
         public int glassHeight;
         public int frostedGlassWidth;
         public int frostedGlassHeight;
+
+        /** Whether the frosted glass was recorded with anything in it: false while the position is outside the root. */
+        public boolean hasFrostedContent;
 
         public int glassDownsample;
         public int frostedGlassDownsample;
@@ -539,9 +560,11 @@ public class GlassCaptureSourceCanvas {
             target.setPosition(0, 0, frostedGlassWidth, frostedGlassHeight);
             final RecordingCanvas canvas = target.beginRecording();
             if (r - l < 1 || b - t < 1) {
+                hasFrostedContent = false;
                 target.endRecording();
                 return;
             }
+            hasFrostedContent = true;
             for (int column = 0; column < 3; column++) {
                 final float cl = column == 0 ? 0 : column == 1 ? l : r;
                 final float cr = column == 0 ? l : column == 1 ? r : w;

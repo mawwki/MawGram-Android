@@ -221,6 +221,21 @@ public final class GlassSourceRenderNode implements GlassSource, BlurredBackgrou
         return fallbackSource;
     }
 
+    /**
+     * The capture of the screen behind the glass is empty (no area was captured, or the glass lies outside the root):
+     * the glass has no blur to show, only its tint. See {@link GlassSource#hasNoContent()}.
+     */
+    @Override
+    public boolean hasNoContent() {
+        if (glassCaptureSourceCanvas != null) {
+            return glassCaptureSourceCanvas.hasNoContent();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && scrollableNoiseSuppressor != null) {
+            return false;
+        }
+        return !renderNode.hasDisplayList();
+    }
+
     private final ReferenceList<BlurredBackgroundDrawable> drawables = new ReferenceList<>();
 
     /** Re-records the drawables of this source, e.g. when what is behind them changed without a scroll (wallpaper, theme). */

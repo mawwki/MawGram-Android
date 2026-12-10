@@ -43,6 +43,18 @@ public final class GlassSourceCrossfade implements GlassSource, BlurredBackgroun
     }
 
     @Override
+    public boolean hasNoContent() {
+        // the visible part is one of them (or both, by alpha): the glass is empty only when both are
+        if (progress <= 0f) {
+            return from.hasNoContent();
+        }
+        if (progress >= 1f) {
+            return to.hasNoContent();
+        }
+        return from.hasNoContent() && to.hasNoContent();
+    }
+
+    @Override
     public void draw(@NonNull Canvas canvas, float left, float top, float right, float bottom) {
         if (progress < 1f) {
             from.draw(canvas, left, top, right, bottom);

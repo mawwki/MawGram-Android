@@ -209,7 +209,9 @@ object MawThemeOverlay {
 
                 val glassBar = MawGlass.withAlphaF(
                     if (dark) Color.rgb(22, 22, 28) else Color.rgb(252, 251, 255),
-                    if (unified) (panelAlpha * 0.85f).coerceIn(0.28f, 0.58f) else 0.90f
+                    // A bar drawn by this color alone has no blur of the content scrolling under it: it must stay dense,
+                    // otherwise the rows read sharply through it (the glass drawables of the screens tint over it)
+                    if (unified) (panelAlpha * 0.55f + 0.50f).coerceIn(0.90f, 0.98f) else 0.96f
                 )
                 val glassComposer = MawGlass.withAlphaF(
                     if (dark) Color.rgb(24, 24, 32) else Color.rgb(254, 253, 255),
@@ -227,7 +229,7 @@ object MawThemeOverlay {
                 map.put(Theme.key_actionBarDefault, glassBar)
                 map.put(Theme.key_actionBarDefaultArchived, glassBar)
                 map.put(Theme.key_dialogTopBackground, glassBar)
-                map.put(Theme.key_actionBarDefaultSubmenuBackground, MawGlass.withAlphaF(if (dark) Color.rgb(30, 30, 38) else Color.rgb(254, 253, 255), 0.94f))
+                map.put(Theme.key_actionBarDefaultSubmenuBackground, MawGlass.withAlphaF(if (dark) Color.rgb(30, 30, 38) else Color.rgb(254, 253, 255), 0.97f))
                 map.put(Theme.key_chat_messagePanelBackground, glassComposer)
 
                 val inBubble = MawGlass.withAlphaF(
