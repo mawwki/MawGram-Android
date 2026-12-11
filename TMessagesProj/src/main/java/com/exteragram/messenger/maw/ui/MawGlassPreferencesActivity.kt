@@ -67,6 +67,10 @@ class MawGlassPreferencesActivity : BaseFragment() {
         actionBar.setBackgroundColor(MawGlassCards.cardFillColor())
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
+        // The bar lives inside the glass root, not above it: the backdrop has to start at the status bar, otherwise
+        // the top strip stays a flat plate of the container colour and the wallpaper begins under it with a seam -
+        // which is what flickered while the screen came in
+        actionBar.setAddToContainer(false)
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
             override fun onItemClick(id: Int) {
                 if (id == -1) finishFragment()
@@ -87,6 +91,19 @@ class MawGlassPreferencesActivity : BaseFragment() {
         }
         scroll.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         glassRoot.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+
+        // the content scrolls under the bar, so the first card has to start below it
+        val contentRoot = root
+        actionBar.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val height = bottom - top
+            if (height > 0 && (height != oldBottom - oldTop || top != oldTop)) {
+                contentRoot.setPadding(dp(12f), height + dp(12f), dp(12f), dp(92f))
+            }
+        }
+        glassRoot.addView(
+            actionBar,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP)
+        )
 
         // 1. Live Glassmorphism / MD3E Preview Card (168dp exact PC height)
         val preview = LiveGlassPreviewView(context)

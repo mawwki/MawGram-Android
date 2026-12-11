@@ -511,7 +511,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                     (int) (getMeasuredHeight() - sideMenuBackgroundMarginBottom));
             if (MawGlass.enabled()) {
                 mawTopicGlassRect.set(sideTabsContainer.getTranslationX() + dp(7), sideMenuBackgroundMarginTop + dp(7), sideTabsContainer.getTranslationX() + dp(7 + 64), getMeasuredHeight() - sideMenuBackgroundMarginBottom - dp(7));
-                if (mawTopicGlassRect.height() > dp(16)) MawGlass.paintGlassPanel(canvas, this, mawTopicGlassRect, dp(16), 0.56f, 0, true);
+                if (mawTopicGlassRect.height() > dp(16)) MawGlass.paintGlassPanel(canvas, this, mawTopicGlassRect, dp(16), 0.56f, 0, true, MawGlass.isDarkTheme(resourcesProvider));
             } else {
                 sideMenuBackgroundDrawable.draw(canvas);
             }
@@ -523,7 +523,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                     getMeasuredWidth(), (int) (topTabsContainer.getTranslationY() + dp(TOP_TABS_HEIGHT + 7 + 7)));
             if (MawGlass.enabled()) {
                 mawTopicGlassRect.set(dp(7), topTabsContainer.getTranslationY() + dp(7), getMeasuredWidth() - dp(7), topTabsContainer.getTranslationY() + dp(TOP_TABS_HEIGHT + 7));
-                if (mawTopicGlassRect.width() > dp(24)) MawGlass.paintGlassPanel(canvas, this, mawTopicGlassRect, dp(18), 0.56f, 0, true);
+                if (mawTopicGlassRect.width() > dp(24)) MawGlass.paintGlassPanel(canvas, this, mawTopicGlassRect, dp(18), 0.56f, 0, true, MawGlass.isDarkTheme(resourcesProvider));
             } else {
                 topMenuBackgroundDrawable.draw(canvas);
             }

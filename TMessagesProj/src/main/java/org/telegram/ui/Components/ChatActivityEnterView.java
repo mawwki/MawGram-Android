@@ -4932,7 +4932,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             float padX = dp(8);
             float padY = dp(4);
             mawComposerRect.set(padX, bottom + padY, Math.max(padX + 1f, getWidth() - padX), Math.max(bottom + padY + 1f, getHeight() - padY));
-            MawGlass.paintGlassPanel(canvas, this, mawComposerRect, MawGlass.cornerRadiusPx(), -1f, 0, true);
+            // the composer follows the light/dark of the chat, not of the app: a chat with a theme of its own may be
+            // light while the app is dark, and the panel used to be painted as a dark plate in it
+            MawGlass.paintGlassPanel(canvas, this, mawComposerRect, MawGlass.cornerRadiusPx(), -1f, 0, true, MawGlass.isDarkTheme(resourcesProvider));
             return;
         }
         if (allowBlur) {

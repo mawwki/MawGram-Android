@@ -89,6 +89,9 @@ object MawGlass {
     private class BlurCache {
         @Volatile var width: Int = 0
         @Volatile var height: Int = 0
+        /** Window size the bitmaps in this slot were generated for: the slice is mapped with it, not with the size asked now. */
+        @Volatile var refWidth: Int = 0
+        @Volatile var refHeight: Int = 0
         @Volatile var blurStrength: Int = -1
         @Volatile var nightMode: Boolean = false
         @Volatile var md3eMode: Boolean = false
@@ -104,6 +107,19 @@ object MawGlass {
 
     private val cache = BlurCache()
     private val cacheLock = Any()
+
+    /**
+     * The tallest window the backdrop was drawn for at the current width. The IME shrinks the window, and a backdrop
+     * that follows the shrunk window is re-cropped on every keyboard toggle - which reads as the wallpaper jumping,
+     * and, while the new one renders, as the flat surface colour showing at the top of the screen.
+     */
+    @Volatile private var backdropWidth: Int = 0
+    @Volatile private var backdropHeight: Int = 0
+
+    /** Every view that asked for the backdrop: all of them are redrawn when a new bitmap lands. */
+    private val backdropRequesters = ArrayList<WeakReference<View>>()
+
+    private const val MAX_BACKDROP_REQUESTERS = 8
 
     @JvmStatic
     fun styleVersion(): Int {
@@ -196,6 +212,9 @@ object MawGlass {
                 false,
                 false
             )
+            // the style/accent/blur changed: the cached backdrop is stale, rebuild it now so no screen shows the
+            // previous wallpaper (or the flat surface colour) for a frame after this
+            prewarmBackdrop()
         }
     }
 
@@ -215,6 +234,21 @@ object MawGlass {
     @JvmStatic fun avatarShape(): Int { if (!fastCacheInit) refreshFastCache(); return fastAvatarShape }
     @JvmStatic fun avatarRotate(): Boolean { if (!fastCacheInit) refreshFastCache(); return fastAvatarRotate }
     @JvmStatic fun isDarkTheme(): Boolean = Theme.isCurrentThemeDark()
+
+    /**
+     * The light/dark of the surface being drawn, not of the app: a chat with a theme of its own is light or dark by
+     * itself (see ChatActivity.ThemeDelegate.isDark), so a panel drawn there with the app's darkness becomes a plate
+     * of the wrong colour - a dark bar and a dark composer in a light chat, and the other way round.
+     */
+    @JvmStatic
+    fun isDarkTheme(provider: Theme.ResourcesProvider?): Boolean {
+        if (provider == null) return isDarkTheme()
+        return try {
+            provider.isDark()
+        } catch (_: Throwable) {
+            isDarkTheme()
+        }
+    }
 
     @JvmStatic
     fun blendColors(a: Int, b: Int, tIn: Double): Int {
@@ -253,7 +287,39 @@ object MawGlass {
             cache.blurStrength = -1
             cache.generating = false
         }
+        // An empty slot means the next draw paints the flat surface colour - a dark plate at the top of the screen
+        // for as long as the new bitmap takes. Rebuild it right away, in the background, so that window is one frame.
+        prewarmBackdrop()
     }
+
+    /**
+     * Generates the backdrop for the whole screen ahead of time, so the first frame of a screen that is being opened
+     * (and the first frame after a style, accent or wallpaper change) already has the wallpaper instead of the flat
+     * colour. Runs the generation on [Utilities.globalQueue]; safe to call from the UI thread only.
+     */
+    @JvmStatic
+    fun prewarmBackdrop() {
+        if (!shouldUseAtmosphericWallpaper()) return
+        val w = AndroidUtilities.displaySize.x
+        val h = AndroidUtilities.displaySize.y
+        if (w <= 0 || h <= 0) return
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            AndroidUtilities.runOnUIThread { prewarmBackdrop() }
+            return
+        }
+        try {
+            getCachedWallpaperOrSchedule(w, h, blurred = true, photoSource = null, invalidateView = null)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Reference width of the bitmap currently in the slot (the window size it was generated for). */
+    @JvmStatic
+    fun cachedReferenceWidth(): Int = cache.refWidth
+
+    /** Reference height of the bitmap currently in the slot (the window size it was generated for). */
+    @JvmStatic
+    fun cachedReferenceHeight(): Int = cache.refHeight
 
     @JvmStatic
     fun applyHardwareBlur(view: View?, radiusDp: Float) {
@@ -518,6 +584,48 @@ object MawGlass {
 
     // --- Non-blocking Async Cached Wallpaper & Blur ---
 
+    private fun stableBackdropHeight(width: Int, height: Int): Int {
+        if (width <= 0 || height <= 0) return height
+        val knownWidth = backdropWidth
+        val knownHeight = backdropHeight
+        if (knownWidth != width || height > knownHeight) {
+            backdropWidth = width
+            backdropHeight = height
+            return height
+        }
+        return knownHeight
+    }
+
+    private fun registerBackdropRequester(view: View?) {
+        if (view == null) return
+        synchronized(backdropRequesters) {
+            val it = backdropRequesters.iterator()
+            while (it.hasNext()) {
+                val existing = it.next().get()
+                if (existing == null || existing === view) it.remove()
+            }
+            backdropRequesters.add(WeakReference(view))
+            while (backdropRequesters.size > MAX_BACKDROP_REQUESTERS) {
+                backdropRequesters.removeAt(0)
+            }
+        }
+    }
+
+    private fun invalidateBackdropRequesters() {
+        val views = synchronized(backdropRequesters) {
+            val copy = ArrayList(backdropRequesters)
+            backdropRequesters.clear()
+            copy
+        }
+        if (views.isEmpty()) return
+        AndroidUtilities.runOnUIThread {
+            for (ref in views) {
+                val v = ref.get() ?: continue
+                if (v.isAttachedToWindow) v.invalidate()
+            }
+        }
+    }
+
     @JvmStatic
     fun getCachedWallpaperOrSchedule(
         width: Int,
@@ -540,14 +648,20 @@ object MawGlass {
         val srcHash = effectiveSource?.hashCode() ?: 0
 
         val ready = if (blurred) cache.blurred else cache.crisp
-        if (ready != null && !ready.isRecycled &&
+        val usable = ready?.takeIf { !it.isRecycled }
+        val upToDate = usable != null &&
             cache.width == bw && cache.height == bh &&
             cache.blurStrength == blur && cache.nightMode == night &&
             cache.md3eMode == md3e && cache.accent == accent &&
             cache.sourceHash == srcHash
-        ) {
-            return ready
+        if (upToDate) {
+            return usable
         }
+
+        // Everything that wants the backdrop is redrawn when the new bitmap lands, not only the view that happened
+        // to start the generation: the others would keep drawing the flat surface colour (or the previous wallpaper)
+        // until something unrelated invalidated them.
+        registerBackdropRequester(invalidateView)
 
         // Schedule off-UI-thread generation without blocking the current frame!
         val shouldStart = synchronized(cacheLock) {
@@ -559,7 +673,6 @@ object MawGlass {
             }
         }
         if (shouldStart) {
-            val viewRef = if (invalidateView != null) WeakReference(invalidateView) else null
             Utilities.globalQueue.postRunnable {
                 try {
                     val base: Bitmap = when {
@@ -580,6 +693,9 @@ object MawGlass {
                         base
                     }
                     synchronized(cacheLock) {
+                        // the reference size first: the bitmap may be drawn before the fields below are read
+                        cache.refWidth = width
+                        cache.refHeight = height
                         cache.width = bw
                         cache.height = bh
                         cache.blurStrength = blur
@@ -591,16 +707,16 @@ object MawGlass {
                         cache.blurred = blurBmp
                         cache.generating = false
                     }
-                    AndroidUtilities.runOnUIThread {
-                        viewRef?.get()?.invalidate()
-                    }
+                    invalidateBackdropRequesters()
                 } catch (_: Throwable) {
                     synchronized(cacheLock) { cache.generating = false }
                 }
             }
         }
-        // Return previous cached bitmap while new one renders in background (~3ms) to prevent flash
-        return ready?.takeIf { !it.isRecycled }
+        // While the new bitmap renders, keep drawing the previous one: the slice is mapped with the size it was
+        // generated for (see paintWallpaperSlice), so it stays anchored to the wallpaper instead of jumping, and
+        // nothing flashes the opaque surface colour through a screen that already has a backdrop.
+        return usable
     }
 
     private fun centerCropBitmap(src: Bitmap, dstW: Int, dstH: Int): Bitmap {
@@ -665,7 +781,9 @@ object MawGlass {
         if (rect.isEmpty) return
         val root = view?.rootView
         val winW = root?.width?.takeIf { it > 0 } ?: view?.width?.takeIf { it > 0 } ?: rect.width()
-        val winH = root?.height?.takeIf { it > 0 } ?: view?.height?.takeIf { it > 0 } ?: rect.height()
+        val rawWinH = root?.height?.takeIf { it > 0 } ?: view?.height?.takeIf { it > 0 } ?: rect.height()
+        // The keyboard shrinks the window; the backdrop keeps the geometry of the window without it
+        val winH = stableBackdropHeight(winW, rawWinH)
 
         val img = getCachedWallpaperOrSchedule(winW, winH, blurred, photoSource, view)
         if (img != null && !img.isRecycled) {
@@ -674,8 +792,12 @@ object MawGlass {
             view?.getLocationInWindow(tmpLoc)
             val ox = (tmpLoc[0] + rect.left).coerceIn(0, max(0, winW - 1))
             val oy = (tmpLoc[1] + rect.top).coerceIn(0, max(0, winH - 1))
-            val sx = img.width.toFloat() / winW.toFloat()
-            val sy = img.height.toFloat() / winH.toFloat()
+            // Map with the window size the bitmap was actually generated for: while a new one renders the previous
+            // bitmap is still drawn, and mapping it with today's window would shift the wallpaper by the difference
+            val refW = cachedReferenceWidth().takeIf { it > 0 } ?: winW
+            val refH = cachedReferenceHeight().takeIf { it > 0 } ?: winH
+            val sx = img.width.toFloat() / refW.toFloat()
+            val sy = img.height.toFloat() / refH.toFloat()
             var sr = ((ox + rect.width()) * sx).roundToInt().coerceIn(1, img.width)
             var sb = ((oy + rect.height()) * sy).roundToInt().coerceIn(1, img.height)
             val sl = (ox * sx).toInt().coerceIn(0, img.width - 1)
@@ -739,10 +861,11 @@ object MawGlass {
         radius: Float,
         tintOpacity: Float = -1f,
         tintOverride: Int = 0,
-        withBorder: Boolean = true
+        withBorder: Boolean = true,
+        darkOverride: Boolean? = null
     ) {
         if (rect.isEmpty) return
-        val dark = isDarkTheme()
+        val dark = darkOverride ?: isDarkTheme()
 
         if (baseMd3Mode()) {
             val base = if (dark) Color.rgb(20, 19, 25) else Color.rgb(246, 244, 250)
