@@ -263,4 +263,8 @@
     <string name="RemindTodayAt">\'Отправить сегодня в\' HH:mm</string>
     <string name="RemindDayAt">\'Отправить\' d MMM \'в\' HH:mm</string>
     <string name="RemindDayYearAt">\'Напомнить\' d MMM yyyy \'в\' HH:mm</string>
+    <string name="MawFastStartChannel">Быстрый запуск</string>
+    <string name="MawFastStartChannelInfo">Держит MawGram готовым к мгновенному открытию. Канал беззвучный, его можно скрыть.</string>
+    <string name="MawFastStartTitle">Готов к мгновенному запуску</string>
+    <string name="MawFastStartText">MawGram держит процесс в памяти, чтобы следующий запуск не проходил инициализацию заново.</string>
 </resources>

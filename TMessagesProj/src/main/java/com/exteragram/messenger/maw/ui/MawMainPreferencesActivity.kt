@@ -3,11 +3,14 @@ package com.exteragram.messenger.maw.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
@@ -170,8 +173,8 @@ class MawMainPreferencesActivity : BaseFragment() {
             TileDef(
                 R.drawable.msg_speed,
                 "Сеть",
-                "Прокси, загрузки, ускорение",
-                "сеть proxy прокси ускорение boost загрузка"
+                "Прокси, загрузки, запуск",
+                "сеть proxy прокси ускорение boost загрузка запуск старт fast start warm производительность dex память"
             ) { presentFragment(MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_NETWORK)) },
             TileDef(
                 R.drawable.msg_plugins,
@@ -440,6 +443,25 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
             }
 
             CAT_NETWORK -> {
+                // Warm start lives here rather than in a category of its own: it is the launch-time half of the
+                // same "make the app fast" story as the download boost, and the grid stays a clean 2x4
+                addSectionTitle(col, "Запуск и производительность")
+                addGroupedToggles(col, listOf(
+                    Triple("Быстрый запуск: держать процесс в памяти", "fast_start", { on ->
+                        MawFastStart.syncState()
+                        if (on) {
+                            Toast.makeText(context, fastStartDetail(context), Toast.LENGTH_LONG).show()
+                        }
+                    }),
+                    Triple("Отдавать память системе в фоне", "fast_start_trim", null)
+                ))
+                addGroupedActions(col, listOf(
+                    "ℹ️ ${fastStartStatus(context)}" to {
+                        Toast.makeText(context, fastStartDetail(context), Toast.LENGTH_LONG).show()
+                    },
+                    "🔋 Разрешить работу без оптимизации батареи" to { requestBatteryExemption(context) }
+                ))
+
                 addSectionTitle(col, "Подключение и прокси")
                 addGroupedActions(col, listOf(
                     "🌐 Настройки прокси (MTProto / SOCKS5 / WebProxy)" to { presentFragment(ProxyListActivity()) }
@@ -588,6 +610,61 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
             val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
             lp.topMargin = if (idx == 0) dp(4f) else dp(2f)
             parent.addView(row, lp)
+        }
+    }
+
+    private fun fastStartStatus(context: Context): String {
+        if (!MawFastStart.isEnabled()) return "Состояние: быстрый запуск выключен"
+        if (!MawFastStart.isServiceRunning()) return "Состояние: сервис не запущен"
+        val age = formatProcessAge(MawFastStart.processAgeMs())
+        val note = if (MawFastStart.isBatteryExempt(context)) "без уведомления" else "с уведомлением"
+        return "Состояние: процесс тёплый $age, $note"
+    }
+
+    private fun fastStartDetail(context: Context): String {
+        val sb = StringBuilder()
+        sb.append("Процесс живёт: ").append(formatProcessAge(MawFastStart.processAgeMs())).append('\n')
+        sb.append("Сервис: ").append(if (MawFastStart.isServiceRunning()) "запущен" else "остановлен").append('\n')
+        sb.append("Оптимизация батареи: ")
+            .append(if (MawFastStart.isBatteryExempt(context)) "отключена" else "включена").append('\n')
+        sb.append("Память под обои в фоне: ")
+            .append(if (MawConfig.boolValue("fast_start_trim")) "освобождается" else "удерживается")
+        return sb.toString()
+    }
+
+    private fun formatProcessAge(ms: Long): String {
+        val s = ms / 1000
+        return when {
+            s < 60 -> "$s с"
+            s < 3600 -> "${s / 60} мин"
+            else -> "${s / 3600} ч ${(s % 3600) / 60} мин"
+        }
+    }
+
+    /**
+     * Without the exemption the process can only be kept warm by a foreground service, which means a notification.
+     * With it, the notification is not needed at all - which is why this button is worth offering next to the toggle.
+     */
+    private fun requestBatteryExemption(context: Context) {
+        if (MawFastStart.isBatteryExempt(context)) {
+            Toast.makeText(context, "Оптимизация батареи уже отключена — уведомление не нужно", Toast.LENGTH_SHORT).show()
+            MawFastStart.restart()
+            return
+        }
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                .setData(Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Throwable) {
+                Toast.makeText(context, "Настройки батареи недоступны на этом устройстве", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

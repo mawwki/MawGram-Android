@@ -11680,4 +11680,8 @@
     <string name="FpnvConsentSimSlot">SIM Slot</string>
     <string name="FpnvConsentSimSlotValue">SIM %1$d</string>
     <string name="FpnvConsentPhoneNumber">Phone Number</string>
+    <string name="MawFastStartChannel">Fast start</string>
+    <string name="MawFastStartChannelInfo">Keeps MawGram ready to open instantly. Silent and can be hidden.</string>
+    <string name="MawFastStartTitle">Ready to open instantly</string>
+    <string name="MawFastStartText">MawGram keeps the app process warm so the next launch skips startup.</string>
 </resources>

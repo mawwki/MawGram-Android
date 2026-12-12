@@ -80,6 +80,11 @@ object MawConfig {
         "show_id_dc" to 1,
         "hide_archive" to false,
 
+        // Warm start: keep the process alive after the user leaves, so the next launch skips Application.onCreate
+        // and the loading of the 11 dex files. Off by default - it trades a little idle memory for launch time.
+        "fast_start" to false,
+        "fast_start_trim" to true,
+
         "avatar_corners" to 28,
         "single_corner_radius" to true,
         "hide_status" to false,

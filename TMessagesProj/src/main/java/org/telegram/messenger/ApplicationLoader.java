@@ -40,6 +40,7 @@ import com.exteragram.messenger.appicons.AppIconController;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.maw.MawBassSounds;
 import com.exteragram.messenger.maw.MawConfig;
+import com.exteragram.messenger.maw.MawFastStart;
 import com.exteragram.messenger.maw.MawAyuController;
 import com.exteragram.messenger.ProxyDisableCondition;
 import com.exteragram.messenger.debug.FreezeMonitor;
@@ -438,6 +439,9 @@ public class ApplicationLoader extends Application implements Provider {
             MawConfig.init();
             MawBassSounds.init();
             MawAyuController.initAsync();
+            // Warm start: needs the config, and has to be registered before the first Activity starts, because
+            // the service can only be started while the app is still in the foreground
+            MawFastStart.attach();
         } catch (Throwable t) {
             FileLog.e(t);
         }

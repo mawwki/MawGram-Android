@@ -35,6 +35,7 @@ object MawSettingsSync {
     fun isLocalKey(key: String): Boolean {
         return key.startsWith("exd_sync_") ||
             key.startsWith("ws_proxy") ||
+            key.startsWith("fast_start") ||
             key == "maw_installed_tag" ||
             key == "install_conf" ||
             key == "md3_intro_shown" ||

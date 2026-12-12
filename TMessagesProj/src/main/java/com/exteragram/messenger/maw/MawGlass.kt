@@ -293,6 +293,30 @@ object MawGlass {
     }
 
     /**
+     * Drops the generated backdrop bitmaps but keeps the geometry and the style parameters.
+     *
+     * Called when the process is deliberately kept warm in the background: the crisp and the blurred slices are two
+     * full-screen ARGB bitmaps, several megabytes each, and a fat cached process is the first one the low-memory
+     * killer takes - which would defeat the whole point of staying warm. Handing them back is what lets the process
+     * survive; [prewarmBackdrop] rebuilds them on the next foreground.
+     *
+     * The bitmaps are only dropped, never recycled: [paintWallpaperSlice] may still be holding one in a local for
+     * the frame that is being drawn, and a use-after-recycle is a crash. On API 26+ the pixels live in the native
+     * allocator and are released as soon as the last reference goes, so dropping the reference is the release.
+     */
+    @JvmStatic
+    fun trimMemory() {
+        synchronized(cacheLock) {
+            cache.crisp = null
+            cache.blurred = null
+            cache.width = 0
+            cache.height = 0
+            cache.blurStrength = -1
+            cache.generating = false
+        }
+    }
+
+    /**
      * Generates the backdrop for the whole screen ahead of time, so the first frame of a screen that is being opened
      * (and the first frame after a style, accent or wallpaper change) already has the wallpaper instead of the flat
      * colour. Runs the generation on [Utilities.globalQueue]; safe to call from the UI thread only.
