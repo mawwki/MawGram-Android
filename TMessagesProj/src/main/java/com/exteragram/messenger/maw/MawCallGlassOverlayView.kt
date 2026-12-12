@@ -90,7 +90,9 @@ class MawCallGlassOverlayView(context: Context) : View(context) {
             )
         }
 
-        if (MawMotion.enabled()) {
+        // Without the window visibility check this repainted 30 times a second for as long as the animation
+        // setting was on - including while the app sat in the background during a call
+        if (MawMotion.enabled() && windowVisibility == View.VISIBLE) {
             postInvalidateDelayed(33L)
         }
     }

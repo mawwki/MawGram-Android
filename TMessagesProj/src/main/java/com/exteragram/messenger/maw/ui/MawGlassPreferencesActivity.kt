@@ -199,6 +199,9 @@ class MawGlassPreferencesActivity : BaseFragment() {
             refreshAllVisuals()
         }
         addToggleRow(animCard, "Анимация запуска MawGram", "maw_anim_splash") {}
+        // MawMotion читает оба ключа, но переключателей для них не было — они всегда оставались true
+        addToggleRow(animCard, "Отклик на наведение", "maw_anim_hover") { refreshAllVisuals() }
+        addToggleRow(animCard, "Анимация появления сообщений", "maw_anim_messages") { refreshAllVisuals() }
         root.addView(animCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         // 6. Avatar Shapes card (9 shapes + Rotate toggle)
@@ -733,7 +736,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 labelPaint.color = if (sel) mainFg else subFg
                 canvas.drawText(MawAvatarShapes.SHAPE_NAMES_RU[i], cx, h - dp(12f), labelPaint)
             }
-            if (rot && current > 0) {
+            if (rot && current > 0 && windowVisibility == View.VISIBLE) {
                 postInvalidateDelayed(33L)
             }
         }

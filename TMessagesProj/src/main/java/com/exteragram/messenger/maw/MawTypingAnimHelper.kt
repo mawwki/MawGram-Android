@@ -478,7 +478,9 @@ class MawTypingAnimHelper(private val editText: EditText) {
         canvas.restore()
 
         val needMore = glyphs.isNotEmpty() || sparks.isNotEmpty() || caretMoving
-        if (needMore) {
+        // A backgrounded EditText keeps animating otherwise: the glyph animation has no reason to run
+        // while the composer is not on screen
+        if (needMore && editText.windowVisibility == android.view.View.VISIBLE) {
             editText.postInvalidateOnAnimation()
         }
     }

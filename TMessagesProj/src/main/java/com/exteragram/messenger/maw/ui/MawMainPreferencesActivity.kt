@@ -397,6 +397,14 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     Triple("Результаты опросов до голосования", "poll_results_before_voting", null),
                     Triple("Безлимитные недавние стикеры", "unlimited_recent_stickers", null)
                 ))
+                // Вид пометки удалённых сообщений читался MawAyuController, но выбрать его было негде
+                addCycleRow(
+                    col,
+                    "Пометка удалённых сообщений",
+                    "deleted_mark",
+                    arrayOf("Без пометки", "deleted", "🗑", "×"),
+                    { MawGlass.notifyStyleChanged() }
+                )
                 addSectionTitle(col, "Эффекты ввода и панель быстрых чатов")
                 addGroupedActions(col, listOf(
                     "✨ Настроить анимацию печати и живые обои" to { presentFragment(MawMediaEffectsPreferencesActivity()) }
@@ -419,6 +427,17 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     Triple("Читать чат после отправки ответа", "ayu_ghost_read_after", null)
                 ))
 
+                addSectionTitle(col, "Свой номер телефона")
+                addGroupedToggles(col, listOf(
+                    Triple("Скрывать свой номер в профиле", "hide_phone", null)
+                ))
+                addCycleRow(
+                    col,
+                    "Как показывать скрытый номер",
+                    "hide_phone_mode",
+                    arrayOf("Unknown", "••••••••••", "Показывать как есть")
+                )
+
                 addSectionTitle(col, "Режим стримера (Streamer Mode)")
                 addGroupedToggles(col, listOf(
                     Triple("Включить Streamer Mode", "streamer_mode") { on -> MawStreamer.setActive(on); MawGlass.notifyStyleChanged() },
@@ -429,6 +448,36 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     Triple("Скрывать группы в списке чатов", "streamer_groups_text") { MawGlass.notifyStyleChanged() },
                     Triple("Отключать уведомления при стриме", "streamer_notifications_off", null)
                 ))
+
+                // Настройки своего профиля читались MawStreamer, но выставить их было неоткуда:
+                // все четыре висели на дефолте true, то есть стример всегда прятал себя целиком
+                addSectionTitle(col, "Скрытие своего профиля (при стриме)")
+                addGroupedToggles(col, listOf(
+                    Triple("Скрывать своё имя", "streamer_name", { MawGlass.notifyStyleChanged() }),
+                    Triple("Скрывать свою аватарку", "streamer_avatar", { MawGlass.notifyStyleChanged() }),
+                    Triple("Скрывать свой профиль", "streamer_profile", { MawGlass.notifyStyleChanged() })
+                ))
+                addCycleRow(
+                    col,
+                    "Свой номер при стриме",
+                    "streamer_phone",
+                    arrayOf("Unknown", "••••••••••", "Показывать как есть"),
+                    { MawGlass.notifyStyleChanged() }
+                )
+                addCycleRow(
+                    col,
+                    "Свой ID при стриме",
+                    "streamer_id",
+                    arrayOf("Частично", "Полностью", "Показывать"),
+                    { MawGlass.notifyStyleChanged() }
+                )
+                addCycleRow(
+                    col,
+                    "Свой @username при стриме",
+                    "streamer_username",
+                    arrayOf("@••••••", "Скрыть целиком", "Показывать"),
+                    { MawGlass.notifyStyleChanged() }
+                )
 
                 addSectionTitle(col, "Безопасность и Радар")
                 addGroupedToggles(col, listOf(
@@ -666,6 +715,44 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                 Toast.makeText(context, "Настройки батареи недоступны на этом устройстве", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /**
+     * Строка для настроек с более чем двумя значениями: тап перебирает варианты по кругу.
+     *
+     * Нужна потому, что [addGroupedToggles] умеет только Boolean, а половина ключей в MawConfig —
+     * целочисленные (режим скрытия номера, вид пометки удалённых, способ маскировки). Без такой строки
+     * эти ключи читаются кодом, но выставить их неоткуда — функция навсегда застревает на дефолте.
+     */
+    private fun addCycleRow(
+        parent: LinearLayout,
+        label: String,
+        key: String,
+        options: Array<String>,
+        onChange: (() -> Unit)? = null
+    ) {
+        val ctx = parent.context
+        val tv = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            background = MawGlassCards.groupedDrawable(MawGlassCards.POS_SINGLE)
+        }
+        fun render() {
+            val idx = MawConfig.intValue(key).coerceIn(0, options.lastIndex)
+            tv.text = "$label: ${options[idx]}"
+        }
+        render()
+        tv.setOnClickListener {
+            MawBassSounds.play(MawBassSounds.Sound.CLICK)
+            val next = (MawConfig.intValue(key) + 1) % options.size
+            MawConfig.setInt(key, next)
+            render()
+            onChange?.invoke()
+        }
+        val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
+        lp.topMargin = dp(2f)
+        parent.addView(tv, lp)
     }
 
     private fun showRadarWordsDialog(context: Context) {

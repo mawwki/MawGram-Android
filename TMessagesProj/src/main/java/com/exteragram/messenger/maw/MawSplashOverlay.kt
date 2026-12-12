@@ -218,7 +218,7 @@ class MawSplashOverlay(context: Context) : View(context) {
         canvas.restore()
         canvas.restoreToCount(saveCount)
 
-        if (!fading || fadeT > 0.005f) {
+        if ((!fading || fadeT > 0.005f) && windowVisibility == View.VISIBLE) {
             postInvalidateOnAnimation()
         }
     }

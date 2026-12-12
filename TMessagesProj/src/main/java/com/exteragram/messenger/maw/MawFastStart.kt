@@ -115,7 +115,8 @@ object MawFastStart {
                     if (MawConfig.boolValue("fast_start_trim")) {
                         try {
                             MawGlass.prewarmBackdrop()
-                        } catch (_: Throwable) {
+                        } catch (t: Throwable) {
+                            FileLog.e("MawFastStart: prewarm on foreground failed", t)
                         }
                     }
                     ensureService()
@@ -132,7 +133,8 @@ object MawFastStart {
                 if (MawConfig.boolValue("fast_start_trim")) {
                     try {
                         MawGlass.trimMemory()
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        FileLog.e("MawFastStart: trimMemory on background failed", t)
                     }
                 }
                 handler.removeCallbacks(stopRunnable)
@@ -171,7 +173,8 @@ object MawFastStart {
             ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
                 try {
                     MawGlass.trimMemory()
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    FileLog.e("MawFastStart: trimMemory under pressure failed", t)
                 }
             }
         }
@@ -188,7 +191,8 @@ object MawFastStart {
             // plain service takes away the notification the user no longer has to see.
             try {
                 ctx.stopService(intent)
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                FileLog.e("MawFastStart: cannot stop the service for demotion", t)
             }
             handler.postDelayed({ startService(ctx, intent, false) }, 250)
             return

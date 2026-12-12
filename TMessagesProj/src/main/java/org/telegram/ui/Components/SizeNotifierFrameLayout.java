@@ -176,7 +176,11 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             if (!skipBackgroundDrawing && MawGlass.shouldUseAtmosphericWallpaper() && getWidth() > 0 && getHeight() > 0) {
                 mawBgRect.set(0, 0, getWidth(), getHeight());
                 MawGlass.paintWallpaperSlice(canvas, this, mawBgRect, false);
-                if (MawGlass.md3ExpressiveMode() && MawMotion.enabled() && isAttachedToWindow()) {
+                // The window visibility check is not optional: isAttachedToWindow() stays true while the app sits
+                // in the background, so without it this reposted itself 30 times a second behind the app, waking
+                // the main thread and re-mapping the wallpaper slice for a screen nobody could see.
+                if (MawGlass.md3ExpressiveMode() && MawMotion.enabled()
+                        && isAttachedToWindow() && getWindowVisibility() == View.VISIBLE) {
                     postInvalidateDelayed(33L);
                 }
                 return;
