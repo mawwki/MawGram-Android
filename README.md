@@ -26,6 +26,28 @@
 - **Анимация печати и стирания текста** (6 стилей, 5 цветовых режимов, плавный курсор) и **басовые UI-звуки**.
 - **AyuGram / Приватность**: Ghost Mode, сохранение удалённых сообщений, обход защиты контента, TTL Saver, Streamer Mode, Paste Guard, Link Hint, Keyword Radar, LiteGram.
 - **Синхронизация настроек** с ПК-версией MawGram (`qz_base64_v1`), **Магазин пресетов**, полная поддержка **Python-плагинов exteraGram** и встроенные **обновления через GitHub Releases** с проверкой SHA-256.
+- **Авто-обновление с GitHub**: при выходе приложения на передний план (не чаще раза в 6 часов, если включён `auto_update`) проверяются релизы и предлагается скачать/установить новую версию; версию можно отложить или больше не предлагать (`exd_update_skip`).
+- **Поддержка**: кнопка «Поддержка» в настройках MawGram открывает чат с ботом `@MawGram_bot`.
+- **Сохранение конфигов**: конфиг сбрасывается на диск при уходе в фон, полные снимки (настройки + пресеты) хранятся в `filesDir/maw_configs` (до 10 последних), доступны экспорт/импорт (JSON или `qz_base64_v1`) и отправка файла через «Поделиться».
+
+### Быстрые ссылки на настройки
+
+Ссылки вида `t.me/MawGram-Android/setup/<экран>` открывают нужный экран настроек MawGram напрямую:
+
+| Ссылка | Экран |
+|---|---|
+| `t.me/MawGram-Android/setup` | Главный экран настроек MawGram |
+| `t.me/MawGram-Android/setup/glass` | Оформление (Glass / MD3E) |
+| `t.me/MawGram-Android/setup/messages` | Сообщения |
+| `t.me/MawGram-Android/setup/privacy` | Приватность |
+| `t.me/MawGram-Android/setup/network` | Сеть |
+| `t.me/MawGram-Android/setup/updates` | Обновления и синхронизация |
+| `t.me/MawGram-Android/setup/other` | Другое |
+| `t.me/MawGram-Android/setup/effects` | Обои, печать, звуки и котики |
+| `t.me/MawGram-Android/setup/presets` | Магазин пресетов |
+| `t.me/MawGram-Android/setup/backup` | Сохранение конфигов |
+
+Также поддерживаются `?target=<экран>` и `tg://resolve?domain=MawGram-Android&start=setup_<экран>`.
 
 ---
 
