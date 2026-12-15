@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONArray
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
@@ -12,12 +14,17 @@ import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.Utilities
 import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.Components.ForegroundDetector
+import org.telegram.ui.LaunchActivity
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * 1:1 port of MawGram GitHub Releases Updater (extera_update.cpp + exd_update_box.cpp).
@@ -92,7 +99,7 @@ object MawUpdater {
                             }
                         }
                     }
-                    val newer = isNewerTag(tag, currentTag())
+                    val newer = isNewerThanInstalled(tag, rel.optString("published_at"))
                     picked = ReleaseInfo(tag, notes, apkUrl, shaUrl, null, pre, newer)
                     break
                 }
@@ -100,6 +107,189 @@ object MawUpdater {
             } catch (e: Throwable) {
                 FileLog.e("MawUpdater check error", e)
                 AndroidUtilities.runOnUIThread { onResult(null, e.message ?: "Network error") }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- automatic update
+
+    /** How often a foreground launch is allowed to ask GitHub for the latest release. */
+    private const val AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+
+    @Volatile private var autoAttached = false
+    @Volatile private var autoCheckRunning = false
+    @Volatile private var lastAutoCheckAt = 0L
+
+    private val autoHandler = Handler(Looper.getMainLooper())
+    private val autoCheckRunnable = Runnable { runAutoCheck() }
+
+    /** True when the user has not switched automatic GitHub updates off (config key `auto_update`, default on). */
+    @JvmStatic
+    fun isAutoUpdateEnabled(): Boolean = MawConfig.intValue("auto_update") != 0
+
+    @JvmStatic
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        MawConfig.setInt("auto_update", if (enabled) 1 else 0)
+    }
+
+    /** The tag the user chose to skip for automatic prompts (config key `exd_update_skip`). */
+    @JvmStatic
+    fun skippedTag(): String = MawConfig.stringValue("exd_update_skip").trim()
+
+    @JvmStatic
+    fun skipTag(tag: String) {
+        MawConfig.setString("exd_update_skip", tag.trim())
+    }
+
+    @JvmStatic
+    fun clearSkippedTag() {
+        MawConfig.setString("exd_update_skip", "")
+    }
+
+    /**
+     * Called once from [ApplicationLoader] after [MawConfig] is loaded. Whenever the app comes to the foreground
+     * the updater checks GitHub Releases (at most once per [AUTO_CHECK_INTERVAL_MS]) and, if a newer version is
+     * published and not skipped, shows the update prompt.
+     */
+    @JvmStatic
+    fun attach() {
+        if (autoAttached) return
+        autoAttached = true
+        try {
+            val detector = ForegroundDetector.getInstance() ?: return
+            detector.addListener(object : ForegroundDetector.Listener {
+                override fun onBecameForeground() {
+                    scheduleAutoCheck(delayMs = 2500L)
+                }
+
+                override fun onBecameBackground() {
+                }
+            })
+        } catch (t: Throwable) {
+            FileLog.e("MawUpdater: cannot attach foreground listener", t)
+        }
+    }
+
+    /** Schedules an automatic check; debounced and skipped entirely when auto-update is off. */
+    @JvmStatic
+    @JvmOverloads
+    fun scheduleAutoCheck(delayMs: Long = 0L) {
+        if (!isAutoUpdateEnabled()) return
+        autoHandler.removeCallbacks(autoCheckRunnable)
+        autoHandler.postDelayed(autoCheckRunnable, delayMs.coerceAtLeast(0L))
+    }
+
+    /**
+     * Runs a forced check and, when a newer release is found, shows the automatic update prompt. Used both by the
+     * foreground trigger and by tests/manual calls. `fromUser` = true shows "up to date"/errors as well.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun runAutoCheck(fromUser: Boolean = false) {
+        if (!fromUser && !isAutoUpdateEnabled()) return
+        if (autoCheckRunning) return
+        val now = System.currentTimeMillis()
+        if (!fromUser && now - lastAutoCheckAt < AUTO_CHECK_INTERVAL_MS) return
+        autoCheckRunning = true
+        lastAutoCheckAt = now
+        checkNow { rel, err ->
+            autoCheckRunning = false
+            val activity = LaunchActivity.instance
+            if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                // The foreground event can arrive before LaunchActivity exists; allow the next attempt right away
+                lastAutoCheckAt = 0L
+                if (fromUser && err != null) {
+                    FileLog.e("MawUpdater auto check error: $err")
+                }
+                return@checkNow
+            }
+            if (rel == null) {
+                if (fromUser) {
+                    AlertDialog.Builder(activity)
+                        .setTitle("Обновления MawGram")
+                        .setMessage("Ошибка проверки: ${err ?: "нет ответа"}")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+                return@checkNow
+            }
+            if (!rel.newer) {
+                if (fromUser) {
+                    AlertDialog.Builder(activity)
+                        .setTitle("Обновления MawGram")
+                        .setMessage("Установлена актуальная версия (${rel.tag})")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+                return@checkNow
+            }
+            val skip = skippedTag()
+            if (!fromUser && skip.isNotEmpty() && skip.equals(rel.tag, ignoreCase = true)) {
+                return@checkNow
+            }
+            showAutoUpdateDialog(activity, rel)
+        }
+    }
+
+    /** The dialog shown when an automatic check finds a newer release. */
+    @JvmStatic
+    fun showAutoUpdateDialog(activity: Activity, rel: ReleaseInfo) {
+        val existing = ActivityDialogHolder.current
+        if (existing != null && existing.isShowing) return
+        val builder = AlertDialog.Builder(activity)
+            .setTitle("Доступно обновление ${rel.tag}")
+            .setMessage(rel.notes.ifEmpty { "Новая версия MawGram ${rel.tag} уже опубликована на GitHub." })
+            .setNegativeButton("Позже", null)
+        if (rel.apkUrl != null) {
+            builder.setPositiveButton("Скачать и установить") { _, _ ->
+                startDownloadAndInstall(activity, rel)
+            }
+            builder.setNeutralButton("Не предлагать эту версию") { _, _ ->
+                skipTag(rel.tag)
+            }
+        } else {
+            builder.setNeutralButton("Не предлагать эту версию") { _, _ ->
+                skipTag(rel.tag)
+            }
+        }
+        val dialog = builder.create()
+        ActivityDialogHolder.current = dialog
+        dialog.setOnDismissListener(object : android.content.DialogInterface.OnDismissListener {
+            override fun onDismiss(d: android.content.DialogInterface?) {
+                ActivityDialogHolder.current = null
+            }
+        })
+        dialog.show()
+    }
+
+    private object ActivityDialogHolder {
+        @Volatile var current: AlertDialog? = null
+    }
+
+    /** Downloads the APK with progress, verifies its SHA-256 and hands it to [installApk]. */
+    @JvmStatic
+    fun startDownloadAndInstall(activity: Activity, rel: ReleaseInfo) {
+        val prog = AlertDialog.Builder(activity)
+            .setTitle("Загрузка ${rel.tag}")
+            .setMessage("0%")
+            .create()
+        prog.setCancelable(false)
+        prog.show()
+        downloadAndVerify(rel, { p ->
+            try {
+                prog.setMessage("Загрузка: ${(p * 100).toInt()}% (с проверкой SHA-256)")
+            } catch (_: Throwable) {
+            }
+        }) { file, dlErr ->
+            try { prog.dismiss() } catch (_: Throwable) {}
+            if (file != null) {
+                installApk(activity, file)
+            } else {
+                AlertDialog.Builder(activity)
+                    .setTitle("Ошибка обновления")
+                    .setMessage(dlErr ?: "Не удалось скачать APK")
+                    .setPositiveButton("OK", null)
+                    .show()
             }
         }
     }
@@ -234,25 +424,7 @@ object MawUpdater {
                 .setNegativeButton("Закрыть", null)
             if (rel.apkUrl != null) {
                 builder.setPositiveButton("Скачать и установить") { _, _ ->
-                    val prog = AlertDialog.Builder(activity)
-                        .setTitle("Загрузка ${rel.tag}")
-                        .setMessage("0%")
-                        .create()
-                    prog.show()
-                    downloadAndVerify(rel, { p ->
-                        prog.setMessage("Загрузка: ${(p * 100).toInt()}% (с проверкой SHA-256)")
-                    }) { file, dlErr ->
-                        try { prog.dismiss() } catch (_: Throwable) {}
-                        if (file != null) {
-                            installApk(activity, file)
-                        } else {
-                            AlertDialog.Builder(activity)
-                                .setTitle("Ошибка обновления")
-                                .setMessage(dlErr ?: "Не удалось скачать APK")
-                                .setPositiveButton("OK", null)
-                                .show()
-                        }
-                    }
+                    startDownloadAndInstall(activity, rel)
                 }
             }
             builder.show()
@@ -269,6 +441,44 @@ object MawUpdater {
             if (rv != lv) return rv > lv
         }
         return false
+    }
+
+    /**
+     * Decides whether a release is newer than what is installed.
+     *
+     * When the app was updated through this updater, `maw_installed_tag` holds the tag that was installed and a
+     * plain tag comparison is exact. A fresh install from a GitHub APK has no saved tag, so the tag would fall back
+     * to the v1.0.0 default and the latest release would look "newer" even when it is the very build that is
+     * running. In that case the release publish time is compared with the APK install time instead: a release
+     * published before this APK was installed is not an update.
+     */
+    private fun isNewerThanInstalled(tag: String, publishedAt: String): Boolean {
+        val saved = MawConfig.stringValue("maw_installed_tag").trim()
+        if (saved.isNotEmpty()) return isNewerTag(tag, saved)
+        val published = parseGithubTime(publishedAt)
+        val installedAt = installedAtMs()
+        if (published > 0L && installedAt > 0L) return published > installedAt
+        return isNewerTag(tag, DEFAULT_APP_TAG)
+    }
+
+    private fun parseGithubTime(iso: String): Long {
+        if (iso.isEmpty()) return 0L
+        return try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            fmt.timeZone = TimeZone.getTimeZone("UTC")
+            fmt.parse(iso)?.time ?: 0L
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    private fun installedAtMs(): Long {
+        return try {
+            val ctx = ApplicationLoader.applicationContext ?: return 0L
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
+        } catch (_: Throwable) {
+            0L
+        }
     }
 
     private fun formatNotes(markdown: String): String {

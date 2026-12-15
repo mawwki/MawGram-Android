@@ -54,6 +54,7 @@ class MawMainPreferencesActivity : BaseFragment() {
 
     private lateinit var gridContainer: LinearLayout
     private lateinit var otherRow: View
+    private lateinit var supportRow: View
     private lateinit var allTiles: List<TileDef>
 
     override fun createView(context: Context): View {
@@ -203,6 +204,10 @@ class MawMainPreferencesActivity : BaseFragment() {
         otherRow = buildOtherRow(context)
         col.addView(otherRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 3f, 0f, 0f))
 
+        // Support bot button: opens the chat with @MawGram_bot
+        supportRow = buildSupportRow(context)
+        col.addView(supportRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 6f, 0f, 0f))
+
         rebuildGrid(context, "")
 
         searchEdit.addTextChangedListener(object : TextWatcher {
@@ -255,6 +260,7 @@ class MawMainPreferencesActivity : BaseFragment() {
             gridContainer.addView(rowLayout, rowLp)
         }
         otherRow.visibility = if (query.isEmpty() || "другое litegram кнопки шапка мастер".contains(query)) View.VISIBLE else View.GONE
+        supportRow.visibility = if (query.isEmpty() || "поддержка бот support bot mawgram_bot".contains(query)) View.VISIBLE else View.GONE
     }
 
     private fun buildTileView(context: Context, tile: TileDef, radii: FloatArray): View {
@@ -336,6 +342,53 @@ class MawMainPreferencesActivity : BaseFragment() {
         row.addView(iv, LayoutHelper.createLinear(24, 24))
         row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
         return row
+    }
+
+    private fun buildSupportRow(context: Context): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            background = MawGlassCards.groupedDrawable(MawGlassCards.POS_SINGLE)
+            setOnClickListener { openSupportBot() }
+        }
+        val iv = ImageView(context).apply {
+            setImageResource(R.drawable.msg_help)
+            colorFilter = PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText), PorterDuff.Mode.SRC_IN)
+        }
+        val tv = TextView(context).apply {
+            text = "Поддержка — написать @${MawSettingsSync.BOT_USERNAME}"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText))
+            setPadding(dp(14f), 0, 0, 0)
+        }
+        row.addView(iv, LayoutHelper.createLinear(24, 24))
+        row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun openSupportBot() {
+        openMawSupportBot(this)
+    }
+}
+
+/**
+ * Opens the MawGram support bot chat (@MawGram_bot) from any settings screen.
+ * If the bot cannot be resolved (e.g. no network), a toast explains what happened instead of failing silently.
+ */
+internal fun openMawSupportBot(host: BaseFragment) {
+    try {
+        MawBassSounds.play(MawBassSounds.Sound.CLICK)
+        val account = org.telegram.messenger.UserConfig.selectedAccount
+        org.telegram.messenger.MessagesController.getInstance(account)
+            .openByUserName(MawSettingsSync.BOT_USERNAME, host, 1)
+    } catch (t: Throwable) {
+        org.telegram.messenger.FileLog.e("MawGram: cannot open support bot", t)
+        try {
+            Toast.makeText(host.parentActivity, "Не удалось открыть бота поддержки @${MawSettingsSync.BOT_USERNAME}", Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+        }
     }
 }
 
@@ -527,10 +580,59 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                 addSectionTitle(col, "Обновления MawGram (GitHub)")
                 addGroupedActions(col, listOf(
                     "⬆️ Проверить обновления (${MawUpdater.currentTag()})" to { parentActivity?.let { MawUpdater.showUpdateDialog(it) } },
-                    "🎨 Магазин пресетов оформления" to { presentFragment(MawPresetsStoreActivity()) }
+                    "🎨 Магазин пресетов оформления" to { presentFragment(MawPresetsStoreActivity()) },
+                    "🔁 Проверить сейчас (авто-обновление)" to { MawUpdater.runAutoCheck(fromUser = true) },
+                    "💬 Поддержка MawGram — написать @${MawSettingsSync.BOT_USERNAME}" to { openMawSupportBot(this) }
                 ))
                 addGroupedToggles(col, listOf(
+                    Triple("Авто-обновление с GitHub", "auto_update", { on ->
+                        MawUpdater.setAutoUpdateEnabled(on)
+                        if (on) MawUpdater.scheduleAutoCheck(1500L)
+                    }),
                     Triple("Проверять бета-релизы (Pre-release)", "exd_update_beta", null)
+                ))
+                val skipped = MawUpdater.skippedTag()
+                if (skipped.isNotEmpty()) {
+                    addGroupedActions(col, listOf(
+                        "↩️ Снова предлагать версию $skipped" to {
+                            MawUpdater.clearSkippedTag()
+                            MawUpdater.scheduleAutoCheck(1000L)
+                            Toast.makeText(context, "Версия $skipped снова будет предлагаться", Toast.LENGTH_SHORT).show()
+                        }
+                    ))
+                }
+
+                addSectionTitle(col, "Сохранение конфигов")
+                addGroupedActions(col, listOf(
+                    "💾 Сохранение конфигов: копии, экспорт и импорт" to { presentFragment(MawConfigBackupActivity()) },
+                    "🗂 Создать резервную копию сейчас" to {
+                        val file = MawConfigBackup.createBackup()
+                        Toast.makeText(
+                            context,
+                            if (file != null) "Копия создана: ${file.name}" else "Не удалось создать копию",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    "↩️ Восстановить последнюю копию" to {
+                        val latest = MawConfigBackup.latestBackup()
+                        if (latest == null) {
+                            Toast.makeText(context, "Резервных копий ещё нет", Toast.LENGTH_SHORT).show()
+                        } else {
+                            AlertDialog.Builder(context)
+                                .setTitle("Восстановить настройки?")
+                                .setMessage("Будут применены настройки из копии ${latest.name}.")
+                                .setPositiveButton("Восстановить") { _, _ ->
+                                    if (MawConfigBackup.restore(latest)) {
+                                        MawGlass.notifyStyleChanged()
+                                        Toast.makeText(context, "Настройки восстановлены", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Не удалось восстановить копию", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                .setNegativeButton("Отмена", null)
+                                .show()
+                        }
+                    }
                 ))
 
                 addSectionTitle(col, "Синхронизация с ПК MawGram (qz_base64_v1)")
@@ -582,6 +684,17 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     Triple("Скрыть «Контакты» в меню", "maw_lite_hide_contacts") { MawGlass.notifyStyleChanged() },
                     Triple("Скрыть кнопку эмодзи в поле ввода", "maw_lite_hide_emoji_btn", null),
                     Triple("Скрыть кнопку скрепки в поле ввода", "maw_lite_hide_attach_btn", null)
+                ))
+
+                addSectionTitle(col, "Поддержка MawGram")
+                addGroupedActions(col, listOf(
+                    "💬 Написать в поддержку — @${MawSettingsSync.BOT_USERNAME}" to { openMawSupportBot(this) },
+                    "🐙 GitHub репозиторий" to {
+                        try {
+                            org.telegram.messenger.browser.Browser.openUrl(parentActivity, "https://github.com/mawwki/MawGram-Android")
+                        } catch (_: Throwable) {
+                        }
+                    }
                 ))
             }
         }

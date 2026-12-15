@@ -5,6 +5,7 @@
     <files-path name="cache" path="/cache/"/>
     <files-path name="plugins" path="/plugins/"/>
     <files-path name="temp" path="/temp/"/>
+    <files-path name="maw_configs" path="maw_configs/"/>
     <cache-path name="shared_cache" path="."/>
     <root-path name="external_files" path="/storage/" />
 </paths>

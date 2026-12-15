@@ -42,6 +42,8 @@ import com.exteragram.messenger.maw.MawBassSounds;
 import com.exteragram.messenger.maw.MawConfig;
 import com.exteragram.messenger.maw.MawFastStart;
 import com.exteragram.messenger.maw.MawAyuController;
+import com.exteragram.messenger.maw.MawUpdater;
+import com.exteragram.messenger.maw.MawConfigBackup;
 import com.exteragram.messenger.ProxyDisableCondition;
 import com.exteragram.messenger.debug.FreezeMonitor;
 import com.exteragram.messenger.debug.HeapMonitor;
@@ -442,6 +444,10 @@ public class ApplicationLoader extends Application implements Provider {
             // Warm start: needs the config, and has to be registered before the first Activity starts, because
             // the service can only be started while the app is still in the foreground
             MawFastStart.attach();
+            // Automatic GitHub updates: checks releases when the app comes to the foreground (debounced)
+            MawUpdater.attach();
+            // Flush the config to disk when the app goes to the background so a pending save is never lost
+            MawConfigBackup.attach();
         } catch (Throwable t) {
             FileLog.e(t);
         }

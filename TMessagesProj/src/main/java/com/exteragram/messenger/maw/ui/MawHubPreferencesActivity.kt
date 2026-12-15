@@ -81,6 +81,12 @@ class MawHubPreferencesActivity : BaseFragment() {
         addActionRow(quickCard, "⬆️ Проверить обновления на GitHub (${MawUpdater.currentTag()})") {
             parentActivity?.let { MawUpdater.showUpdateDialog(it) }
         }
+        addActionRow(quickCard, "💾 Сохранение конфигов (копии, экспорт/импорт)") {
+            presentFragment(MawConfigBackupActivity())
+        }
+        addActionRow(quickCard, "💬 Поддержка MawGram — написать @${MawSettingsSync.BOT_USERNAME}") {
+            openMawSupportBot(this)
+        }
         root.addView(quickCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         // 2. AyuGram / Ghost Mode / TTL Saver
