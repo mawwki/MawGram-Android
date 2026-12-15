@@ -7,7 +7,6 @@ import com.exteragram.messenger.maw.ui.MawGlassPreferencesActivity
 import com.exteragram.messenger.maw.ui.MawHubPreferencesActivity
 import com.exteragram.messenger.maw.ui.MawMainPreferencesActivity
 import com.exteragram.messenger.maw.ui.MawMediaEffectsPreferencesActivity
-import com.exteragram.messenger.preferences.MainPreferencesActivity
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
 import org.telegram.ui.ActionBar.BaseFragment
@@ -133,11 +132,13 @@ object MawSetupLinks {
             else -> MawMainPreferencesActivity()
         }
         val last = LaunchActivity.getSafeLastFragment()
-        val onMain = last is MainPreferencesActivity || last is MawMainPreferencesActivity ||
-            last is MawCategoryPreferencesActivity || last is MawGlassPreferencesActivity ||
-            last is MawMediaEffectsPreferencesActivity || last is MawPresetsStoreActivity ||
-            last is MawConfigBackupActivity || last is MawHubPreferencesActivity
-        if (activity.presentFragment(fragment, false, onMain)) {
+        // When a MawGram settings screen is already on top, replace it instead of stacking screens.
+        // The replacement keeps the normal slide animation: forceWithoutAnimation leaves the previous
+        // screen's action bar title half-faded behind the translucent glass bar.
+        val fromMawSettings = last is MawMainPreferencesActivity || last is MawCategoryPreferencesActivity ||
+            last is MawGlassPreferencesActivity || last is MawMediaEffectsPreferencesActivity ||
+            last is MawPresetsStoreActivity || last is MawConfigBackupActivity || last is MawHubPreferencesActivity
+        if (activity.presentFragment(fragment, fromMawSettings, false)) {
             try {
                 Toast.makeText(activity, "MawGram: настройки «${titleOf(target)}»", Toast.LENGTH_SHORT).show()
             } catch (_: Throwable) {
@@ -146,9 +147,9 @@ object MawSetupLinks {
     }
 
     private fun isLocked(): Boolean {
-        val sc = org.telegram.messenger.SharedConfig
-        if (sc.isWaitingForPasscodeEnter) return true
-        return sc.passcodeHash.isNotEmpty() && sc.appLocked
+        if (org.telegram.messenger.SharedConfig.isWaitingForPasscodeEnter) return true
+        return org.telegram.messenger.SharedConfig.passcodeHash.isNotEmpty() &&
+            org.telegram.messenger.SharedConfig.appLocked
     }
 
     private fun titleOf(target: String): String = when (target) {

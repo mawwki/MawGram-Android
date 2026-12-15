@@ -134,7 +134,9 @@ object MawConfigBackup {
     fun restore(file: File): Boolean {
         if (!file.exists()) return false
         return try {
-            importText(file.readText(Charsets.UTF_8))
+            // A restore is a replacement, not a merge: keys that did not exist when the snapshot was taken
+            // must fall back to their defaults.
+            importText(file.readText(Charsets.UTF_8), replace = true)
         } catch (e: Throwable) {
             FileLog.e("MawConfigBackup: restore failed", e)
             false
@@ -154,7 +156,8 @@ object MawConfigBackup {
      * Unknown keys are ignored by [MawConfig.importJsonObject], types are coerced to the defaults' types.
      */
     @JvmStatic
-    fun importText(text: String): Boolean {
+    @JvmOverloads
+    fun importText(text: String, replace: Boolean = false): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
         val jsonText = if (trimmed.startsWith("{")) {
@@ -173,6 +176,9 @@ object MawConfigBackup {
                 if (!MawSettingsSync.isLocalKey(k)) {
                     filtered.put(k, settings.opt(k))
                 }
+            }
+            if (replace) {
+                MawConfig.reset()
             }
             MawConfig.importJsonObject(filtered)
             root.optJSONObject("presets")?.let { MawSettingsSync.writePresets(it) }

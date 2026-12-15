@@ -18,6 +18,7 @@ import com.exteragram.messenger.maw.MawConfigBackup
 import com.exteragram.messenger.maw.MawGlass
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
@@ -87,6 +88,7 @@ class MawConfigBackupActivity : BaseFragment() {
                 if (file != null) {
                     Toast.makeText(context, "Копия создана: ${file.name}", Toast.LENGTH_LONG).show()
                     refreshList(context)
+                    refreshStatus()
                 } else {
                     Toast.makeText(context, "Не удалось создать копию", Toast.LENGTH_SHORT).show()
                 }
