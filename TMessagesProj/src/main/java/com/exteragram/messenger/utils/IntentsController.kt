@@ -23,6 +23,7 @@ import com.exteragram.messenger.ExteraFileHandler
 import com.exteragram.messenger.backup.PreferencesUtils
 import com.exteragram.messenger.components.SupporterBottomSheet
 import com.exteragram.messenger.feed.ui.FeedActivity
+import com.exteragram.messenger.maw.MawSetupLinks
 import com.exteragram.messenger.plugins.PluginsController
 import com.exteragram.messenger.pluginsEngine
 import com.exteragram.messenger.pluginsSafeMode
@@ -277,6 +278,8 @@ object IntentsController {
         val data = intent.data
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 || data == null || data.scheme == null || intent.action != Intent.ACTION_VIEW) return false
 
+        if (tryHandleMawSetupLink(data)) return true
+
         when (data.scheme) {
             "tg" -> {
                 when (data.host) {
@@ -300,6 +303,34 @@ object IntentsController {
                         }
                     }
                 }
+            }
+        }
+        return false
+    }
+
+    /**
+     * t.me/MawGram-Android/setup/... links open a MawGram settings screen directly instead of trying to resolve
+     * "MawGram-Android" as a Telegram username. Also accepts tg://resolve?domain=MawGram-Android&start=setup_<target>.
+     */
+    private fun tryHandleMawSetupLink(data: Uri): Boolean {
+        when (data.scheme?.lowercase(Locale.ROOT)) {
+            "https", "http" -> {
+                val host = data.host?.lowercase(Locale.ROOT) ?: return false
+                if (host != "t.me" && host != "telegram.me" && host != "telegram.dog" && host != "telegram.org") return false
+                val segments = data.pathSegments ?: return false
+                val target = MawSetupLinks.matchPath(segments) ?: return false
+                val queryTarget = data.getQueryParameter("target") ?: data.getQueryParameter("s") ?: data.getQueryParameter("to")
+                return MawSetupLinks.handle(queryTarget ?: target)
+            }
+            "tg" -> {
+                if (!"resolve".equals(data.host, ignoreCase = true)) return false
+                val domain = data.getQueryParameter("domain") ?: return false
+                if (!domain.equals(MawSetupLinks.CHANNEL_USERNAME, ignoreCase = true)) return false
+                val start = data.getQueryParameter("start") ?: return false
+                val lower = start.lowercase(Locale.ROOT)
+                if (lower == "setup") return MawSetupLinks.handle("main")
+                if (!lower.startsWith("setup_") && !lower.startsWith("setup-")) return false
+                return MawSetupLinks.handle(start.substring(6))
             }
         }
         return false
