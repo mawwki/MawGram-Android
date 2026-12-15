@@ -7,6 +7,8 @@ import com.exteragram.messenger.maw.ui.MawGlassPreferencesActivity
 import com.exteragram.messenger.maw.ui.MawHubPreferencesActivity
 import com.exteragram.messenger.maw.ui.MawMainPreferencesActivity
 import com.exteragram.messenger.maw.ui.MawMediaEffectsPreferencesActivity
+import com.exteragram.messenger.plugins.ui.PluginsActivity
+import com.exteragram.messenger.preferences.GeneralPreferencesActivity
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
 import org.telegram.ui.ActionBar.BaseFragment
@@ -23,6 +25,8 @@ import org.telegram.ui.LaunchActivity
  *   t.me/MawGram-Android/setup/updates    -> Обновления и синхронизация
  *   t.me/MawGram-Android/setup/other      -> Другое
  *   t.me/MawGram-Android/setup/effects    -> Обои, печать, звуки и котики
+ *   t.me/MawGram-Android/setup/plugins    -> Плагины (Python, движок, проверка)
+ *   t.me/MawGram-Android/setup/translate  -> Перевод (сервис, язык, весь чат)
  *   t.me/MawGram-Android/setup/presets    -> Магазин пресетов оформления
  *   t.me/MawGram-Android/setup/backup     -> Резервные копии настроек
  *   t.me/MawGram-Android/setup/setup      -> то же, что без хвоста (главный экран)
@@ -65,6 +69,12 @@ object MawSetupLinks {
         "wallpapers" to "effects",
         "presets" to "presets",
         "store" to "presets",
+        "plugins" to "plugins",
+        "plugin" to "plugins",
+        "python" to "plugins",
+        "translate" to "translate",
+        "translation" to "translate",
+        "perevod" to "translate",
         "backup" to "backup",
         "config" to "backup",
         "configs" to "backup",
@@ -127,6 +137,8 @@ object MawSetupLinks {
             "updates" -> MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_UPDATES)
             "other" -> MawCategoryPreferencesActivity(MawCategoryPreferencesActivity.CAT_OTHER)
             "effects" -> MawMediaEffectsPreferencesActivity()
+            "plugins" -> PluginsActivity()
+            "translate" -> GeneralPreferencesActivity()
             "presets" -> MawPresetsStoreActivity()
             "backup" -> MawConfigBackupActivity()
             else -> MawMainPreferencesActivity()
@@ -137,7 +149,8 @@ object MawSetupLinks {
         // screen's action bar title half-faded behind the translucent glass bar.
         val fromMawSettings = last is MawMainPreferencesActivity || last is MawCategoryPreferencesActivity ||
             last is MawGlassPreferencesActivity || last is MawMediaEffectsPreferencesActivity ||
-            last is MawPresetsStoreActivity || last is MawConfigBackupActivity || last is MawHubPreferencesActivity
+            last is MawPresetsStoreActivity || last is MawConfigBackupActivity || last is MawHubPreferencesActivity ||
+            last is PluginsActivity || last is GeneralPreferencesActivity
         if (activity.presentFragment(fragment, fromMawSettings, false)) {
             try {
                 Toast.makeText(activity, "MawGram: настройки «${titleOf(target)}»", Toast.LENGTH_SHORT).show()
@@ -160,6 +173,8 @@ object MawSetupLinks {
         "updates" -> "Обновления"
         "other" -> "Другое"
         "effects" -> "Эффекты"
+        "plugins" -> "Плагины"
+        "translate" -> "Перевод"
         "presets" -> "Пресеты"
         "backup" -> "Сохранение конфигов"
         else -> "Главная"

@@ -44,6 +44,8 @@
 | `t.me/MawGram-Android/setup/updates` | Обновления и синхронизация |
 | `t.me/MawGram-Android/setup/other` | Другое |
 | `t.me/MawGram-Android/setup/effects` | Обои, печать, звуки и котики |
+| `t.me/MawGram-Android/setup/plugins` | Плагины (Python, движок, проверка) |
+| `t.me/MawGram-Android/setup/translate` | Перевод (сервис, язык, весь чат) |
 | `t.me/MawGram-Android/setup/presets` | Магазин пресетов |
 | `t.me/MawGram-Android/setup/backup` | Сохранение конфигов |
 
