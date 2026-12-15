@@ -71,7 +71,12 @@ object MawConfigBackup {
 
     // ---------------------------------------------------------------- snapshot content
 
-    /** Builds the snapshot envelope for the current config + presets. */
+    /**
+     * Builds the snapshot envelope for the current config + presets.
+     * Device-local keys (ws_proxy*, fast_start*, maw_installed_tag, exd_sync_* ...) are excluded for the same reason
+     * [MawSettingsSync] excludes them from PC sync: they describe this device/runtime, not user preferences.
+     * Secrets are included: this is a local backup the user keeps on their own device.
+     */
     @JvmStatic
     fun exportEnvelope(): JSONObject {
         val root = JSONObject()
@@ -79,7 +84,7 @@ object MawConfigBackup {
         root.put("version", VERSION)
         root.put("created", System.currentTimeMillis())
         root.put("app", BuildConfig.VERSION_NAME)
-        root.put("settings", MawConfig.exportJsonObject())
+        root.put("settings", MawSettingsSync.currentFilteredSettings(true))
         root.put("presets", MawSettingsSync.readPresets())
         return root
     }
@@ -161,7 +166,15 @@ object MawConfigBackup {
         return try {
             val root = JSONObject(jsonText)
             val settings = root.optJSONObject("settings") ?: root
-            MawConfig.importJsonObject(settings)
+            val filtered = JSONObject()
+            val keys = settings.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (!MawSettingsSync.isLocalKey(k)) {
+                    filtered.put(k, settings.opt(k))
+                }
+            }
+            MawConfig.importJsonObject(filtered)
             root.optJSONObject("presets")?.let { MawSettingsSync.writePresets(it) }
             MawConfig.saveNow()
             MawGlass.notifyStyleChanged()
