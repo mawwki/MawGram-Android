@@ -297,6 +297,7 @@ object MawConfig {
         "maw_anim_splash" to true,
         "maw_avatar_shape" to 1,
         "maw_bg_shape" to 0,
+        "maw_bg_accent_tint" to true,
         "maw_onboarding_done" to false,
         "maw_live_wallpaper" to 0,
         "maw_anim_fps" to 60,

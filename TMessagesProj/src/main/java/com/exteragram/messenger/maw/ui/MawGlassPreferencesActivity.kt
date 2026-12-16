@@ -153,6 +153,9 @@ class MawGlassPreferencesActivity : BaseFragment() {
         addToggleRow(glassToggleCard, "Единый атмосферный фон", "maw_glass_unified_bg") {
             refreshAllVisuals()
         }
+        addToggleRow(glassToggleCard, "Фон в цвет акцента", "maw_bg_accent_tint") {
+            refreshAllVisuals()
+        }
         addToggleRow(glassToggleCard, "Контуры стеклянных панелей", "maw_glass_border") {
             refreshAllVisuals()
         }

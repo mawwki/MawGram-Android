@@ -76,6 +76,8 @@ object MawGlass {
     @Volatile private var fastAvatarRotate = false
     /** 0 = the original mixed MD3E set, 1..9 = one of the nine [MawAvatarShapes] shapes for every figure. */
     @Volatile private var fastBgShape = 0
+    /** Recolour the Telegram wallpaper toward the accent colour (see tintWallpaperToAccent). */
+    @Volatile private var fastBgAccentTint = true
     @Volatile private var fastExpressive = true
     @Volatile private var fastFrameless = true
     @Volatile private var fastCacheInit = false
@@ -101,6 +103,7 @@ object MawGlass {
         @Volatile var blurStrength: Int = -1
         @Volatile var nightMode: Boolean = false
         @Volatile var md3eMode: Boolean = false
+        @Volatile var bgTint: Boolean = true
         @Volatile var accent: Int = 0
         @Volatile var sourceHash: Int = 0
         @Volatile var crisp: Bitmap? = null
@@ -155,6 +158,7 @@ object MawGlass {
         fastAvatarShape = MawConfig.intValue("maw_avatar_shape").coerceIn(0, 8)
         fastAvatarRotate = MawConfig.boolValue("maw_avatar_rotate")
         fastBgShape = MawConfig.intValue("maw_bg_shape").coerceIn(0, 9)
+        fastBgAccentTint = MawConfig.boolValue("maw_bg_accent_tint")
         fastExpressive = MawConfig.boolValue("md3_expressive")
         fastFrameless = MawConfig.boolValue("maw_frameless")
 
@@ -252,6 +256,7 @@ object MawGlass {
     @JvmStatic fun bgShape(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgShape }
     /** -1 for the mixed set, 0..8 for a concrete [MawAvatarShapes] shape. */
     @JvmStatic fun bgShapeIndex(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgShape - 1 }
+    @JvmStatic fun bgAccentTint(): Boolean { if (!fastCacheInit) refreshFastCache(); return fastBgAccentTint }
     /** Whether the backdrop figures are drawn at all in the current style (MD3E or the unified glass backdrop). */
     @JvmStatic fun backdropFiguresEnabled(): Boolean = md3ExpressiveMode() || unifiedBackground()
     /** Whether the backdrop figures are currently animating (and the views painting them must keep invalidating). */
@@ -785,6 +790,7 @@ object MawGlass {
         val night = isDarkTheme()
         val md3e = md3ExpressiveMode()
         val accent = accentColor()
+        val bgTint = bgAccentTint()
         val effectiveSource = photoSource ?: if (!md3e) currentTelegramPhotoWallpaper(invalidateView) else null
         val srcHash = effectiveSource?.hashCode() ?: 0
 
@@ -793,7 +799,7 @@ object MawGlass {
         val upToDate = usable != null &&
             cache.width == bw && cache.height == bh &&
             cache.blurStrength == blur && cache.nightMode == night &&
-            cache.md3eMode == md3e && cache.accent == accent &&
+            cache.md3eMode == md3e && cache.bgTint == bgTint && cache.accent == accent &&
             cache.sourceHash == srcHash
         if (upToDate) {
             return usable
@@ -818,7 +824,12 @@ object MawGlass {
                 try {
                     val base: Bitmap = when {
                         md3e -> generateMd3eWallpaper(bw, bh, accent, night)
-                        effectiveSource != null && !effectiveSource.isRecycled -> centerCropBitmap(effectiveSource, bw, bh)
+                        effectiveSource != null && !effectiveSource.isRecycled -> {
+                            val cropped = centerCropBitmap(effectiveSource, bw, bh)
+                            // the stock Telegram wallpaper (green gradient + pattern) is recoloured to the accent so
+                            // the background follows the chosen accent instead of staying the stock colour
+                            if (bgTint) tintWallpaperToAccent(cropped, accent, night) else cropped
+                        }
                         else -> generateAtmosphericBase(bw, bh, accent, night)
                     }
                     if (enabled() && !night) {
@@ -845,6 +856,7 @@ object MawGlass {
                         cache.blurStrength = blur
                         cache.nightMode = night
                         cache.md3eMode = md3e
+                        cache.bgTint = bgTint
                         cache.accent = accent
                         cache.sourceHash = srcHash
                         cache.crisp = base
@@ -861,6 +873,89 @@ object MawGlass {
         // generated for (see paintWallpaperSlice), so it stays anchored to the wallpaper instead of jumping, and
         // nothing flashes the opaque surface colour through a screen that already has a backdrop.
         return usable
+    }
+
+    /**
+     * Recolours the Telegram wallpaper toward the accent colour. The wallpaper's own luminance range is stretched
+     * over a three-stop gradient (deep accent shade -> accent a touch darker -> light tint of it), so the gradient
+     * direction and the pattern of the original wallpaper survive while its hue becomes the selected accent and the
+     * average lands slightly darker than the accent itself - "the background is the accent colour, a bit deeper".
+     * Runs on the wallpaper worker thread, never on the UI thread.
+     */
+    private fun tintWallpaperToAccent(src: Bitmap, accent: Int, dark: Boolean): Bitmap {
+        val out = src.copy(Bitmap.Config.ARGB_8888, true) ?: return src
+        tintBitmapInPlace(out, accent, dark)
+        return out
+    }
+
+    /**
+     * In-place variant of the accent gradient map above, for bitmaps the caller already owns (the small blurred
+     * copy the chat header glass blurs its wallpaper from, see WallpaperBitmapProvider). Kept public so the chat's
+     * header and status bar show the same accent-tinted wallpaper as the backdrop behind them.
+     */
+    @JvmStatic
+    fun tintBitmapInPlace(bmp: Bitmap, accent: Int, dark: Boolean) {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0 || bmp.isRecycled) return
+        val count = w * h
+        val pixels = IntArray(count)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var minLum = 1f
+        var maxLum = 0f
+        for (i in 0 until count) {
+            val p = pixels[i]
+            val lum = (Color.red(p) * 0.299f + Color.green(p) * 0.587f + Color.blue(p) * 0.114f) / 255f
+            if (lum < minLum) minLum = lum
+            if (lum > maxLum) maxLum = lum
+        }
+        val span = maxLum - minLum
+
+        val lo: Int
+        val mid: Int
+        val hi: Int
+        if (dark) {
+            lo = blendColors(accent, Color.rgb(6, 5, 9), 0.90)
+            mid = blendColors(accent, Color.rgb(10, 8, 14), 0.72)
+            hi = blendColors(accent, Color.rgb(120, 108, 132), 0.55)
+        } else {
+            lo = blendColors(accent, Color.rgb(16, 12, 20), 0.62)
+            mid = blendColors(accent, Color.rgb(12, 10, 16), 0.12)
+            hi = blendColors(accent, Color.rgb(250, 244, 250), 0.40)
+        }
+        val lor = Color.red(lo)
+        val log = Color.green(lo)
+        val lob = Color.blue(lo)
+        val mr = Color.red(mid)
+        val mg = Color.green(mid)
+        val mb = Color.blue(mid)
+        val hir = Color.red(hi)
+        val hig = Color.green(hi)
+        val hib = Color.blue(hi)
+
+        for (i in 0 until count) {
+            val p = pixels[i]
+            val lum = (Color.red(p) * 0.299f + Color.green(p) * 0.587f + Color.blue(p) * 0.114f) / 255f
+            // a flat wallpaper has no range to stretch: put it right at the accent's own shade
+            val t = if (span > 0.05f) ((lum - minLum) / span).coerceIn(0f, 1f) else 0.5f
+            val r: Int
+            val g: Int
+            val b: Int
+            if (t < 0.5f) {
+                val u = t * 2f
+                r = (lor + (mr - lor) * u).toInt()
+                g = (log + (mg - log) * u).toInt()
+                b = (lob + (mb - lob) * u).toInt()
+            } else {
+                val u = (t - 0.5f) * 2f
+                r = (mr + (hir - mr) * u).toInt()
+                g = (mg + (hig - mg) * u).toInt()
+                b = (mb + (hib - mb) * u).toInt()
+            }
+            pixels[i] = Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
+        }
+        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
     /**

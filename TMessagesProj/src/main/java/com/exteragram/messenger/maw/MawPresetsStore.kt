@@ -53,7 +53,7 @@ object MawPresetsStore {
 
     private val ALLOWED_BOOL_KEYS = setOf(
         "maw_glass", "md3", "maw_base_md3", "maw_frameless", "maw_glass_border",
-        "maw_glass_unified_bg", "maw_avatar_rotate", "maw_motion_blur",
+        "maw_glass_unified_bg", "maw_bg_accent_tint", "maw_avatar_rotate", "maw_motion_blur",
         "md3_switches", "md3_switches_muted", "md3_sliders", "material_design",
         "md3_google_sans", "md3_grouped", "md3_icons", "md3_rounded_selection",
         "md3_floating_field", "md3_drawer_corners", "md3_expressive",

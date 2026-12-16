@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 
+import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ChatBackgroundDrawable;
 import org.telegram.ui.Components.MotionBackgroundDrawable;
@@ -44,7 +45,7 @@ public class WallpaperBitmapProvider {
         }
 
         if (drawable instanceof BitmapDrawable) {
-            final Bitmap bitmap = blurredFromBitmap.get(((BitmapDrawable) drawable).getBitmap());
+            final Bitmap bitmap = blurredForGlass(((BitmapDrawable) drawable).getBitmap());
             sourceBitmap.setBitmap(bitmap);
             return sourceBitmap;
         }
@@ -61,7 +62,7 @@ public class WallpaperBitmapProvider {
             drawable.draw(canvas);
             drawable.setBounds(tmpRect);
             sourceBitmap.endRecording();
-            sourceBitmap.setBitmap(blurredFromBitmap.get(sourceBitmap.getBitmap()));
+            sourceBitmap.setBitmap(blurredForGlass(sourceBitmap.getBitmap()));
         }
 
         return sourceBitmap;
@@ -101,10 +102,28 @@ public class WallpaperBitmapProvider {
         return 0;
     }
 
-    private final BitmapMemoizedMetadata<Bitmap> blurredFromBitmap = new BitmapMemoizedMetadata<>(WallpaperBitmapProvider::blurBitmap);
+    private BitmapMemoizedMetadata<Bitmap> blurredFromBitmap = new BitmapMemoizedMetadata<>(WallpaperBitmapProvider::blurBitmap);
+    private int blurTintAccent = 0;
+    private boolean blurTintDark = false;
     private final BitmapMemoizedMetadata<Integer> navbarColorFromBitmap = new BitmapMemoizedMetadata<>(WallpaperBitmapProvider::averageBottomColor);
     private final BitmapMemoizedMetadata<Integer> statusBarColorFromBitmap = new BitmapMemoizedMetadata<>(WallpaperBitmapProvider::averageTopColor);
 
+    /**
+     * Blurred wallpaper for the chat header / status bar glass. When the MawGram glass style recolours the
+     * wallpaper to the accent (MawGlass.bgAccentTint), the small blurred copy is tinted the same way, so the header
+     * and the system bar show the accent-tinted wallpaper instead of the stock one behind the tinted backdrop.
+     */
+    private Bitmap blurredForGlass(Bitmap src) {
+        final boolean tint = MawGlass.enabled() && MawGlass.bgAccentTint();
+        final int accent = tint ? MawGlass.accentColor() : 0;
+        final boolean dark = tint && MawGlass.isDarkTheme();
+        if (accent != blurTintAccent || dark != blurTintDark) {
+            blurTintAccent = accent;
+            blurTintDark = dark;
+            blurredFromBitmap = new BitmapMemoizedMetadata<>(tint ? WallpaperBitmapProvider::blurAndTintBitmap : WallpaperBitmapProvider::blurBitmap);
+        }
+        return blurredFromBitmap.get(src);
+    }
 
     private static Bitmap blurBitmap(Bitmap bitmap) {
         if (bitmap == null || bitmap.isRecycled()) {
@@ -114,6 +133,14 @@ public class WallpaperBitmapProvider {
         final float scale = Math.max(bitmap.getWidth() / 90f, bitmap.getHeight() / 120f);
         final Bitmap result = Utilities.stackBlurBitmapWithScaleFactor(bitmap, scale);
         result.setHasAlpha(false);
+        return result;
+    }
+
+    private static Bitmap blurAndTintBitmap(Bitmap bitmap) {
+        final Bitmap result = blurBitmap(bitmap);
+        if (result != null) {
+            MawGlass.tintBitmapInPlace(result, MawGlass.accentColor(), MawGlass.isDarkTheme());
+        }
         return result;
     }
 
