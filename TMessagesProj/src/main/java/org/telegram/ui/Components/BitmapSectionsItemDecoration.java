@@ -545,7 +545,9 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             canvas.drawRoundRect(rect, radius, radius, sectionPaint);
             return;
         }
-        if (drawBackground) {
+        if (MawGlass.unifiedBackground()) {
+            MawGlass.paintGlassSectionCard(canvas, rect, radius, alpha);
+        } else if (drawBackground) {
             sectionPaint.setColor(getSectionColor(alpha));
             if (sectionColorBackgroundDrawn && alpha >= 1.0f) {
                 return;
@@ -555,8 +557,6 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             } else {
                 canvas.drawRect(rect, sectionPaint);
             }
-        } else if (MawGlass.unifiedBackground()) {
-            MawGlass.paintGlassSectionCard(canvas, rect, radius, alpha);
         } else {
             drawSectionBackground.run(canvas, rect, 0.0f, 0.0f, alpha);
         }

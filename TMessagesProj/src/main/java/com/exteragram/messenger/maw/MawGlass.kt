@@ -83,6 +83,7 @@ object MawGlass {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f }
     private val tmpPath = Path()
+    private val tmpRadii = FloatArray(8)
     private val tmpRect = Rect()
     private val tmpSrcRect = Rect()
     private val tmpRectF = RectF()
@@ -707,6 +708,9 @@ object MawGlass {
                         effectiveSource != null && !effectiveSource.isRecycled -> centerCropBitmap(effectiveSource, bw, bh)
                         else -> generateAtmosphericBase(bw, bh, accent, night)
                     }
+                    if (enabled() && !night) {
+                        applyGlassLightDepth(base, accent)
+                    }
                     val blurBmp = if (blur > 0) {
                         val factor = (blur / 8.0).coerceIn(1.8, 5.0)
                         val sw = max(32, (bw / factor).toInt())
@@ -746,6 +750,36 @@ object MawGlass {
         return usable
     }
 
+    /**
+     * Light-theme glass backdrop treatment: soft accent-warm / cool glows and a top sheen baked into the cached
+     * backdrop bitmap (off the UI thread). Even a plain gradient wallpaper then gets colour depth behind the frosted
+     * cards, so the blur and the translucency are actually visible.
+     */
+    private fun applyGlassLightDepth(bmp: Bitmap, accent: Int) {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val maxDim = max(wf, hf)
+        run {
+            val col = withAlpha(blendColors(accent, Color.rgb(255, 202, 220), 0.55), 96)
+            p.shader = RadialGradient(wf * 0.84f, hf * 0.12f, max(1f, maxDim * 0.60f), col, withAlpha(col, 0), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, wf, hf, p)
+        }
+        run {
+            val col = withAlpha(blendColors(accent, Color.rgb(138, 188, 255), 0.60), 88)
+            p.shader = RadialGradient(wf * 0.10f, hf * 0.84f, max(1f, maxDim * 0.56f), col, withAlpha(col, 0), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, wf, hf, p)
+        }
+        run {
+            p.shader = LinearGradient(0f, 0f, 0f, hf * 0.48f, withAlpha(Color.WHITE, 58), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, wf, hf * 0.48f, p)
+        }
+    }
+
     private fun centerCropBitmap(src: Bitmap, dstW: Int, dstH: Int): Bitmap {
         val out = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
@@ -772,10 +806,16 @@ object MawGlass {
         tmpRect.set(0, 0, w, h)
         if (mode == STYLE_GLASS_MD3E && unifiedBackground()) {
             paintWallpaperSlice(canvas, view, tmpRect, blurred = true)
-            // Light frosted glass veil so the blurred video/photo wallpaper clearly shines through everywhere!
             val dark = isDarkTheme()
-            val alpha = ((panelOpacity() / 100f) * 0.48f + 0.12f).coerceIn(0.16f, 0.46f)
-            fillPaint.color = withAlphaF(if (dark) Color.rgb(16, 15, 22) else Color.rgb(246, 244, 250), alpha)
+            if (dark) {
+                val alpha = ((panelOpacity() / 100f) * 0.48f + 0.12f).coerceIn(0.16f, 0.46f)
+                fillPaint.color = withAlphaF(Color.rgb(16, 15, 22), alpha)
+            } else {
+                // Light glass: keep the blurred wallpaper vivid instead of washing it to a flat pale surface, and
+                // tint the veil with the accent so glass panels read as glass rather than stock Telegram
+                val alpha = ((panelOpacity() / 100f) * 0.24f + 0.02f).coerceIn(0.04f, 0.18f)
+                fillPaint.color = withAlphaF(blendColors(Color.rgb(252, 250, 255), accentColor(), 0.07), alpha)
+            }
             canvas.drawRect(tmpRect, fillPaint)
             return true
         }
@@ -981,26 +1021,58 @@ object MawGlass {
 
     @JvmStatic
     fun paintGlassSectionCard(canvas: Canvas, rect: RectF, radius: Float, alpha: Float) {
+        paintGlassSectionCard(canvas, rect, radius, radius, alpha)
+    }
+
+    @JvmStatic
+    fun paintGlassSectionCard(canvas: Canvas, rect: RectF, topRadius: Float, bottomRadius: Float, alpha: Float) {
         if (rect.isEmpty || alpha <= 0.01f) return
         val dark = isDarkTheme()
-        // Dense enough that the rows and the text under the card never read through it: a card carries the text on it
-        val baseAlpha = if (dark) ((panelOpacity() / 100f) + 0.30f).coerceIn(0.70f, 0.88f) else ((panelOpacity() / 100f) + 0.42f).coerceIn(0.78f, 0.94f)
-        val tintBase = if (dark) blendColors(Color.rgb(26, 26, 33), accentColor(), 0.07) else Color.rgb(255, 254, 255)
-        fillPaint.color = withAlphaF(tintBase, baseAlpha * alpha.coerceIn(0f, 1f))
-        val clampedR = min(radius, min(rect.width(), rect.height()) * 0.5f)
-        canvas.drawRoundRect(rect, clampedR, clampedR, fillPaint)
-        if (borderEnabled() && clampedR > 0f) {
+        val a = alpha.coerceIn(0f, 1f)
+        // Light cards are real frosted glass: translucent enough for the blurred backdrop to show through, unlike
+        // the opaque white slabs of stock Telegram. Dark keeps its denser fill for readable light text.
+        val baseAlpha = if (dark) {
+            ((panelOpacity() / 100f) + 0.30f).coerceIn(0.70f, 0.88f)
+        } else {
+            ((panelOpacity() / 100f) + 0.14f).coerceIn(0.42f, 0.62f)
+        }
+        val tintBase = if (dark) blendColors(Color.rgb(26, 26, 33), accentColor(), 0.07) else blendColors(Color.rgb(255, 254, 255), accentColor(), 0.05)
+        fillPaint.color = withAlphaF(tintBase, baseAlpha * a)
+        val maxR = min(rect.width(), rect.height()) * 0.5f
+        val rTop = min(topRadius, maxR)
+        val rBottom = min(bottomRadius, maxR)
+        val uniform = abs(rTop - rBottom) < 0.01f
+        if (uniform) {
+            canvas.drawRoundRect(rect, rTop, rTop, fillPaint)
+        } else {
+            tmpPath.rewind()
+            tmpRadii[0] = rTop; tmpRadii[1] = rTop; tmpRadii[2] = rTop; tmpRadii[3] = rTop
+            tmpRadii[4] = rBottom; tmpRadii[5] = rBottom; tmpRadii[6] = rBottom; tmpRadii[7] = rBottom
+            tmpPath.addRoundRect(rect, tmpRadii, Path.Direction.CW)
+            canvas.drawPath(tmpPath, fillPaint)
+        }
+        if (borderEnabled() && (rTop > 0f || rBottom > 0f)) {
             val rim = getSpecularRimShader(dark)
             rimMatrix.reset()
             rimMatrix.setScale(max(1f, rect.width()), max(1f, rect.height()))
             rimMatrix.postTranslate(rect.left, rect.top)
             rim.setLocalMatrix(rimMatrix)
             rimPaint.shader = rim
-            rimPaint.alpha = (alpha.coerceIn(0f, 1f) * 210f).toInt()
-            rimPaint.strokeWidth = AndroidUtilities.dpf2(0.75f)
+            rimPaint.alpha = (a * (if (dark) 210f else 255f)).toInt()
+            rimPaint.strokeWidth = AndroidUtilities.dpf2(if (dark) 0.75f else 1.0f)
             tmpInsetF.set(rect)
             tmpInsetF.inset(0.5f, 0.5f)
-            canvas.drawRoundRect(tmpInsetF, max(0f, clampedR - 0.5f), max(0f, clampedR - 0.5f), rimPaint)
+            if (uniform) {
+                canvas.drawRoundRect(tmpInsetF, max(0f, rTop - 0.5f), max(0f, rTop - 0.5f), rimPaint)
+            } else {
+                val iTop = max(0f, rTop - 0.5f)
+                val iBottom = max(0f, rBottom - 0.5f)
+                tmpPath.rewind()
+                tmpRadii[0] = iTop; tmpRadii[1] = iTop; tmpRadii[2] = iTop; tmpRadii[3] = iTop
+                tmpRadii[4] = iBottom; tmpRadii[5] = iBottom; tmpRadii[6] = iBottom; tmpRadii[7] = iBottom
+                tmpPath.addRoundRect(tmpInsetF, tmpRadii, Path.Direction.CW)
+                canvas.drawPath(tmpPath, rimPaint)
+            }
         }
     }
 

@@ -4143,6 +4143,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private final static Path sectionBackgroundPath = new Path();
     private final static float[] radii = new float[8];
     public static void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha, Theme.ResourcesProvider resourcesProvider) {
+        if (MawGlass.unifiedBackground()) {
+            // Frosted glass section cards over the unified backdrop (light theme: translucent, dark: denser)
+            MawGlass.paintGlassSectionCard(canvas, rect, topRadius, bottomRadius, alpha);
+            return;
+        }
         sectionBackgroundPaint.setShadowLayer(0, 0, 0, 0);
         sectionBackgroundPaint.setColor(multAlpha(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider), alpha));
         if (topRadius <= 0 && bottomRadius <= 0) {
