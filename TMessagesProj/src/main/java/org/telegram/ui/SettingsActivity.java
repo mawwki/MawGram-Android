@@ -290,6 +290,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     @Override
+    protected boolean paintsUnifiedWindowBackground() {
+        return true;
+    }
+
+    @Override
     public View createView(Context context) {
         additionNavigationBarHeight = MainTabsUiHelper.getAdditionalNavigationBarHeight(hasMainTabs);
         setHasOwnBackground(true);

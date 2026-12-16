@@ -3,6 +3,7 @@ package com.exteragram.messenger.maw
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -11,7 +12,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.PixelFormat
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -791,6 +794,29 @@ object MawGlass {
             return true
         }
         return false
+    }
+
+    /**
+     * Background for native screens that own their background but have nothing opaque to draw behind the list
+     * (Chat Settings, Privacy, Notifications, ...). The list stops painting the window background when the unified
+     * glass backdrop is on, so without this the screen stays transparent: the previous screen and stale pixels of
+     * earlier scroll positions bleed through. Paints nothing when the unified backdrop is off.
+     */
+    @JvmStatic
+    fun createUnifiedBackdropDrawable(host: View): Drawable = UnifiedBackdropDrawable(host)
+
+    private class UnifiedBackdropDrawable(private val host: View) : Drawable() {
+        override fun draw(canvas: Canvas) {
+            if (!MawGlass.unifiedBackground()) return
+            MawGlass.paintUnifiedWindowBackground(canvas, host)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     @JvmStatic

@@ -78,6 +78,7 @@ import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.utils.glass.GlassEngine;
 
 import com.exteragram.messenger.icons.IconManager;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.icons.ui.picker.IconObserver;
 import com.exteragram.messenger.player.MusicPlayerSheet;
 import com.exteragram.messenger.utils.ui.predictiveback.PredictiveBackHandler;
@@ -299,6 +300,12 @@ public abstract class BaseFragment {
 
         listViewForSimpleGlass = listViewForGlass != null ? listViewForGlass : scrollViewForGlass;
         if (listViewForSimpleGlass != null && view instanceof FrameLayout) {
+            if (hasOwnBackground && view.getBackground() == null && !paintsUnifiedWindowBackground()) {
+                // With MawGram's unified glass backdrop the list no longer paints the window background, so a
+                // native screen that owns its background but draws nothing opaque behind the list would stay
+                // transparent: the previous screen and stale pixels of earlier scroll positions bleed through.
+                view.setBackground(MawGlass.createUnifiedBackdropDrawable(view));
+            }
             final BaseFragmentSimpleGlass simpleGlass = getBaseSimpleGlass();
 
             final View header = simpleActionBar != null ? simpleActionBar : actionBar;
@@ -328,6 +335,11 @@ public abstract class BaseFragment {
 
     protected boolean useFadeDrawableForActionBar() {
         return true;
+    }
+
+    /** True when the fragment paints the unified glass window background itself (see MawGlass). */
+    protected boolean paintsUnifiedWindowBackground() {
+        return false;
     }
 
     @CallSuper
