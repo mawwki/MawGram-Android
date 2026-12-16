@@ -57,6 +57,12 @@ class MawMainPreferencesActivity : BaseFragment() {
     private lateinit var supportRow: View
     private lateinit var allTiles: List<TileDef>
 
+    override fun onThemeColorsChanged() {
+        super.onThemeColorsChanged()
+        // the header follows the accent: re-tint it on accent / theme changes, also while this screen is covered
+        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+    }
+
     override fun createView(context: Context): View {
         val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
@@ -406,6 +412,11 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
         const val CAT_NETWORK = 2
         const val CAT_UPDATES = 3
         const val CAT_OTHER = 4
+    }
+
+    override fun onThemeColorsChanged() {
+        super.onThemeColorsChanged()
+        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
     }
 
     override fun createView(context: Context): View {

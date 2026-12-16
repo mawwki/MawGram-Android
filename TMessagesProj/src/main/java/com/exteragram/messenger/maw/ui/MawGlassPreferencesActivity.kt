@@ -61,6 +61,12 @@ class MawGlassPreferencesActivity : BaseFragment() {
     private var rootScroll: ScrollView? = null
     private var accentHeaderLabel: TextView? = null
 
+    override fun onThemeColorsChanged() {
+        super.onThemeColorsChanged()
+        // the header follows the accent swatch picked on this very screen
+        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+    }
+
     override fun createView(context: Context): View {
         val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)

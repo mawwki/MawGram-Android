@@ -51,6 +51,11 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
 
     private var customVideoStatusTv: TextView? = null
 
+    override fun onThemeColorsChanged() {
+        super.onThemeColorsChanged()
+        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+    }
+
     override fun createView(context: Context): View {
         val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
