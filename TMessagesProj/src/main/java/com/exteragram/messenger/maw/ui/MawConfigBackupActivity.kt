@@ -70,7 +70,6 @@ class MawConfigBackupActivity : BaseFragment() {
         }
         scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
-        rootFrame.addMawHeaderFade()
 
         statusView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)

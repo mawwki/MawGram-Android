@@ -5,11 +5,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
@@ -113,114 +110,6 @@ object MawGlassCards {
             setColor(fill)
             if (MawGlass.enabled() && MawGlass.borderEnabled()) {
                 setStroke(1, if (dark) Color.argb(36, 255, 255, 255) else Color.argb(135, 255, 255, 255))
-            }
-        }
-    }
-}
-
-/**
- * The soft accent "fog" under a MawGram header. It starts fully opaque in the header colour (so the bar and the fog
- * meet with no seam line), then dissolves downwards along an eased, blur-like curve: dense right under the bar,
- * thinning out slowly into a long tail. A few wide, soft clouds of the same colour sit at different spots so the
- * fog reaches deeper in some places than in others instead of looking like an even band.
- */
-class MawHeaderFogView(context: Context) : View(context) {
-
-    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-    private val cloudPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-    private val cloudShaders = arrayOfNulls<Shader>(3)
-    private var color = 0
-
-    // x fraction, centre y fraction of the height, radius as a fraction of the width, peak alpha
-    private val clouds = arrayOf(
-        floatArrayOf(0.16f, 0.46f, 0.42f, 0.30f),
-        floatArrayOf(0.56f, 0.58f, 0.50f, 0.24f),
-        floatArrayOf(0.88f, 0.42f, 0.38f, 0.28f)
-    )
-
-    // eased falloff over the full height: opaque at the top, steepest around a third of the way down, long soft tail
-    private val stops = floatArrayOf(0f, 0.10f, 0.20f, 0.32f, 0.45f, 0.58f, 0.72f, 0.86f, 1f)
-    private val alphas = intArrayOf(255, 247, 225, 187, 137, 89, 47, 17, 0)
-
-    init {
-        isClickable = false
-        isFocusable = false
-    }
-
-    fun setColor(color: Int) {
-        if (this.color != color) {
-            this.color = color
-            rebuild()
-            invalidate()
-        }
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        rebuild()
-    }
-
-    private fun rebuild() {
-        val w = width.coerceAtLeast(1)
-        val h = height.coerceAtLeast(1)
-        if (color == 0) {
-            basePaint.shader = null
-            return
-        }
-        val baseAlpha = Color.alpha(color)
-        val r = Color.red(color)
-        val g = Color.green(color)
-        val b = Color.blue(color)
-        val colors = IntArray(stops.size) { i ->
-            val a = (baseAlpha * alphas[i] / 255f).roundToInt().coerceIn(0, 255)
-            Color.argb(a, r, g, b)
-        }
-        basePaint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors, stops, Shader.TileMode.CLAMP)
-        for (i in clouds.indices) {
-            val c = clouds[i]
-            val cx = w * c[0]
-            val cy = h * c[1]
-            val radius = max(dp(1f).toFloat(), w * c[2])
-            val peak = (baseAlpha * c[3]).roundToInt().coerceIn(0, 255)
-            val mid = (peak * 0.55f).roundToInt().coerceIn(0, 255)
-            cloudShaders[i] = RadialGradient(
-                cx, cy, radius,
-                intArrayOf(Color.argb(peak, r, g, b), Color.argb(mid, r, g, b), Color.argb(0, r, g, b)),
-                floatArrayOf(0f, 0.45f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (color == 0) return
-        val w = width.toFloat()
-        val h = height.toFloat()
-        canvas.drawRect(0f, 0f, w, h, basePaint)
-        for (shader in cloudShaders) {
-            if (shader == null) continue
-            cloudPaint.shader = shader
-            canvas.drawRect(0f, 0f, w, h, cloudPaint)
-        }
-    }
-}
-
-/**
- * Adds the accent fog under a MawGram settings header so the wallpaper and the cards scrolling under the bar dissolve
- * into it with a light blur instead of meeting it with a hard edge.
- * [bar] is the action bar laid inside the same root (null when the bar sits above the fragment view in the container).
- */
-fun FrameLayout.addMawHeaderFade(bar: View? = null, heightPx: Int = dp(88f)) {
-    val fade = MawHeaderFogView(context).apply {
-        setColor(MawGlassCards.headerColor())
-    }
-    addView(fade, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, heightPx, Gravity.TOP))
-    if (bar != null) {
-        fade.translationY = bar.height.toFloat()
-        bar.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            val h = bottom - top
-            if (h > 0 && (h != oldBottom - oldTop || top != oldTop)) {
-                fade.translationY = h.toFloat()
             }
         }
     }

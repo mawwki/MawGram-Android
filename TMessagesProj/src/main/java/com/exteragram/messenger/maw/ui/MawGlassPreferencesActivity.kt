@@ -107,8 +107,6 @@ class MawGlassPreferencesActivity : BaseFragment() {
             actionBar,
             LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP)
         )
-        // the content scrolls under the accent bar: let it dissolve into the bar with a soft fog
-        glassRoot.addMawHeaderFade(actionBar)
 
         // 1. Live Glassmorphism / MD3E Preview Card (168dp exact PC height)
         val preview = LiveGlassPreviewView(context)

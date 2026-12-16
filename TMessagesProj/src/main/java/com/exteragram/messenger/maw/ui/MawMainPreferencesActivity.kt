@@ -86,7 +86,6 @@ class MawMainPreferencesActivity : BaseFragment() {
         }
         scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
-        rootFrame.addMawHeaderFade()
 
         // Centered MawGram squircle logo + Title + Version (Screenshot 4!)
         val logoWrap = LinearLayout(context).apply {
@@ -443,7 +442,6 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
         }
         scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
-        rootFrame.addMawHeaderFade()
 
         when (category) {
             CAT_MESSAGES -> {

@@ -78,7 +78,6 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         }
         scroll.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         glassRoot.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
-        glassRoot.addMawHeaderFade()
 
         // === 1. Live Video Wallpapers (21 MP4 + Custom File + URL + tuning) ===
         val videoCard = createCard(context)
