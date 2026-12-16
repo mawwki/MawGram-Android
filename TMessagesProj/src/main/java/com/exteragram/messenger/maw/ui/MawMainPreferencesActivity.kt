@@ -63,6 +63,8 @@ class MawMainPreferencesActivity : BaseFragment() {
         actionBar.setTitle("Настройки MawGram")
         actionBar.setAllowOverlayTitle(true)
         actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        // the white divider the container draws under the bar would cut a pale line through the accent header
+        actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
@@ -420,6 +422,8 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
         actionBar.setTitle(title)
         actionBar.setAllowOverlayTitle(true)
         actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        // the white divider the container draws under the bar would cut a pale line through the accent header
+        actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {

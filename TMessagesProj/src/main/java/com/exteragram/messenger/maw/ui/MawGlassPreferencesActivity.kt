@@ -67,6 +67,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         actionBar.setTitle("Оформление")
         actionBar.setAllowOverlayTitle(true)
         actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
         // The bar lives inside the glass root, not above it: the backdrop has to start at the status bar, otherwise
