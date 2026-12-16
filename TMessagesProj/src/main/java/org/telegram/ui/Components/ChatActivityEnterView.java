@@ -3420,6 +3420,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                     canvas.save();
                     canvas.scale(s, s, backgroundRect.centerX(), backgroundRect.centerY());
                     canvas.drawRoundRect(backgroundRect, r, r, paint);
+                    if (MawGlass.enabled() && MawGlass.volumeShadingApplies(paint.getColor(), Theme.isCurrentThemeDark())) {
+                        // Raised glass mic button: glossy top, shaded bottom and a specular top edge
+                        MawGlass.paintVolumeShading(canvas, backgroundRect, r, Theme.isCurrentThemeDark(), 0.9f);
+                    }
                     canvas.restore();
                 }
                 super.dispatchDraw(canvas);

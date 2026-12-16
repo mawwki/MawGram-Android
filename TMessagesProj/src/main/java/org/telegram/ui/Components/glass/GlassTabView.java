@@ -220,10 +220,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 final float f = MathUtils.clamp(indicatorFactor, 0f, 1f);
                 final com.exteragram.messenger.maw.Md3Palette pal = MawPalette.current(dark);
                 final int pillColor = MawGlass.enabled()
-                        ? MawGlass.withAlphaF(MawGlass.blendColors(dark ? Color.WHITE : Color.BLACK, MawGlass.accentColor(), dark ? 0.22 : 0.30), f * (dark ? 0.16f : 0.12f))
+                        ? MawGlass.withAlphaF(MawGlass.blendColors(dark ? Color.WHITE : Color.BLACK, MawGlass.accentColor(), dark ? 0.22 : 0.30), f * (dark ? 0.20f : 0.16f))
                         : MawGlass.withAlphaF(pal.getPrimaryContainer(), f * 0.90f);
                 paintCounterBackground.setColor(pillColor);
                 canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+                if (MawGlass.enabled() && f > 0.04f) {
+                    // raised glass chip: glossy top, shaded bottom, specular top edge
+                    MawGlass.paintVolumeShading(canvas, tmpRectF, r, dark, 0.9f * f);
+                }
             } else {
                 canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
             }

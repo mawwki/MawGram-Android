@@ -27,6 +27,8 @@ import androidx.annotation.NonNull;
 import androidx.collection.LongSparseArray;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.exteragram.messenger.maw.MawGlass;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.NotificationCenter;
@@ -186,6 +188,10 @@ public class BotCommandsMenuView extends View implements Theme.Colorable {
             if (drawBackgroundDrawable) {
                 rectTmp.set(0, 0, AndroidUtilities.dp(40) + (menuTextWidth + AndroidUtilities.dp(4)) * expandProgress, getMeasuredHeight());
                 canvas.drawRoundRect(rectTmp, AndroidUtilities.dp(16), AndroidUtilities.dp(16), paint);
+                if (MawGlass.enabled() && MawGlass.volumeShadingApplies(paint.getColor(), Theme.isCurrentThemeDark())) {
+                    // Raised glass pill: glossy top, shaded bottom and a specular top edge
+                    MawGlass.paintVolumeShading(canvas, rectTmp, AndroidUtilities.dp(16), Theme.isCurrentThemeDark(), 0.9f);
+                }
                 final int rippleColor = Theme.getColor(Theme.key_featuredStickers_addButtonPressed);
                 if (rippleColor != backgroundRippleColor) {
                     // follow theme changes

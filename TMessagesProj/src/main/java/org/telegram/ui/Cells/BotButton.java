@@ -14,6 +14,8 @@ import android.view.animation.OvershootInterpolator;
 
 import androidx.annotation.Nullable;
 
+import com.exteragram.messenger.maw.MawGlass;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BotInlineKeyboard;
 import org.telegram.messenger.MessageObject;
@@ -118,6 +120,16 @@ class BotButton {
         final boolean hasGradientService = resourcesProvider != null ? resourcesProvider.hasGradientService() : Theme.hasGradientService();
         if (hasGradientService && (bgColor == BotInlineKeyboard.BackgroundColor.NONE || resourcesProvider != null && resourcesProvider.isDark())) {
             canvas.drawPath(path, Theme.chat_actionBackgroundGradientDarkenPaint);
+        }
+        if (MawGlass.enabled()) {
+            // Raised glass button: glossy top, shaded bottom and a specular top edge
+            final int fillColor = bgColor != BotInlineKeyboard.BackgroundColor.NONE
+                    ? paint.getColor()
+                    : Theme.getThemePaint(Theme.key_paint_chatActionBackground, resourcesProvider).getColor();
+            final boolean darkSurface = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+            if (MawGlass.volumeShadingApplies(fillColor, darkSurface)) {
+                MawGlass.paintVolumeShading(canvas, path, rect.left, rect.top, rect.right, rect.bottom, darkSurface, 0.9f);
+            }
         }
 
 //        boolean drawProgress = (button instanceof TLRPC.TL_keyboardButtonCallback_layer228 || button instanceof TLRPC.TL_keyboardButtonGame || button instanceof TLRPC.TL_keyboardButtonBuy_layer228 || button instanceof TLRPC.TL_keyboardButtonUrlAuth_layer228) && SendMessagesHelper.getInstance(currentAccount).isSendingCallback(currentMessageObject, button)

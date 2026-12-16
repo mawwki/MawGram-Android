@@ -100,6 +100,7 @@ object MawThemeOverlay {
             Theme.key_profile_actionBackground,
             Theme.key_profile_verifiedBackground,
             Theme.key_chat_messagePanelSend,
+            Theme.key_chat_messagePanelVoiceBackground,
             Theme.key_windowBackgroundWhiteBlueButton,
             Theme.key_windowBackgroundWhiteBlueIcon,
             Theme.key_windowBackgroundWhiteBlueHeader,

@@ -30,6 +30,7 @@ import androidx.core.math.MathUtils;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.GlassOutlineStyle;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.messenger.utils.RadiiUtils;
 import org.telegram.ui.ActionBar.Theme;
@@ -330,6 +331,11 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
         backgroundColor = colorProvider.getBackgroundColor();
         shadowColor = drawShadow ? colorProvider.getShadowColor() : 0;
+        // MawGram Glass (light): a slightly deeper, softer shadow so buttons and panels read as raised glass
+        final boolean mawGlassLift = MawGlass.enabled() && !Theme.isCurrentThemeDark();
+        if (mawGlassLift && Color.alpha(shadowColor) > 0) {
+            shadowColor = Theme.multAlpha(shadowColor, 1.45f);
+        }
         strokeColorTop = glare ? colorProvider.getStrokeColorTop() : 0;
         strokeColorBottom = glare ? colorProvider.getStrokeColorBottom() : 0;
         // the outline and the shadow may follow the theme too (e.g. compact mode's glass)
@@ -345,7 +351,15 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
             setShadowParams(0, 0, 0);
         } else if (colorProvider instanceof BlurredBackgroundProvider) {
             final BlurredBackgroundProvider provider = (BlurredBackgroundProvider) colorProvider;
-            setShadowParams(provider.getShadowRadius(), provider.getShadowDx(), provider.getShadowDy());
+            if (mawGlassLift) {
+                setShadowParams(
+                    provider.getShadowRadius() * 1.35f + dpf2(0.5f),
+                    provider.getShadowDx(),
+                    provider.getShadowDy() * 1.3f + dpf2(0.6f)
+                );
+            } else {
+                setShadowParams(provider.getShadowRadius(), provider.getShadowDx(), provider.getShadowDy());
+            }
         } else if (colorProvider.getShadowRadiusOverride() >= 0) {
             setShadowParams(colorProvider.getShadowRadiusOverride(), 0, colorProvider.getShadowDyOverride());
         } else if (defaultShadowRadius >= 0) {
@@ -868,6 +882,13 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
             impl = directImpl(drawn);
         }
         impl.draw(canvas, drawn);
+        final int glassAlphaNow = getAlpha();
+        final boolean glassDark = Theme.isCurrentThemeDark();
+        if (glassAlphaNow > 0 && MawGlass.volumeShadingApplies(backgroundColor, glassDark)) {
+            // Raised glass: glossy top, shaded bottom and a specular top edge over the blurred fill
+            final Rect vb = boundProps.boundsWithPadding;
+            MawGlass.paintVolumeShading(canvas, boundProps.path, vb.left, vb.top, vb.right, vb.bottom, glassDark, 0.85f * (glassAlphaNow / 255f));
+        }
         drawRim(canvas, getAlpha() / 255f);
     }
 

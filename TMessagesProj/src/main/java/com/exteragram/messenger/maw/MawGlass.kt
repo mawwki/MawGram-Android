@@ -942,6 +942,147 @@ object MawGlass {
         return shader
     }
 
+    // --- Raised "volume" shading: glossy top, shaded bottom and a specular top edge ---
+    private val volumeMatrix = android.graphics.Matrix()
+    private var volShaderKey: Int = -1
+    private var volShaderAccent: Int = 0
+    private var volGloss: LinearGradient? = null
+    private var volShade: LinearGradient? = null
+    private var volEdge: LinearGradient? = null
+    private var volUnder: LinearGradient? = null
+
+    /**
+     * True when a fill is solid enough, and light (in the light theme) or dark (in the dark theme) enough, to carry
+     * the raised glass shading: a faint translucent pill or a dark scrim stays flat, a glass panel or a bubble gets
+     * the glossy top and shaded bottom that make it read as a physical, raised surface.
+     */
+    @JvmStatic
+    fun volumeShadingApplies(fillColor: Int, dark: Boolean): Boolean {
+        if (!enabled()) return false
+        val a = Color.alpha(fillColor)
+        if (a < 32) return false
+        val lum = Color.red(fillColor) * 0.299f + Color.green(fillColor) * 0.587f + Color.blue(fillColor) * 0.114f
+        // In the light theme a dark *translucent* fill is a scrim (photo viewer, floating date) and stays flat, while
+        // an opaque accent button (Menu pill, send button) gets the same glossy treatment as the light glass
+        return if (dark) lum < 170f else (lum > 150f || a > 200)
+    }
+
+    private fun ensureVolumeShaders(dark: Boolean, strength: Float) {
+        val f = strength.coerceIn(0f, 1.5f)
+        val q = (f * 20f).roundToInt()
+        val accent = accentColor()
+        val key = (if (dark) 100000 else 0) + q
+        if (key == volShaderKey && accent == volShaderAccent) return
+        volShaderKey = key
+        volShaderAccent = accent
+        val fs = q / 20f
+        val glossA = ((if (dark) 0.18f else 0.55f) * fs * 255f).roundToInt().coerceIn(0, 255)
+        val edgeA = ((if (dark) 0.55f else 1.00f) * fs * 255f).roundToInt().coerceIn(0, 255)
+        val shadeA = ((if (dark) 0.42f else 0.20f) * fs * 255f).roundToInt().coerceIn(0, 255)
+        val underA = ((if (dark) 0.50f else 0.26f) * fs * 255f).roundToInt().coerceIn(0, 255)
+        // Unit gradients (0..1 along Y) positioned per draw through a local matrix: zero shader allocations on draw
+        volGloss = LinearGradient(0f, 0f, 0f, 1f, withAlpha(Color.WHITE, glossA), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
+        volEdge = LinearGradient(0f, 0f, 0f, 1f, withAlpha(Color.WHITE, edgeA), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
+        val shadeBase = if (dark) Color.BLACK else blendColors(Color.rgb(34, 26, 48), accent, 0.45)
+        volShade = LinearGradient(0f, 0f, 0f, 1f, withAlpha(shadeBase, 0), withAlpha(shadeBase, shadeA), Shader.TileMode.CLAMP)
+        volUnder = LinearGradient(0f, 0f, 0f, 1f, withAlpha(shadeBase, 0), withAlpha(shadeBase, underA), Shader.TileMode.CLAMP)
+    }
+
+    /**
+     * A darker copy of a shape shifted down by [offsetY]: drawn under the fill it leaves a thin darker lip along the
+     * bottom edge, which reads as the physical thickness of a raised bubble.
+     */
+    @JvmStatic
+    fun paintBubbleLip(canvas: Canvas, shape: Path, offsetY: Float, fillColor: Int, dark: Boolean) {
+        if (!enabled() || offsetY <= 0f) return
+        val a = Color.alpha(fillColor)
+        if (a < 24) return
+        val base = if (dark) {
+            blendColors(fillColor, Color.BLACK, 0.55)
+        } else {
+            blendColors(fillColor, blendColors(Color.rgb(46, 36, 60), accentColor(), 0.40), 0.30)
+        }
+        fillPaint.color = withAlpha(base, (a * 0.85f).roundToInt().coerceIn(0, 255))
+        canvas.save()
+        canvas.translate(0f, offsetY)
+        canvas.drawPath(shape, fillPaint)
+        canvas.restore()
+    }
+
+    /**
+     * Paints the raised glass shading inside an already filled shape: a glossy highlight on the upper dome, a
+     * shaded band where the surface turns away at the bottom, and a thin specular line just inside the top rim
+     * that fades down the sides. Everything is clipped to [shape], so the caller keeps the outline it drew.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun paintVolumeShading(
+        canvas: Canvas,
+        shape: Path,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        dark: Boolean,
+        strength: Float = 1f
+    ) {
+        val w = right - left
+        val h = bottom - top
+        if (w <= 2f || h <= 2f || strength <= 0.02f) return
+        ensureVolumeShaders(dark, strength)
+        val gloss = volGloss ?: return
+        val shade = volShade ?: return
+        val edge = volEdge ?: return
+        val under = volUnder ?: return
+        val glossH = h * 0.46f
+        val shadeH = h * 0.50f
+        val edgeH = h * 0.40f
+        val underH = h * 0.34f
+        val strokeW = AndroidUtilities.dpf2(1.1f).coerceAtMost(min(w, h) * 0.14f)
+        canvas.save()
+        canvas.clipPath(shape)
+        // 1. Gloss: light catching the upper dome
+        volumeMatrix.setScale(1f, glossH)
+        volumeMatrix.postTranslate(left, top)
+        gloss.setLocalMatrix(volumeMatrix)
+        fillPaint.shader = gloss
+        canvas.drawRect(left, top, right, top + glossH, fillPaint)
+        // 2. Shade: the surface turning away from the light at the bottom
+        volumeMatrix.setScale(1f, shadeH)
+        volumeMatrix.postTranslate(left, bottom - shadeH)
+        shade.setLocalMatrix(volumeMatrix)
+        fillPaint.shader = shade
+        canvas.drawRect(left, bottom - shadeH, right, bottom, fillPaint)
+        fillPaint.shader = null
+        // 3. Specular top edge: a thin bright line just inside the top rim, fading down the sides
+        volumeMatrix.setScale(1f, edgeH)
+        volumeMatrix.postTranslate(left, top)
+        edge.setLocalMatrix(volumeMatrix)
+        strokePaint.shader = edge
+        strokePaint.strokeWidth = strokeW
+        canvas.drawPath(shape, strokePaint)
+        // 4. Inner bottom edge: a thin dark line just inside the bottom rim, fading up the sides
+        volumeMatrix.setScale(1f, underH)
+        volumeMatrix.postTranslate(left, bottom - underH)
+        under.setLocalMatrix(volumeMatrix)
+        strokePaint.shader = under
+        canvas.drawPath(shape, strokePaint)
+        strokePaint.shader = null
+        strokePaint.strokeWidth = 1f
+        canvas.restore()
+    }
+
+    /** Same as [paintVolumeShading] for a rounded rectangle: builds the shape from [rect] and [radius]. */
+    @JvmStatic
+    @JvmOverloads
+    fun paintVolumeShading(canvas: Canvas, rect: RectF, radius: Float, dark: Boolean, strength: Float = 1f) {
+        if (rect.isEmpty || radius <= 0f) return
+        val r = min(radius, min(rect.width(), rect.height()) * 0.5f)
+        tmpPath.rewind()
+        tmpPath.addRoundRect(rect, r, r, Path.Direction.CW)
+        paintVolumeShading(canvas, tmpPath, rect.left, rect.top, rect.right, rect.bottom, dark, strength)
+    }
+
     @JvmStatic
     @JvmOverloads
     fun paintGlassPanel(
@@ -1013,6 +1154,9 @@ object MawGlass {
                 tmpInsetF.set(rect)
                 tmpInsetF.inset(0.5f, 0.5f)
                 canvas.drawRoundRect(tmpInsetF, max(0f, clampedR - 0.5f), max(0f, clampedR - 0.5f), rimPaint)
+            }
+            if (enabled() && volumeShadingApplies(tintBase, dark)) {
+                paintVolumeShading(canvas, rect, clampedR, dark, if (withBorder) 0.9f else 0.6f)
             }
         } else {
             canvas.drawRect(rect, fillPaint)
@@ -1120,6 +1264,9 @@ object MawGlass {
             tmpInsetF.inset(0.5f, 0.5f)
             canvas.drawRoundRect(tmpInsetF, pillR, pillR, strokePaint)
         }
+        if (!md3Only && !baseMd3 && enabled() && volumeShadingApplies(fill, dark)) {
+            paintVolumeShading(canvas, rect, pillR, dark, 0.85f * op)
+        }
     }
 
     @JvmStatic
@@ -1183,6 +1330,10 @@ object MawGlass {
                 tmpPath
             )
             canvas.drawPath(tmpPath, strokePaint)
+        }
+        if (!md3Only && !baseMd3 && enabled() && volumeShadingApplies(fill, dark)) {
+            MawAvatarShapes.roundedCornerPath(rect, topLeftR, topRightR, bottomRightR, bottomLeftR, tmpPath)
+            paintVolumeShading(canvas, tmpPath, rect.left, rect.top, rect.right, rect.bottom, dark, 0.95f)
         }
     }
 }

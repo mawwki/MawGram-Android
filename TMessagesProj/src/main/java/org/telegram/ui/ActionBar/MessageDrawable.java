@@ -22,6 +22,7 @@ import android.graphics.drawable.NinePatchDrawable;
 import androidx.core.graphics.ColorUtils;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SharedConfig;
@@ -128,6 +129,17 @@ public class MessageDrawable extends Drawable {
     // compact mode: incoming bubbles are not drawn, outgoing ones are a solid tint without gradient or shadow
     // the cached bubble bitmap is rendered through draw(), and must not be left empty by compact mode
     private boolean renderingBackgroundCache;
+
+    /** Light/dark of the surface this bubble is drawn on (a chat may carry a theme of its own). */
+    private boolean isDarkForVolume() {
+        if (currentType == TYPE_PREVIEW) {
+            return Theme.isCurrentThemeDark();
+        }
+        if (resourcesProvider != null) {
+            return resourcesProvider.isDark();
+        }
+        return Theme.isCurrentThemeDark();
+    }
 
     private boolean isCompact() {
         return Theme.isCompactMode(resourcesProvider) && currentType != TYPE_PREVIEW && overrideColor == null;
@@ -432,7 +444,23 @@ public class MessageDrawable extends Drawable {
                 Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 shadowPaint.setColor(color);
                 setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
+                if (MawGlass.enabled()) {
+                    // Lower lip of a raised glass bubble: a darker copy of the shape shifted down, under the fill.
+                    // A transparent pass first so the bubble path is generated for this bitmap size.
+                    Paint pathProbe = new Paint();
+                    pathProbe.setColor(0);
+                    draw(canvas, pathProbe);
+                    final Path lipPath = pathDrawCacheParams != null ? pathDrawCacheParams.path : path;
+                    MawGlass.paintBubbleLip(canvas, lipPath, AndroidUtilities.dpf2(1.5f), color, isDarkForVolume());
+                }
                 draw(canvas, shadowPaint);
+                if (MawGlass.enabled()) {
+                    // Raised glass bubble: glossy top, shaded bottom, specular top edge and dark inner bottom edge,
+                    // baked into the nine-patch. The stretched middle row stays flat, so the shading keeps its height
+                    // on tall bubbles.
+                    final Path bubblePath = pathDrawCacheParams != null ? pathDrawCacheParams.path : path;
+                    MawGlass.paintVolumeShading(canvas, bubblePath, 0, 0, bitmap.getWidth(), bitmap.getHeight(), isDarkForVolume(), 1f);
+                }
 
                 backgroundDrawable[idx2][idx] = new NinePatchDrawable(bitmap, getByteBuffer(bitmap.getWidth() / 2 - 1, bitmap.getWidth() / 2 + 1, bitmap.getHeight() / 2 - 1, bitmap.getHeight() / 2 + 1, color).array(), new Rect(), null);
                 setBounds(backupRect);
@@ -680,7 +708,17 @@ public class MessageDrawable extends Drawable {
             }
             int wasAlpha = paint.getAlpha();
             paint.setAlpha(colorAlpha * alpha / 255);
+            final boolean mawBubbleVolume = MawGlass.enabled() && MawGlass.volumeShadingApplies(paint.getColor(), isDarkForVolume());
+            if (mawBubbleVolume) {
+                // Lower lip under the fill: the physical thickness of the raised bubble
+                MawGlass.paintBubbleLip(canvas, path, AndroidUtilities.dpf2(1.5f), paint.getColor(), isDarkForVolume());
+            }
             canvas.drawPath(path, paint);
+            if (mawBubbleVolume) {
+                // The bubble's own translucency is what the gloss sits on, so the shading keeps full strength
+                final float depthStrength = alpha / 255f;
+                MawGlass.paintVolumeShading(canvas, path, bounds.left, bounds.top, bounds.right, bounds.bottom, isDarkForVolume(), depthStrength);
+            }
             paint.setAlpha(wasAlpha);
         } else {
             canvas.drawPath(path, p);
