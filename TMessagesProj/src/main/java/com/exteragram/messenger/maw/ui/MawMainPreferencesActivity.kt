@@ -62,7 +62,7 @@ class MawMainPreferencesActivity : BaseFragment() {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle("Настройки MawGram")
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.cardFillColor())
+        actionBar.setBackgroundColor(MawGlassCards.headerColor())
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
@@ -84,6 +84,7 @@ class MawMainPreferencesActivity : BaseFragment() {
         }
         scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+        rootFrame.addMawHeaderFade()
 
         // Centered MawGram squircle logo + Title + Version (Screenshot 4!)
         val logoWrap = LinearLayout(context).apply {
@@ -418,7 +419,7 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle(title)
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.cardFillColor())
+        actionBar.setBackgroundColor(MawGlassCards.headerColor())
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
@@ -438,6 +439,7 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
         }
         scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+        rootFrame.addMawHeaderFade()
 
         when (category) {
             CAT_MESSAGES -> {

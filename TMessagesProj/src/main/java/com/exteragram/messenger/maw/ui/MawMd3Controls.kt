@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -17,6 +18,7 @@ import com.exteragram.messenger.maw.MawMotion
 import com.exteragram.messenger.maw.MawPalette
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.AndroidUtilities.dpf2
+import org.telegram.ui.Components.DialogsActivityTopBubblesFadeView
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -72,6 +74,12 @@ object MawGlassCards {
         }
     }
 
+    /** MawGram: header bar of the MawGram settings screens — the accent-tinted chrome colour of the dialogs top bar. */
+    fun headerColor(): Int {
+        val dark = MawGlass.isDarkTheme()
+        return MawGlass.accentSurfaceColorOr(cardFillColor(), dark)
+    }
+
     fun groupedDrawable(pos: Int): GradientDrawable {
         val outer = dpf2(max(MawGlass.cornerRadius(), 18).toFloat())
         val inner = dpf2(4f)
@@ -103,6 +111,28 @@ object MawGlassCards {
             setColor(fill)
             if (MawGlass.enabled() && MawGlass.borderEnabled()) {
                 setStroke(1, if (dark) Color.argb(36, 255, 255, 255) else Color.argb(135, 255, 255, 255))
+            }
+        }
+    }
+}
+
+/**
+ * The soft accent "fog" under a MawGram settings header: the bar colour fading out downwards, so the wallpaper and the
+ * cards scrolling under the bar dissolve into it with a light blur instead of meeting it with a hard edge.
+ * [bar] is the action bar laid inside the same root (null when the bar sits above the fragment view in the container).
+ */
+fun FrameLayout.addMawHeaderFade(bar: View? = null, heightPx: Int = dp(36f)) {
+    val fade = DialogsActivityTopBubblesFadeView(context).apply {
+        setColor(MawGlassCards.headerColor())
+        setPosition(0f, heightPx.toFloat())
+    }
+    addView(fade, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, heightPx, Gravity.TOP))
+    if (bar != null) {
+        fade.translationY = bar.height.toFloat()
+        bar.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val h = bottom - top
+            if (h > 0 && (h != oldBottom - oldTop || top != oldTop)) {
+                fade.translationY = h.toFloat()
             }
         }
     }

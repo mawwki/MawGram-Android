@@ -1,6 +1,7 @@
 package org.telegram.ui;
 
 import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawLiteGram;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -209,7 +210,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         source.setupRenderer(new RenderNodeWithHash.Renderer() {
             @Override
             public void renderNodeCalculateHash(IBlur3Hash hash) {
-                hash.add(getThemedColor(Theme.key_windowBackgroundWhite));
+                hash.add(getEstBackgroundColor());
                 hash.add(SharedConfig.chatBlurEnabled());
 
                 for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
@@ -242,7 +243,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 final int width = fragmentView.getMeasuredWidth();
                 final int height = fragmentView.getMeasuredHeight();
 
-                canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                canvas.drawColor(getEstBackgroundColor());
 
                 for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
                     final FragmentState state = fragmentsArr.valueAt(a);
@@ -302,6 +303,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private int getEstBackgroundColor() {
+        // MawGram: the fog under the tab pill follows the accent-tinted chrome instead of staying white
+        final int mawChrome = MawGlass.accentSurfaceColor(MawGlass.isDarkTheme(resourceProvider));
+        if (mawChrome != 0) {
+            return mawChrome;
+        }
         return ColorUtils.blendARGB(
                 getThemedColor(Theme.key_windowBackgroundGray),
                 getThemedColor(Theme.key_windowBackgroundWhite),

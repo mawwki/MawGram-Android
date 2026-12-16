@@ -66,7 +66,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle("Оформление")
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.cardFillColor())
+        actionBar.setBackgroundColor(MawGlassCards.headerColor())
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
         // The bar lives inside the glass root, not above it: the backdrop has to start at the status bar, otherwise
@@ -106,6 +106,8 @@ class MawGlassPreferencesActivity : BaseFragment() {
             actionBar,
             LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP)
         )
+        // the content scrolls under the accent bar: let it dissolve into the bar with a soft fog
+        glassRoot.addMawHeaderFade(actionBar)
 
         // 1. Live Glassmorphism / MD3E Preview Card (168dp exact PC height)
         val preview = LiveGlassPreviewView(context)
