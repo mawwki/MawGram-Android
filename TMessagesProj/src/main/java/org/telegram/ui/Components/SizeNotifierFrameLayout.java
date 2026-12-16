@@ -51,7 +51,6 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import com.exteragram.messenger.maw.MawGlass;
-import com.exteragram.messenger.maw.MawMotion;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.BlurSettingsBottomSheet;
 import org.telegram.ui.ChatBackgroundDrawable;
@@ -179,7 +178,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 // The window visibility check is not optional: isAttachedToWindow() stays true while the app sits
                 // in the background, so without it this reposted itself 30 times a second behind the app, waking
                 // the main thread and re-mapping the wallpaper slice for a screen nobody could see.
-                if (MawGlass.md3ExpressiveMode() && MawMotion.enabled()
+                if (MawGlass.figuresAnimated()
                         && isAttachedToWindow() && getWindowVisibility() == View.VISIBLE) {
                     postInvalidateDelayed(33L);
                 }

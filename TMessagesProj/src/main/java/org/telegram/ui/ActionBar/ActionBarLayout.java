@@ -4187,12 +4187,19 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     public static View findScrollingChild(ViewGroup parent, float x, float y) {
         int n = parent.getChildCount();
+        final int scrollX = parent.getScrollX();
+        final int scrollY = parent.getScrollY();
         for (int i = 0; i < n; i++) {
             View child = parent.getChildAt(i);
             if (child.getVisibility() != View.VISIBLE) {
                 continue;
             }
+            // getHitRect() is in the parent's unscrolled layout space while x/y are in its visible space. Inside a
+            // scrolled page (a preference list, say) the children have to be shifted by the scroll offset, otherwise
+            // nothing inside the scrolled area is ever recognised as a scrolling child and a horizontal drag on a
+            // horizontal scroller pops the screen instead of scrolling it.
             child.getHitRect(AndroidUtilities.rectTmp2);
+            AndroidUtilities.rectTmp2.offset(-scrollX, -scrollY);
             if (AndroidUtilities.rectTmp2.contains((int) x, (int) y)) {
                 if (child.canScrollHorizontally(-1) || child instanceof SeekBarView || child instanceof SlideChooseView || child instanceof Slider) {
                     return child;

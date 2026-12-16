@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -55,6 +56,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
     private var swatchStrip: AccentSwatchStrip? = null
     private var animStrip: SpringSegmentStrip? = null
     private var shapeStrip: AvatarShapeStrip? = null
+    private var bgShapeStrip: BackgroundShapeStrip? = null
     private var rootGlass: MawGlassRootFrame? = null
     private var rootScroll: ScrollView? = null
     private var accentHeaderLabel: TextView? = null
@@ -168,6 +170,27 @@ class MawGlassPreferencesActivity : BaseFragment() {
         }
         root.addView(glassToggleCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
+        // 4b. Background card: pick the shape of the MD3 figures that spin on the backdrop (MD3E + unified glass)
+        val bgCard = createGroupedCard(context)
+        addSectionHeader(bgCard, "Фон")
+        val bgStrip = BackgroundShapeStrip(context) { idx ->
+            MawConfig.setInt("maw_bg_shape", idx)
+            MawGlass.notifyStyleChanged()
+            refreshAllVisuals()
+        }
+        bgShapeStrip = bgStrip
+        bgCard.addView(bgStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 82, 0f, 2f, 0f, 4f))
+        val bgHint = TextView(context).apply {
+            text = "Форма фигур, которые вращаются на фоне чата, списка чатов и настроек. «Микс» — классический набор Material 3 Expressive."
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+            setPadding(dp(16f), dp(2f), dp(16f), dp(10f))
+        }
+        bgCard.addView(bgHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        root.addView(bgCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+        // the selected cell is centred once the strip has been laid out
+        bgStrip.post { bgStrip.centerOnSelected() }
+
         // 5. Global Animation Settings card (1:1 maw_glass.cpp lines 1366-1504)
         val animCard = createGroupedCard(context)
         addSectionHeader(animCard, "Анимации интерфейса")
@@ -235,6 +258,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         swatchStrip?.invalidate()
         animStrip?.invalidate()
         shapeStrip?.invalidate()
+        bgShapeStrip?.invalidate()
     }
 
     private fun createGroupedCard(context: Context): LinearLayout {
@@ -748,6 +772,151 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 onSelect(idx)
                 invalidate()
                 return true
+            }
+            return true
+        }
+    }
+
+    // --- Horizontally scrollable background-figure shape selector (MawGram -> Оформление -> Фон) ---
+    // Ten cells ("Микс" + the nine avatar shapes) do not fit on a phone screen, so the strip scrolls its own
+    // content sideways: a plain View with its own scroll offset (and its own drag handling) instead of a
+    // HorizontalScrollView. It reports itself as a horizontal scroller (canScrollHorizontally) so the app's
+    // swipe-back gesture leaves drags that start on the strip alone.
+    private class BackgroundShapeStrip(
+        context: Context,
+        private val onSelect: (Int) -> Unit
+    ) : View(context) {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = dpf2(9.5f)
+        }
+        private val cellR = RectF()
+        private val iconR = RectF()
+        private val shapePath = Path()
+        private val labels = arrayOf(
+            "Микс", "Круг", "Сквиркл", "Квадрат", "Печенька",
+            "Клевер", "Вспышка", "Солнце", "Пятиуг.", "Шестиуг."
+        )
+        private val cellW = dpf2(74f)
+        private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        private var scrollOffset = 0f
+        private var downX = 0f
+        private var downY = 0f
+        private var lastX = 0f
+        private var dragging = false
+        private var pendingCenter = false
+
+        private val maxScroll: Float
+            get() = (cellW * labels.size - width).coerceAtLeast(0f)
+
+        // ActionBarLayout.findScrollingChild() asks canScrollHorizontally(-1) to decide whether a horizontal drag
+        // belongs to the view under the finger or to the swipe-back gesture; the strip always owns those drags.
+        override fun canScrollHorizontally(direction: Int): Boolean = true
+
+        /** Centres the cell of the currently selected shape (called once the strip has been laid out). */
+        fun centerOnSelected() {
+            if (width <= 0) {
+                // not laid out yet: onSizeChanged will do it
+                pendingCenter = true
+                return
+            }
+            pendingCenter = false
+            val target = MawGlass.bgShape().coerceIn(0, labels.size - 1) * cellW - (width - cellW) * 0.5f
+            scrollOffset = target.coerceIn(0f, maxScroll)
+            invalidate()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            if (pendingCenter) {
+                centerOnSelected()
+            } else {
+                scrollOffset = scrollOffset.coerceIn(0f, maxScroll)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val current = MawGlass.bgShape().coerceIn(0, labels.size - 1)
+            val accent = MawGlass.accentColor()
+            val subFg = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText)
+            val mainFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+            val t = (SystemClock.uptimeMillis() % 600000L) / 1000.0
+            val spin = (t * 16.0) % 360.0
+
+            canvas.save()
+            canvas.clipRect(0f, 0f, w, h)
+            canvas.translate(-scrollOffset, 0f)
+            for (i in labels.indices) {
+                cellR.set(i * cellW, 0f, (i + 1) * cellW, h)
+                if (cellR.right < scrollOffset || cellR.left > scrollOffset + w) continue
+                val sel = i == current
+                if (sel) {
+                    val pill = RectF(cellR).apply { inset(dpf2(3f), dp(2f).toFloat()) }
+                    MawGlass.paintGlassPill(canvas, pill, dpf2(10f), accent, 1f, active = true, withBorder = true)
+                }
+                val iconSz = min(dpf2(26f), cellW - dp(8f))
+                val cx = cellR.centerX()
+                iconR.set(cx - iconSz * 0.5f, dpf2(11f), cx + iconSz * 0.5f, dpf2(11f) + iconSz)
+                fillPaint.color = if (sel) accent else subFg
+                if (i == 0) {
+                    canvas.drawPath(MawAvatarShapes.organicBlobPath(iconR, 5, 0.16, 0.06, spin, shapePath), fillPaint)
+                } else {
+                    MawAvatarShapes.avatarShapePath(iconR, i - 1, false, shapePath)
+                    if (i > 1) {
+                        // the circle (i == 1) looks the same at any angle
+                        canvas.save()
+                        canvas.rotate(spin.toFloat(), cx, iconR.centerY())
+                        canvas.drawPath(shapePath, fillPaint)
+                        canvas.restore()
+                    } else {
+                        canvas.drawPath(shapePath, fillPaint)
+                    }
+                }
+                labelPaint.color = if (sel) mainFg else subFg
+                canvas.drawText(labels[i], cx, h - dp(12f), labelPaint)
+            }
+            canvas.restore()
+            if (MawMotion.enabled() && windowVisibility == View.VISIBLE) {
+                postInvalidateDelayed(33L)
+            }
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    lastX = event.x
+                    dragging = false
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
+                        dragging = true
+                        // the drag belongs to the strip now: keep the page's swipe-back and vertical scroll out
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) {
+                        scrollOffset = (scrollOffset - (event.x - lastX)).coerceIn(0f, maxScroll)
+                        invalidate()
+                    }
+                    lastX = event.x
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) {
+                        val idx = ((event.x + scrollOffset) / cellW).toInt().coerceIn(0, labels.size - 1)
+                        onSelect(idx)
+                        invalidate()
+                    }
+                    dragging = false
+                }
+                MotionEvent.ACTION_CANCEL -> dragging = false
             }
             return true
         }

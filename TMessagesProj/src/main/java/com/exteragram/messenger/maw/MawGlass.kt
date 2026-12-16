@@ -74,6 +74,8 @@ object MawGlass {
     @Volatile private var fastAccent = MawPalette.DEFAULT_SEED
     @Volatile private var fastAvatarShape = 1
     @Volatile private var fastAvatarRotate = false
+    /** 0 = the original mixed MD3E set, 1..9 = one of the nine [MawAvatarShapes] shapes for every figure. */
+    @Volatile private var fastBgShape = 0
     @Volatile private var fastExpressive = true
     @Volatile private var fastFrameless = true
     @Volatile private var fastCacheInit = false
@@ -124,6 +126,14 @@ object MawGlass {
     private val backdropRequesters = ArrayList<WeakReference<View>>()
 
     private const val MAX_BACKDROP_REQUESTERS = 8
+    /** Repaint interval for animated figures on the unified glass backdrop (see paintUnifiedWindowBackground). */
+    private const val UNIFIED_FIGURE_TICK_MS = 40L
+
+    // Figures over the unified glass backdrop are lifted and accent-tinted (see bgFigureColor)
+    private const val GLASS_FIGURE_ALPHA_SCALE_LIGHT = 1.30f
+    private const val GLASS_FIGURE_ALPHA_SCALE_DARK = 1.16f
+    private const val GLASS_FIGURE_TINT_LIGHT = 0.30f
+    private const val GLASS_FIGURE_TINT_DARK = 0.22f
 
     @JvmStatic
     fun styleVersion(): Int {
@@ -144,6 +154,7 @@ object MawGlass {
         fastRadius = MawConfig.intValue("maw_glass_radius").coerceIn(8, 28)
         fastAvatarShape = MawConfig.intValue("maw_avatar_shape").coerceIn(0, 8)
         fastAvatarRotate = MawConfig.boolValue("maw_avatar_rotate")
+        fastBgShape = MawConfig.intValue("maw_bg_shape").coerceIn(0, 9)
         fastExpressive = MawConfig.boolValue("md3_expressive")
         fastFrameless = MawConfig.boolValue("maw_frameless")
 
@@ -237,6 +248,17 @@ object MawGlass {
     @JvmStatic fun animIntensity(): Int = MawMotion.intensity()
     @JvmStatic fun avatarShape(): Int { if (!fastCacheInit) refreshFastCache(); return fastAvatarShape }
     @JvmStatic fun avatarRotate(): Boolean { if (!fastCacheInit) refreshFastCache(); return fastAvatarRotate }
+    /** 0 = the mixed MD3E figure set, 1..9 = [MawAvatarShapes] index 0..8 used for every backdrop figure. */
+    @JvmStatic fun bgShape(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgShape }
+    /** -1 for the mixed set, 0..8 for a concrete [MawAvatarShapes] shape. */
+    @JvmStatic fun bgShapeIndex(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgShape - 1 }
+    /** Whether the backdrop figures are drawn at all in the current style (MD3E or the unified glass backdrop). */
+    @JvmStatic fun backdropFiguresEnabled(): Boolean = md3ExpressiveMode() || unifiedBackground()
+    /** Whether the backdrop figures are currently animating (and the views painting them must keep invalidating). */
+    @JvmStatic fun figuresAnimated(): Boolean {
+        if (!fastCacheInit) refreshFastCache()
+        return (md3ExpressiveMode() || unifiedBackground()) && fastExpressive && MawMotion.enabled()
+    }
     @JvmStatic fun isDarkTheme(): Boolean = Theme.isCurrentThemeDark()
 
     /**
@@ -504,12 +526,15 @@ object MawGlass {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun paintMd3eAnimatedShapes(
         canvas: Canvas,
         width: Float,
         height: Float,
         accent: Int = accentColor(),
-        dark: Boolean = isDarkTheme()
+        dark: Boolean = isDarkTheme(),
+        alphaScale: Float = 1f,
+        tintMix: Float = 0f
     ) {
         if (width <= 1f || height <= 1f) return
         val pal = MawPalette.compute(accent, dark)
@@ -519,6 +544,55 @@ object MawGlass {
         val isWide = width > height * 1.15f
         val leftAnchor = if (isWide) width * 0.34f else width * 0.04f
 
+        // The user can pick one shape for every figure in MawGram -> Оформление -> Фон. 0 is the original mixed set
+        // (organic blob, cookies, clover); 1..9 maps to MawAvatarShapes 0..8 and draws the five figures in that shape,
+        // each spinning at its own speed so the backdrop reads as one family instead of five unrelated blobs.
+        val shapeIdx = bgShapeIndex()
+        if (shapeIdx >= 0) {
+            // 1. Top-right big figure
+            run {
+                val scale = (1.0 + 0.032 * sin(t * 0.65)).toFloat()
+                val figR = minDim * 0.56f * scale
+                val cx = width - figR * 0.14f + (10.0 * sin(t * 0.42)).toFloat()
+                val cy = figR * 0.32f + (8.0 * cos(t * 0.38)).toFloat()
+                fillPaint.color = bgFigureColor(pal.primaryContainer, accent, if (dark) 118 else 138, alphaScale, tintMix)
+                drawBackdropFigure(canvas, shapeIdx, cx, cy, figR, (t * 6.5).toFloat(), fillPaint)
+            }
+            // 2. Lower-left figure
+            run {
+                val figR = minDim * 0.44f * (1.0 + 0.025 * cos(t * 0.55)).toFloat()
+                val cx = leftAnchor + figR * 0.28f
+                val cy = height - figR * 0.24f + (9.0 * sin(t * 0.48 + 1.2)).toFloat()
+                fillPaint.color = bgFigureColor(pal.secondaryContainer, accent, if (dark) 112 else 132, alphaScale, tintMix)
+                drawBackdropFigure(canvas, shapeIdx, cx, cy, figR, (12.0 + t * 5.2).toFloat(), fillPaint)
+            }
+            // 3. Upper-center small figure
+            run {
+                val figR = minDim * 0.26f * (1.0 + 0.03 * sin(t * 0.72 + 2.1)).toFloat()
+                val cx = (if (isWide) width * 0.44f else width * 0.18f) + (8.0 * cos(t * 0.45)).toFloat() + figR * 0.5f
+                val cy = height * 0.10f + (6.0 * sin(t * 0.52)).toFloat() + figR * 0.5f
+                fillPaint.color = bgFigureColor(pal.tertiaryContainer, accent, if (dark) 105 else 124, alphaScale, tintMix)
+                drawBackdropFigure(canvas, shapeIdx, cx, cy, figR, (22.0 - t * 6.0).toFloat(), fillPaint)
+            }
+            // 4. Mid-right figure
+            run {
+                val figR = minDim * 0.20f * (1.0 + 0.028 * cos(t * 0.68)).toFloat()
+                val cx = width * 0.68f + (7.0 * sin(t * 0.5)).toFloat()
+                val cy = height * 0.48f + (7.0 * cos(t * 0.44)).toFloat()
+                fillPaint.color = bgFigureColor(pal.surfaceContainerHigh, accent, if (dark) 110 else 128, alphaScale, tintMix)
+                drawBackdropFigure(canvas, shapeIdx, cx, cy, figR, (t * 7.5).toFloat(), fillPaint)
+            }
+            // 5. Bottom-right figure
+            run {
+                val figR = minDim * 0.24f * (1.0 + 0.024 * sin(t * 0.58 + 0.7)).toFloat()
+                val cx = width - figR * 0.36f
+                val cy = height - figR * 0.32f + (6.0 * cos(t * 0.46)).toFloat()
+                fillPaint.color = bgFigureColor(pal.tertiaryContainer, accent, if (dark) 115 else 134, alphaScale, tintMix)
+                drawBackdropFigure(canvas, shapeIdx, cx, cy, figR, (7.0 - t * 4.5).toFloat(), fillPaint)
+            }
+            return
+        }
+
         // 1. Top-right organic amoeba blob
         run {
             val scale = (1.0 + 0.032 * sin(t * 0.65)).toFloat()
@@ -526,7 +600,7 @@ object MawGlass {
             val dx = (10.0 * sin(t * 0.42)).toFloat()
             val dy = (8.0 * cos(t * 0.38)).toFloat()
             tmpRectF.set(width - blobR * 0.64f + dx, -blobR * 0.18f + dy, width + blobR * 0.36f + dx, blobR * 0.82f + dy)
-            fillPaint.color = withAlpha(pal.primaryContainer, if (dark) 118 else 138)
+            fillPaint.color = bgFigureColor(pal.primaryContainer, accent, if (dark) 118 else 138, alphaScale, tintMix)
             canvas.drawPath(MawAvatarShapes.organicBlobPath(tmpRectF, 5, 0.16, 0.06, 18.0 + t * 6.5, tmpPath), fillPaint)
         }
         // 2. Lower-left 10-lobe scalloped cookie
@@ -536,7 +610,7 @@ object MawGlass {
             val left = leftAnchor - cookieR * 0.22f
             val top = height - cookieR * 0.74f + dy
             tmpRectF.set(left, top, left + cookieR, top + cookieR)
-            fillPaint.color = withAlpha(pal.secondaryContainer, if (dark) 112 else 132)
+            fillPaint.color = bgFigureColor(pal.secondaryContainer, accent, if (dark) 112 else 132, alphaScale, tintMix)
             canvas.drawPath(MawAvatarShapes.scallopedCookiePath(tmpRectF, 10, 0.088, 12.0 + t * 5.2, tmpPath), fillPaint)
         }
         // 3. Upper-center 8-lobe flower
@@ -547,7 +621,7 @@ object MawGlass {
             val left = (if (isWide) width * 0.44f else width * 0.18f) + dx
             val top = height * 0.10f + dy
             tmpRectF.set(left, top, left + starR, top + starR)
-            fillPaint.color = withAlpha(pal.tertiaryContainer, if (dark) 105 else 124)
+            fillPaint.color = bgFigureColor(pal.tertiaryContainer, accent, if (dark) 105 else 124, alphaScale, tintMix)
             canvas.drawPath(MawAvatarShapes.scallopedCookiePath(tmpRectF, 8, 0.095, 22.0 - t * 6.0, tmpPath), fillPaint)
         }
         // 4. Mid-right 4-leaf clover
@@ -558,7 +632,7 @@ object MawGlass {
             canvas.save()
             canvas.translate(cx, cy)
             canvas.rotate((t * 7.5).toFloat())
-            fillPaint.color = withAlpha(pal.surfaceContainerHigh, if (dark) 110 else 128)
+            fillPaint.color = bgFigureColor(pal.surfaceContainerHigh, accent, if (dark) 110 else 128, alphaScale, tintMix)
             tmpRectF.set(-cloverR / 2f, -cloverR / 2f, cloverR / 2f, cloverR / 2f)
             canvas.drawPath(MawAvatarShapes.avatarShapePath(tmpRectF, 4, false, tmpPath), fillPaint)
             canvas.restore()
@@ -569,9 +643,48 @@ object MawGlass {
             val left = width - miniR * 0.86f
             val top = height - miniR * 0.82f + (6.0 * cos(t * 0.46)).toFloat()
             tmpRectF.set(left, top, left + miniR, top + miniR)
-            fillPaint.color = withAlpha(pal.tertiaryContainer, if (dark) 115 else 134)
+            fillPaint.color = bgFigureColor(pal.tertiaryContainer, accent, if (dark) 115 else 134, alphaScale, tintMix)
             canvas.drawPath(MawAvatarShapes.scallopedCookiePath(tmpRectF, 12, 0.09, 7.0 - t * 4.5, tmpPath), fillPaint)
         }
+    }
+
+    /**
+     * Colour of one backdrop figure. [alphaScale] lifts the opacity and [tintMix] pulls the pastel container colour
+     * toward the accent: over the blurred glass backdrop the pure MD3E pastels have nearly the same value as the
+     * wallpaper and read as a smudge, while the accent-tinted version keeps the figures recognisable as shapes.
+     */
+    private fun bgFigureColor(container: Int, accent: Int, alpha: Int, alphaScale: Float, tintMix: Float): Int {
+        val a = (alpha * alphaScale).roundToInt().coerceIn(0, 255)
+        val c = if (tintMix > 0f) blendColors(container, accent, tintMix.toDouble()) else container
+        return withAlpha(c, a)
+    }
+
+    /**
+     * Draws one backdrop figure of [shapeIdx] (a [MawAvatarShapes] index 0..8) centred at (cx, cy), [size] across,
+     * spun by [rotationDeg] around its own centre. Shares the reusable [tmpRectF]/[tmpPath] with the rest of the
+     * backdrop drawing so the 30fps repaint allocates nothing.
+     */
+    private fun drawBackdropFigure(
+        canvas: Canvas,
+        shapeIdx: Int,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        rotationDeg: Float,
+        paint: Paint
+    ) {
+        val half = size * 0.5f
+        tmpRectF.set(cx - half, cy - half, cx + half, cy + half)
+        MawAvatarShapes.avatarShapePath(tmpRectF, shapeIdx, false, tmpPath)
+        if (shapeIdx == 0) {
+            // a circle looks the same at any angle: skip the save/rotate/restore
+            canvas.drawPath(tmpPath, paint)
+            return
+        }
+        canvas.save()
+        canvas.rotate(rotationDeg, cx, cy)
+        canvas.drawPath(tmpPath, paint)
+        canvas.restore()
     }
 
     @JvmStatic
@@ -817,6 +930,30 @@ object MawGlass {
                 fillPaint.color = withAlphaF(blendColors(Color.rgb(252, 250, 255), accentColor(), 0.07), alpha)
             }
             canvas.drawRect(tmpRect, fillPaint)
+            // The unified glass backdrop carries the same MD3 expressive figures as the MD3E wallpaper: they sit
+            // above the veil (so the blur does not swallow them) and are anchored to the window, not to this view,
+            // so a screen whose backdrop starts below the action bar shows the same figures as the chat behind it.
+            val root = view.rootView
+            val rootW = root?.width ?: 0
+            val rootH = root?.height ?: 0
+            val winW = if (rootW > 0) rootW else w
+            val winH = stableBackdropHeight(winW, if (rootH > 0) rootH else h)
+            view.getLocationInWindow(tmpLoc)
+            canvas.save()
+            canvas.clipRect(tmpRect)
+            canvas.translate(-tmpLoc[0].toFloat(), -tmpLoc[1].toFloat())
+            paintMd3eAnimatedShapes(
+                canvas, winW.toFloat(), winH.toFloat(), accentColor(), dark,
+                if (dark) GLASS_FIGURE_ALPHA_SCALE_DARK else GLASS_FIGURE_ALPHA_SCALE_LIGHT,
+                if (dark) GLASS_FIGURE_TINT_DARK else GLASS_FIGURE_TINT_LIGHT
+            )
+            canvas.restore()
+            // Unlike the chat wallpaper layer (SizeNotifierFrameLayout.BackgroundView, a view of its own that can be
+            // invalidated cheaply), the unified backdrop is painted by the whole screen, so it ticks a little
+            // slower - 25fps is plenty for figures turning at 4-7 degrees a second and keeps the list screens calm.
+            if (figuresAnimated() && view.isAttachedToWindow && view.windowVisibility == View.VISIBLE) {
+                view.postInvalidateDelayed(UNIFIED_FIGURE_TICK_MS)
+            }
             return true
         }
         if (mode == STYLE_MD3E) {
@@ -897,11 +1034,19 @@ object MawGlass {
             tmpSrcRect.set(sl, st, sr, sb)
             canvas.drawBitmap(img, tmpSrcRect, rect, bmpPaint)
 
-            if (md3ExpressiveMode() && !blurred) {
+            if ((md3ExpressiveMode() || unifiedBackground()) && !blurred) {
+                // the crisp atmospheric layer of the glass backdrop gets the same lifted, accent-tinted figures as
+                // the unified window backdrop, otherwise the chat would show a fainter set than the screens around it
+                val unifiedGlass = unifiedBackground() && !md3ExpressiveMode()
+                val figDark = isDarkTheme()
                 canvas.save()
                 canvas.clipRect(rect)
                 canvas.translate(rect.left - ox.toFloat(), rect.top - oy.toFloat())
-                paintMd3eAnimatedShapes(canvas, winW.toFloat(), winH.toFloat(), accentColor(), isDarkTheme())
+                paintMd3eAnimatedShapes(
+                    canvas, winW.toFloat(), winH.toFloat(), accentColor(), figDark,
+                    if (unifiedGlass) (if (figDark) GLASS_FIGURE_ALPHA_SCALE_DARK else GLASS_FIGURE_ALPHA_SCALE_LIGHT) else 1f,
+                    if (unifiedGlass) (if (figDark) GLASS_FIGURE_TINT_DARK else GLASS_FIGURE_TINT_LIGHT) else 0f
+                )
                 canvas.restore()
             }
             return

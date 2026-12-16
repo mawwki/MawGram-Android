@@ -73,6 +73,7 @@ object MawPresetsStore {
         "maw_glass_radius" to 0..32,
         "maw_anim_intensity" to 0..2,
         "maw_avatar_shape" to 0..8,
+        "maw_bg_shape" to 0..9,
         "maw_live_wallpaper" to 0..21,
         "maw_anim_fps" to 30..240,
         "maw_typing_style" to 0..5,
