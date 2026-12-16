@@ -50,6 +50,58 @@ public class BlurredBackgroundProviderImpl {
         return builder.build();
     }
 
+    /**
+     * MawGram: the floating bottom tab pill. In the MD3 / Glass styles it is tinted with the accent surface
+     * (the accent made a little lighter on a light theme and a little darker on a dark theme) instead of plain white.
+     */
+    public static BlurredBackgroundProvider mawMainTabs(Theme.ResourcesProvider resourcesProvider) {
+        var builder = new BlurredBackgroundProviderBuilder(resourcesProvider)
+            .setBackgroundColor((r, isDark) -> {
+                final int accentSurface = MawGlass.accentSurfaceColor(isDark);
+                if (accentSurface == 0) {
+                    final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+                    final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
+                    final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
+                    return solveSrcColor(colorBg, colorTarget, alpha);
+                }
+                // mostly the accent surface, a little of the blurred backdrop shows through like in a glass pill
+                return solveSrcColor(accentSurface, accentSurface, isDark ? 0.80f : 0.84f);
+            })
+            .setShadowColor(0x20000000, 0x04FFFFFF)
+            .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f));
+
+        MainTabsUiHelper.applyBackgroundStroke(builder);
+
+        return builder.build();
+    }
+
+    /**
+     * MawGram: the dialogs top panel pills (search field, folder tabs, search tabs). Tinted with a lighter
+     * (light theme) / slightly lifted (dark theme) accent surface so they sit on the accent-tinted top bar.
+     */
+    public static BlurredBackgroundProvider mawTopPanel(Theme.ResourcesProvider resourcesProvider) {
+        return new BlurredBackgroundProviderBuilder(resourcesProvider)
+            .setBackgroundColor((r, isDark) -> {
+                final int accentSurface = MawGlass.accentSurfaceColor(isDark);
+                if (accentSurface == 0) {
+                    final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+                    final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
+                    final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
+                    return solveSrcColor(colorBg, colorTarget, alpha);
+                }
+                final int tint = isDark
+                        ? MawGlass.blendColors(accentSurface, Color.WHITE, 0.10)
+                        : MawGlass.blendColors(accentSurface, Color.WHITE, 0.55);
+                return solveSrcColor(accentSurface, tint, isDark ? 0.78f : 0.80f);
+            })
+            .setStrokeColorTop(0x11000000, 0x06FFFFFF)
+            .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
+            .setShadowColor(0x20000000, 0x04FFFFFF)
+            .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
+            .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
+            .build();
+    }
+
     public static BlurredBackgroundProvider topPanel(Theme.ResourcesProvider resourcesProvider) {
         return topPanel(resourcesProvider, Theme.key_windowBackgroundWhite);
     }

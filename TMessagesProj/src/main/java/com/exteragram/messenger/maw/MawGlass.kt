@@ -267,6 +267,33 @@ object MawGlass {
     @JvmStatic fun isDarkTheme(): Boolean = Theme.isCurrentThemeDark()
 
     /**
+     * Accent-tuned surface for the chrome around the chat list: the dialogs top panel (status bar, action bar,
+     * search field) and the bottom tab pill. The accent itself, made a little lighter (whiter) on a light theme
+     * and a little darker on a dark theme, so the accent stays readable behind text and icons.
+     * Returns 0 when the MawGram MD3/Glass style is off and the stock Telegram colours must be kept.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun accentSurfaceColor(dark: Boolean = isDarkTheme(), strength: Double = 1.0): Int {
+        if (!md3Enabled()) return 0
+        val accent = accentColor()
+        val s = strength.coerceIn(0.0, 2.0)
+        return if (dark) {
+            blendColors(accent, Color.BLACK, 0.40 * s)
+        } else {
+            blendColors(accent, Color.WHITE, 0.58 * s)
+        }
+    }
+
+    /** [accentSurfaceColor] when the MawGram style is on, [fallback] (the stock theme colour) otherwise. */
+    @JvmStatic
+    @JvmOverloads
+    fun accentSurfaceColorOr(fallback: Int, dark: Boolean = isDarkTheme(), strength: Double = 1.0): Int {
+        val c = accentSurfaceColor(dark, strength)
+        return if (c != 0) c else fallback
+    }
+
+    /**
      * The light/dark of the surface being drawn, not of the app: a chat with a theme of its own is light or dark by
      * itself (see ChatActivity.ThemeDelegate.isDark), so a panel drawn there with the app's darkness becomes a plate
      * of the wrong colour - a dark bar and a dark composer in a light chat, and the other way round.

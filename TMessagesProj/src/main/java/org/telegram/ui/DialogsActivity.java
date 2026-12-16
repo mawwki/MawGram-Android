@@ -1072,7 +1072,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             float storiesAlpha = 1f;
             if (whiteActionBar) {
                 if (searchAnimationProgress == 1f) {
-                    actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    actionBarSearchPaint.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
                 } else if (searchAnimationProgress == 0) {
                     if (fragmentSearchField != null) {
                         fragmentSearchField.setTranslationY(scrollYOffset + getSearchFieldAdditionOffset());
@@ -1083,7 +1083,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     drawBlurRect(canvas, 0, blurBounds, searchAnimationProgress == 1f ? actionBarSearchPaint : actionBarDefaultPaint, true);
                 }
                 if (searchAnimationProgress > 0 && searchAnimationProgress < 1f) {
-                    actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    actionBarSearchPaint.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
                     if (searchIsShowed || !searchWasFullyShowed) {
                     } else {
                         blurBounds.set(0, top, getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
@@ -1095,7 +1095,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             } else if (!inPreviewMode) {
                 if (progressToActionMode > 0) {
-                    actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    actionBarSearchPaint.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
                     blurBounds.set(0, Math.max(0, top), getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
                     drawBlurRect(canvas, 0, blurBounds, actionBarSearchPaint, true);
                 } else {
@@ -2799,7 +2799,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public DialogsActivity(Bundle args) {
         super(args);
 
-        iBlur3SourceColor = glassEngine.createThemedColorSource(() -> getThemedColor(Theme.key_windowBackgroundWhite));
+        iBlur3SourceColor = glassEngine.createThemedColorSource(() -> mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
 
@@ -3237,6 +3237,23 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public boolean dismissDialogOnPause(Dialog dialog) {
         return !(dialog instanceof BotWebViewSheet) && super.dismissDialogOnPause(dialog);
+    }
+
+    /**
+     * MawGram: accent-tuned colour of the dialogs top chrome (status bar, action bar, search field): the accent
+     * made a little whiter on a light theme and a little darker on a dark theme. 0 when the stock style is on.
+     */
+    private int mawChromeColor() {
+        try {
+            return MawGlass.accentSurfaceColor(MawGlass.isDarkTheme(resourceProvider));
+        } catch (Throwable ignore) {
+            return 0;
+        }
+    }
+
+    private int mawChromeColorOr(int fallback) {
+        final int c = mawChromeColor();
+        return c != 0 ? c : fallback;
     }
 
     @Override
@@ -3715,7 +3732,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 actionBar.setTitle(getString(R.string.SelectChat));
             }
             actionBarDefaultTitle = actionBar.getTitle();
-            ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundWhite, getResourceProvider());
+            final int mawChrome = mawChromeColor();
+            if (mawChrome != 0) {
+                actionBar.setBackgroundColor(mawChrome);
+            } else {
+                ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundWhite, getResourceProvider());
+            }
         } else {
             if (searchString != null || folderId != 0 || communityId != 0) {
                 actionBar.setBackButtonDrawable(backDrawable = new BackDrawable(false));
@@ -4919,7 +4941,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         topBubblesFadeView = new DialogsActivityTopBubblesFadeView(context);
-        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        topBubblesFadeView.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
         contentView.addView(topBubblesFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 100, Gravity.TOP));
 
         searchViewPagerIndex = contentView.getChildCount();
@@ -4927,7 +4949,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         searchTabsAndFiltersLayout = new SearchTabsAndFiltersLayout(getContext());
         contentView.addView(searchTabsAndFiltersLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, SEARCH_TABS_HEIGHT, Gravity.TOP, 4, 0, 4, 0));
 
-        BlurredBackgroundDrawable searchTabsViewBackground = iBlur3FactoryLiquidGlass.create(searchTabsAndFiltersLayout, BlurredBackgroundProviderImpl.topPanel(resourceProvider));
+        BlurredBackgroundDrawable searchTabsViewBackground = iBlur3FactoryLiquidGlass.create(searchTabsAndFiltersLayout, BlurredBackgroundProviderImpl.mawTopPanel(resourceProvider));
         searchTabsViewBackground.setRadius(dp(18));
         searchTabsViewBackground.setPadding(dp(6.666f));
         searchTabsAndFiltersLayout.setPadding(0, dp(7), 0, dp(7));
@@ -5013,7 +5035,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             });
 
             BlurredBackgroundDrawable topPanelLayoutBackground = iBlur3FactoryLiquidGlass.create(topPanelLayout)
-                .setColorProvider(BlurredBackgroundProviderImpl.topPanel(resourceProvider))
+                .setColorProvider(BlurredBackgroundProviderImpl.mawTopPanel(resourceProvider))
                 .setPadding(dp(7));
 
             topPanelLayout.setPadding(dp(11), dp(21), dp(11), dp(21));
@@ -5367,7 +5389,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         if (filterTabsView != null) {
-            BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.topPanel(resourceProvider));
+            BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.mawTopPanel(resourceProvider));
             filterTabsViewBackground.setRadius(dp(18));
             filterTabsViewBackground.setPadding(dp(6.666f));
             filterTabsView.setPadding(0, dp(7), 0, dp(7));
@@ -5376,7 +5398,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         if (fragmentSearchField != null) {
-            fragmentSearchField.setupBlurredBackground(iBlur3FactoryLiquidGlass.create(fragmentSearchField, BlurredBackgroundProviderImpl.topPanel(resourceProvider)));
+            fragmentSearchField.setupBlurredBackground(iBlur3FactoryLiquidGlass.create(fragmentSearchField, BlurredBackgroundProviderImpl.mawTopPanel(resourceProvider)));
         }
 
         dialogStoriesCell = new DialogStoriesCell(context, this, currentAccount, isArchive() ? DialogStoriesCell.TYPE_ARCHIVE : DialogStoriesCell.TYPE_DIALOGS) {
@@ -5619,7 +5641,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             contentView.addView(blurredView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
 
-        actionBarDefaultPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        actionBarDefaultPaint.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
         /*
         if (inPreviewMode) {
             avatarContainer = new ChatAvatarContainer(actionBar.getContext(), null, false, resourceProvider);
@@ -5809,13 +5831,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
 
                 if (folderId != 0 || communityId != 0) {
-                    actionBarDefaultPaint.setColor(
-                            ColorUtils.blendARGB(
-                                    getThemedColor(Theme.key_windowBackgroundWhite),
-                                    getThemedColor(Theme.key_windowBackgroundWhite),
-                                    progress
-                            )
-                    );
+                    actionBarDefaultPaint.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
                 }
 
                 if (transitionPage != null) {
@@ -10536,7 +10552,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 createActionMode(null);
             }
             AndroidUtilities.hideKeyboard(fragmentView.findFocus());
-            actionBar.setActionModeOverrideColor(getThemedColor(Theme.key_windowBackgroundWhite));
+            actionBar.setActionModeOverrideColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
             actionBar.showActionMode();
             if (getPinnedCount() > 1) {
                 if (viewPages != null) {
@@ -13325,7 +13341,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         - (communityId != 0 ? h : 0)
                         + (topPanelLayout != null ? (int) topPanelLayout.getAnimatedHeightWithPadding(dp(7)) : 0);
 
-                    gradientDrawable.setColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhite), 0.7f));
+                    gradientDrawable.setColor(Theme.multAlpha(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)), 0.7f));
                     gradientDrawable.setInsets(0, t, 0, 0);
                     gradientDrawable.setBounds(0, 0, getMeasuredWidth(), t + h);
                     gradientDrawable.draw(canvas);
@@ -14790,7 +14806,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public void onThemeColorsChanged() {
         try {
             super.onThemeColorsChanged();
-            actionBarDefaultPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+            actionBarDefaultPaint.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
             cellDelegateThemeColors();
             updateExtraThemeColors();
         } catch (Exception e) {
@@ -14817,7 +14833,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     actionBar.setSearchTextColor(getThemedColor(Theme.key_actionBarDefaultArchivedSearchPlaceholder), true);
                 }
                 if (actionBar.isActionModeShowed()) {
-                    actionBar.setActionModeOverrideColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    actionBar.setActionModeOverrideColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
                 }
                 // items colors are lerped by the search progress: re-apply them over the plain key bindings
                 updateSearchActionBarItemsColors();
@@ -14949,12 +14965,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         floatingButtonStories.updateColors();
                     }
 
-                    iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    iBlur3SourceColor.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
                     if (topPanelLayout != null) {
                         topPanelLayout.updateColors();
                     }
                     if (topBubblesFadeView != null) {
-                        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        topBubblesFadeView.setColor(mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
                     }
                     if (fragmentContextView != null) {
                         fragmentContextView.updateColors();

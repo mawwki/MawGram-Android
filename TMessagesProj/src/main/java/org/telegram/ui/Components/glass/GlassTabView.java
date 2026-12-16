@@ -219,9 +219,22 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 final boolean dark = MawGlass.isDarkTheme();
                 final float f = MathUtils.clamp(indicatorFactor, 0f, 1f);
                 final com.exteragram.messenger.maw.Md3Palette pal = MawPalette.current(dark);
-                final int pillColor = MawGlass.enabled()
-                        ? MawGlass.withAlphaF(MawGlass.blendColors(dark ? Color.WHITE : Color.BLACK, MawGlass.accentColor(), dark ? 0.22 : 0.30), f * (dark ? 0.20f : 0.16f))
-                        : MawGlass.withAlphaF(pal.getPrimaryContainer(), f * 0.90f);
+                final int pillColor;
+                if (MawGlass.enabled()) {
+                    final int accentSurface = MawGlass.accentSurfaceColor(dark);
+                    if (accentSurface != 0) {
+                        // selected tab pill on the accent-tinted tab bar: a whiter (light theme) / deeper (dark theme)
+                        // accent so the active tab still reads as a raised pill on the coloured bar
+                        final int base = dark
+                                ? MawGlass.blendColors(accentSurface, Color.BLACK, 0.30)
+                                : MawGlass.blendColors(accentSurface, Color.WHITE, 0.55);
+                        pillColor = MawGlass.withAlphaF(base, f * (dark ? 0.72f : 0.82f));
+                    } else {
+                        pillColor = MawGlass.withAlphaF(MawGlass.blendColors(dark ? Color.WHITE : Color.BLACK, MawGlass.accentColor(), dark ? 0.22 : 0.30), f * (dark ? 0.20f : 0.16f));
+                    }
+                } else {
+                    pillColor = MawGlass.withAlphaF(pal.getPrimaryContainer(), f * 0.90f);
+                }
                 paintCounterBackground.setColor(pillColor);
                 canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
                 if (MawGlass.enabled() && f > 0.04f) {
