@@ -84,13 +84,13 @@ class MawConfigBackupActivity : BaseFragment() {
         col.addView(statusView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
         addSectionTitle(col, "Действия")
-        addGroupedActions(col, listOf(
-            "💾 Сохранить конфиг сейчас" to {
+        MawSettingsUi.addActions(col, listOf(
+            MawSettingsUi.Action(R.drawable.maw_ic_save, "Сохранить конфиг сейчас") {
                 MawConfig.saveNow()
                 Toast.makeText(context, "Конфиг записан в mawgram_config.json", Toast.LENGTH_SHORT).show()
                 refreshStatus()
             },
-            "🗂 Создать резервную копию" to {
+            MawSettingsUi.Action(R.drawable.maw_ic_archive, "Создать резервную копию") {
                 val file = MawConfigBackup.createBackup()
                 if (file != null) {
                     Toast.makeText(context, "Копия создана: ${file.name}", Toast.LENGTH_LONG).show()
@@ -100,13 +100,13 @@ class MawConfigBackupActivity : BaseFragment() {
                     Toast.makeText(context, "Не удалось создать копию", Toast.LENGTH_SHORT).show()
                 }
             },
-            "📤 Поделиться файлом конфига" to {
-                if (MawConfigBackup.shareCurrent(parentActivity ?: return@to) == null) {
+            MawSettingsUi.Action(R.drawable.maw_ic_share_2, "Поделиться файлом конфига") {
+                if (MawConfigBackup.shareCurrent(parentActivity ?: return@Action) == null) {
                     Toast.makeText(context, "Не удалось подготовить файл", Toast.LENGTH_SHORT).show()
                 }
             },
-            "📥 Импортировать из файла" to { pickImportFile() },
-            "📋 Импортировать из буфера обмена" to { importFromClipboard(context) }
+            MawSettingsUi.Action(R.drawable.maw_ic_folder_open, "Импортировать из файла") { pickImportFile() },
+            MawSettingsUi.Action(R.drawable.maw_ic_clipboard_paste, "Импортировать из буфера обмена") { importFromClipboard(context) }
         ))
 
         addSectionTitle(col, "Резервные копии")
@@ -141,37 +141,32 @@ class MawConfigBackupActivity : BaseFragment() {
         listContainer.removeAllViews()
         val backups = MawConfigBackup.listBackups()
         if (backups.isEmpty()) {
-            listContainer.addView(TextView(context).apply {
+            val empty = TextView(context).apply {
                 text = "Нажмите «Создать резервную копию», чтобы сохранить текущие настройки в файл. " +
                     "Копии хранятся в приватной папке приложения (до ${MawConfigBackup.MAX_BACKUPS} последних)."
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
                 setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
-                setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+                setLineSpacing(dp(1f).toFloat(), 1.1f)
+                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
                 background = MawGlassCards.groupedDrawable(MawGlassCards.POS_SINGLE)
-            }, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+            }
+            MawSettingsUi.addCard(listContainer, empty)
             return
         }
-        backups.forEachIndexed { idx, file ->
-            val pos = when {
-                backups.size == 1 -> MawGlassCards.POS_SINGLE
-                idx == 0 -> MawGlassCards.POS_TOP
-                idx == backups.lastIndex -> MawGlassCards.POS_BOTTOM
-                else -> MawGlassCards.POS_MIDDLE
-            }
+        backups.forEach { file ->
             val tv = TextView(context).apply {
                 text = "${formatTime(file)}  ·  ${formatSize(file.length())}\n${file.name}"
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
                 setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
-                setPadding(dp(16f), dp(11f), dp(16f), dp(11f))
-                background = MawGlassCards.groupedDrawable(pos)
+                setLineSpacing(dp(1f).toFloat(), 1.1f)
+                setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+                background = MawGlassCards.groupedDrawable(MawGlassCards.POS_SINGLE)
                 setOnClickListener {
                     MawBassSounds.play(MawBassSounds.Sound.CLICK)
                     showBackupActions(context, file)
                 }
             }
-            val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
-            lp.topMargin = if (idx == 0) dp(4f) else dp(2f)
-            listContainer.addView(tv, lp)
+            MawSettingsUi.addCard(listContainer, tv)
         }
     }
 
@@ -256,39 +251,7 @@ class MawConfigBackupActivity : BaseFragment() {
     // ---------------------------------------------------------------- helpers
 
     private fun addSectionTitle(parent: LinearLayout, title: String) {
-        parent.addView(TextView(parent.context).apply {
-            text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader))
-            setPadding(dp(12f), dp(14f), dp(12f), dp(6f))
-        })
-    }
-
-    private fun addGroupedActions(parent: LinearLayout, items: List<Pair<String, () -> Unit>>) {
-        val ctx = parent.context
-        items.forEachIndexed { idx, (label, action) ->
-            val pos = when {
-                items.size == 1 -> MawGlassCards.POS_SINGLE
-                idx == 0 -> MawGlassCards.POS_TOP
-                idx == items.lastIndex -> MawGlassCards.POS_BOTTOM
-                else -> MawGlassCards.POS_MIDDLE
-            }
-            val tv = TextView(ctx).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
-                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
-                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-                background = MawGlassCards.groupedDrawable(pos)
-                setOnClickListener {
-                    MawBassSounds.play(MawBassSounds.Sound.CLICK)
-                    action()
-                }
-            }
-            val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
-            lp.topMargin = if (idx == 0) 0 else dp(2f)
-            parent.addView(tv, lp)
-        }
+        parent.addView(MawSettingsUi.sectionTitle(parent.context, title))
     }
 
     private fun formatTime(file: File): String {
