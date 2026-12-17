@@ -808,7 +808,13 @@ class MawGlassPreferencesActivity : BaseFragment() {
             "Микс", "Круг", "Сквиркл", "Квадрат", "Печенька",
             "Клевер", "Вспышка", "Солнце", "Пятиуг.", "Шестиуг."
         )
-        private val cellW = dpf2(74f)
+        // The strip keeps the same side padding as the rest of the card (12dp) and always shows exactly five
+        // cells; the cell width is derived from the real width, so Pixel and Xiaomi/Redmi screens with different
+        // dp widths (and densities) lay out identically instead of clipping the first cell against the card edge.
+        private val sideInset = dpf2(12f)
+        private val visibleCells = 5f
+        private val cellW: Float
+            get() = ((width - sideInset * 2f) / visibleCells).coerceAtLeast(dpf2(44f))
         private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         private var scrollOffset = 0f
         private var downX = 0f
@@ -818,7 +824,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         private var pendingCenter = false
 
         private val maxScroll: Float
-            get() = (cellW * labels.size - width).coerceAtLeast(0f)
+            get() = (sideInset * 2f + cellW * labels.size - width).coerceAtLeast(0f)
 
         // ActionBarLayout.findScrollingChild() asks canScrollHorizontally(-1) to decide whether a horizontal drag
         // belongs to the view under the finger or to the swipe-back gesture; the strip always owns those drags.
@@ -832,7 +838,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 return
             }
             pendingCenter = false
-            val target = MawGlass.bgShape().coerceIn(0, labels.size - 1) * cellW - (width - cellW) * 0.5f
+            val target = sideInset + MawGlass.bgShape().coerceIn(0, labels.size - 1) * cellW + cellW * 0.5f - width * 0.5f
             scrollOffset = target.coerceIn(0f, maxScroll)
             invalidate()
         }
@@ -858,10 +864,12 @@ class MawGlassPreferencesActivity : BaseFragment() {
 
             canvas.save()
             canvas.clipRect(0f, 0f, w, h)
-            canvas.translate(-scrollOffset, 0f)
+            canvas.translate(sideInset - scrollOffset, 0f)
             for (i in labels.indices) {
                 cellR.set(i * cellW, 0f, (i + 1) * cellW, h)
-                if (cellR.right < scrollOffset || cellR.left > scrollOffset + w) continue
+                val screenLeft = cellR.left + sideInset - scrollOffset
+                val screenRight = cellR.right + sideInset - scrollOffset
+                if (screenRight < 0f || screenLeft > w) continue
                 val sel = i == current
                 if (sel) {
                     val pill = RectF(cellR).apply { inset(dpf2(3f), dp(2f).toFloat()) }
@@ -920,7 +928,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!dragging) {
-                        val idx = ((event.x + scrollOffset) / cellW).toInt().coerceIn(0, labels.size - 1)
+                        val idx = ((event.x + scrollOffset - sideInset) / cellW).toInt().coerceIn(0, labels.size - 1)
                         onSelect(idx)
                         invalidate()
                     }
