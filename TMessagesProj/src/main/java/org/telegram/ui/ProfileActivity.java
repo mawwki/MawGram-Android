@@ -18196,7 +18196,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             themeDelegateThemeColors();
             updateThemeColorsExtra();
             applyProfileHeaderColors();
-    
+            if (sharedMediaLayout != null) {
+                sharedMediaLayout.updateColors();
+            }
+
         } catch (Exception e) {
             FileLog.e(e);
         }

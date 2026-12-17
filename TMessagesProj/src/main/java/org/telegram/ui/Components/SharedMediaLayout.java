@@ -77,6 +77,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraFileHandler;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.profilecolor.ProfileColorTheme;
 import com.exteragram.messenger.utils.chats.ForwardContext;
 import com.exteragram.messenger.utils.AppUtils;
@@ -570,6 +571,13 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             }
         }
 
+        private void invalidateSurfaces() {
+            invalidate();
+            if (progressView != null) {
+                progressView.invalidate();
+            }
+        }
+
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
             if (child == animationSupportingListView) {
@@ -616,7 +624,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 wallpaper.draw(canvas);
                 canvas.restore();
             } else if (drawPageBackground) {
-                backgroundPaint.setColor(Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider));
+                backgroundPaint.setColor(sharedMediaSurface(Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider), resourcesProvider, false));
                 canvas.drawRect(-side, top, getWidth() + side, bottom, backgroundPaint);
             }
         }
@@ -3509,7 +3517,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
                 @Override
                 protected void onDraw(Canvas canvas) {
-                    backgroundPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    backgroundPaint.setColor(sharedMediaSurface(getThemedColor(Theme.key_windowBackgroundWhite), SharedMediaLayout.this.resourcesProvider, true));
                     canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), backgroundPaint);
                     super.onDraw(canvas);
                 }
@@ -3569,8 +3577,11 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
 
         if (!customTabs()) {
-            // a simple host's tabs are glass like its header
-            final BlurredBackgroundProvider glassColors = simpleActionBar != null ? BlurredBackgroundProviderImpl.simpleActionBar(resourcesProvider) : BlurredBackgroundProviderImpl.topPanel(resourcesProvider);
+            // a simple host's tabs are glass like its header; the profile's posts/gifts tabs follow the Maw accent
+            final boolean mawTabs = MawGlass.md3Enabled() && viewType == VIEW_TYPE_PROFILE_ACTIVITY;
+            final BlurredBackgroundProvider glassColors = mawTabs
+                ? BlurredBackgroundProviderImpl.mawTopPanel(resourcesProvider)
+                : (simpleActionBar != null ? BlurredBackgroundProviderImpl.simpleActionBar(resourcesProvider) : BlurredBackgroundProviderImpl.topPanel(resourcesProvider));
             topPanelLayout = new DialogsActivityTopPanelLayout(context);
             // the content exactly in the glass: the layout's background starts 14dp in and is inset by 7dp
             topPanelLayout.setPadding(dp(11), TOP_PANEL_GLASS_TOP, dp(11), TOP_PANEL_GLASS_TOP);
@@ -4277,6 +4288,15 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
     protected int processColor(int color) {
         return color;
+    }
+
+    /** MawGram: shared-media pages (posts, gifts, files…) sit on the accent-tinted surface, not stock white/gray. */
+    private static int sharedMediaSurface(int fallback, Theme.ResourcesProvider resourcesProvider, boolean card) {
+        if (!MawGlass.md3Enabled()) return fallback;
+        final boolean dark = MawGlass.isDarkTheme(resourcesProvider);
+        final int accentSurface = MawGlass.accentSurfaceColor(dark);
+        if (accentSurface == 0) return fallback;
+        return MawGlass.blendColors(fallback, accentSurface, dark ? 0.70 : (card ? 0.55 : 0.88));
     }
 
     private ScrollSlidingTextTabStripInner createScrollingTextTabStrip(Context context) {
@@ -13343,8 +13363,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             updateActionModeItemsColors();
             invalidate();
             for (MediaPage page : mediaPages) {
-                if (page != null && page.drawPageBackground) {
-                    page.invalidate();
+                if (page != null) {
+                    page.invalidateSurfaces();
                 }
             }
         } catch (Exception e) {
