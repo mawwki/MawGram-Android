@@ -33,15 +33,25 @@ object MawControlApi {
 
     private const val MAX_JSON_BYTES = 128 * 1024
     private const val MAX_ERROR_BYTES = 16 * 1024
+    private const val MAX_ASSET_BYTES = 2 * 1024 * 1024
     private const val MAX_ACTIONS = 16
     private const val MAX_ACTION_NAME = 64
     private const val MAX_NOTICE = 500
     private const val MAX_BANNER = 300
     private const val MAX_REASON = 1000
     private const val MAX_FIELD = 256
+    private const val MAX_CATALOG_ITEMS = 16
 
     private val CONTROL_CHARS = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]")
     private val BAN_KINDS = setOf("phone", "account")
+    private val GIFT_TIERS = setOf("silver", "gold", "diamond")
+    private val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
+    private val ASSET_PATH = Regex("^/v1/assets/gifts/[A-Za-z0-9_.-]{1,64}$")
+    private val DEFAULT_ACCENTS = mapOf(
+        "silver" to ("#d9e9fa" to "#a8bed7"),
+        "gold" to ("#ffe29a" to "#efbd68"),
+        "diamond" to ("#a9fcff" to "#58dce7")
+    )
 
     data class Ban(
         val id: Int,
@@ -99,12 +109,35 @@ object MawControlApi {
         val tier: String?,
         val message: String,
         val banned: Boolean,
-        val issuedAt: String = ""
+        val issuedAt: String = "",
+        val number: Int = 0,
+        val artKey: String = "",
+        val status: String = "active"
     )
 
     data class BadgesResponse(
         val code: Int,
         val badge: BadgeInfo?,
+        val error: String?
+    ) {
+        val ok: Boolean get() = code in 200..299
+    }
+
+    /** Server-driven gift catalog entry (name, accent colours, art/animation URLs). */
+    data class GiftTierInfo(
+        val key: String,
+        val order: Int,
+        val name: String,
+        val accent: String,
+        val accentSoft: String,
+        val assetKey: String,
+        val imageUrl: String,
+        val animationUrl: String?
+    )
+
+    data class GiftCatalogResponse(
+        val code: Int,
+        val items: List<GiftTierInfo>,
         val error: String?
     ) {
         val ok: Boolean get() = code in 200..299
@@ -554,18 +587,169 @@ object MawControlApi {
             var tier: String? = null
             var message = ""
             var issuedAt = ""
+            var number = 0
+            var artKey = ""
+            var status = "active"
             val gift = obj.optJSONObject("gift")
             if (gift != null) {
                 val t = sanitizeText(gift.optString("tier", ""), 16).lowercase(Locale.US)
-                if (t == "silver" || t == "gold" || t == "diamond") {
+                if (t in GIFT_TIERS) {
                     tier = t
                     message = sanitizeText(gift.optString("message", ""), 200)
                     issuedAt = sanitizeText(gift.optString("issued_at", ""), 32)
+                    number = gift.optInt("number", 0).coerceIn(0, 9_999_999)
+                    val ak = sanitizeText(gift.optString("art_key", ""), 32).lowercase(Locale.US)
+                    artKey = if (ak in GIFT_TIERS) ak else t
+                    val st = sanitizeText(gift.optString("status", ""), 16).lowercase(Locale.US)
+                    status = if (st == "active" || st == "revoked") st else "active"
                 }
             }
-            BadgesResponse(resp.code, BadgeInfo(tier, message, banned, issuedAt), null)
+            BadgesResponse(resp.code, BadgeInfo(tier, message, banned, issuedAt, number, artKey, status), null)
         } catch (_: Throwable) {
             BadgesResponse(resp.code, null, "bad_json")
+        }
+    }
+
+    /** Validates a catalog asset reference: relative /v1/assets/gifts/... or same-host HTTPS URL. */
+    private fun assetPath(raw: String): String? {
+        val value = raw.trim()
+        if (value.isEmpty() || value.length > 512) return null
+        if (value.startsWith("/")) {
+            return if (ASSET_PATH.matches(value)) value else null
+        }
+        if (!value.startsWith("https://", ignoreCase = true)) return null
+        return try {
+            val u = URL(value)
+            if (!u.protocol.equals("https", ignoreCase = true)) return null
+            if (u.host?.lowercase(Locale.US) != baseHost()) return null
+            if (u.userInfo != null) return null
+            if (!u.query.isNullOrEmpty() || !u.ref.isNullOrEmpty()) return null
+            val path = u.path
+            if (path != null && ASSET_PATH.matches(path)) path else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Parses catalog entries from untrusted JSON (server or cached prefs) with a strict whitelist. */
+    fun parseCatalogItems(arr: org.json.JSONArray?): List<GiftTierInfo> {
+        arr ?: return emptyList()
+        val out = ArrayList<GiftTierInfo>()
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length().coerceAtMost(MAX_CATALOG_ITEMS)) {
+            val o = arr.optJSONObject(i) ?: continue
+            val key = sanitizeText(o.optString("key", ""), 16).lowercase(Locale.US)
+            if (key !in GIFT_TIERS || !seen.add(key)) continue
+            val defaults = DEFAULT_ACCENTS[key] ?: ("#d9e9fa" to "#a8bed7")
+            val name = sanitizeText(o.optString("name", ""), 64).ifEmpty {
+                when (key) {
+                    "gold" -> "Золотой подарок"
+                    "diamond" -> "Алмазный подарок"
+                    else -> "Серебряный подарок"
+                }
+            }
+            val accentRaw = sanitizeText(o.optString("accent", ""), 16)
+            val accent = if (HEX_COLOR.matches(accentRaw)) accentRaw.lowercase(Locale.US) else defaults.first
+            val softRaw = sanitizeText(o.optString("accent_soft", ""), 16)
+            val accentSoft = if (HEX_COLOR.matches(softRaw)) softRaw.lowercase(Locale.US) else defaults.second
+            val assetKey = sanitizeText(o.optString("asset_key", ""), 64).lowercase(Locale.US)
+            val imageUrl = assetPath(o.optString("image_url", "").orEmpty()).orEmpty()
+            val animRaw = if (o.isNull("animation_url")) "" else o.optString("animation_url", "").orEmpty()
+            val animationUrl = assetPath(animRaw)
+            val order = o.optInt("order", i + 1).coerceIn(1, 99)
+            out.add(
+                GiftTierInfo(
+                    key = key,
+                    order = order,
+                    name = name,
+                    accent = accent,
+                    accentSoft = accentSoft,
+                    assetKey = assetKey,
+                    imageUrl = imageUrl,
+                    animationUrl = animationUrl
+                )
+            )
+        }
+        out.sortBy { it.order }
+        return out
+    }
+
+    /** Serialises a validated catalog for private prefs (canonical fields only). */
+    fun serializeCatalog(items: List<GiftTierInfo>): String {
+        val arr = org.json.JSONArray()
+        for (it in items) {
+            if (it.key !in GIFT_TIERS) continue
+            val o = JSONObject()
+            o.put("key", it.key)
+            o.put("order", it.order)
+            o.put("name", it.name)
+            o.put("accent", it.accent)
+            o.put("accent_soft", it.accentSoft)
+            o.put("asset_key", it.assetKey)
+            o.put("image_url", it.imageUrl)
+            if (it.animationUrl != null) o.put("animation_url", it.animationUrl) else o.put("animation_url", JSONObject.NULL)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    /** Server-driven gift catalog (names, accent colours, image/animation URLs). */
+    fun fetchGiftCatalog(clientKey: String, deviceToken: String): GiftCatalogResponse {
+        if (clientKey.isEmpty() || deviceToken.isEmpty()) return GiftCatalogResponse(-3, emptyList(), "no_token")
+        val url = apiUrl("/v1/client/gifts/catalog") ?: return GiftCatalogResponse(-2, emptyList(), "disabled")
+        val resp = execute("GET", url, clientKey = clientKey, deviceToken = deviceToken)
+        if (!resp.error.isNullOrEmpty()) return GiftCatalogResponse(resp.code, emptyList(), resp.error)
+        if (resp.code !in 200..299) return GiftCatalogResponse(resp.code, emptyList(), "http_${resp.code}")
+        return try {
+            val obj = JSONObject(resp.body.orEmpty())
+            if (!obj.optBoolean("ok", false)) return GiftCatalogResponse(resp.code, emptyList(), "api_error")
+            val items = parseCatalogItems(obj.optJSONArray("items"))
+            GiftCatalogResponse(resp.code, items, if (items.isEmpty()) "empty" else null)
+        } catch (_: Throwable) {
+            GiftCatalogResponse(resp.code, emptyList(), "bad_json")
+        }
+    }
+
+    private fun isImageBytes(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        // PNG
+        if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) return true
+        // GIF
+        if (bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == '8'.code.toByte()) return true
+        // JPEG
+        if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) return true
+        // WebP (RIFF....WEBP)
+        if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
+            && bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() && bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        ) return true
+        return false
+    }
+
+    /**
+     * Downloads a whitelisted catalog asset (PNG/GIF/WebP/JPEG) through the same proxy-only client.
+     * No credentials are sent for static assets; redirects are never followed; size is bounded.
+     */
+    fun fetchAsset(urlOrPath: String, maxBytes: Int = MAX_ASSET_BYTES): ByteArray? {
+        val path = assetPath(urlOrPath) ?: return null
+        val url = apiUrl(path) ?: return null
+        val client = buildClient() ?: return null
+        var response: okhttp3.Response? = null
+        try {
+            val request = Request.Builder().url(url).get().build()
+            response = client.newCall(request).execute()
+            val code = response.code
+            if (code != 200) return null
+            val limit = maxBytes.coerceIn(1, MAX_ASSET_BYTES)
+            val bytes = response.body.byteStream().use { readLimited(it, limit) } ?: return null
+            return if (isImageBytes(bytes)) bytes else null
+        } catch (t: Throwable) {
+            FileLog.e("MawControlApi: asset fetch failed (${t.javaClass.simpleName})")
+            return null
+        } finally {
+            try {
+                response?.close()
+            } catch (_: Throwable) {
+            }
         }
     }
 }

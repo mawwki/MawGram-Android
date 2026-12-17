@@ -152,6 +152,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     /** Whether the main gifts page currently includes the second-API MawGram gift card. */
     private boolean mawGiftPresent;
 
+    /** Refreshes the visible gift page when badges, catalog or server gift art change. */
+    private Runnable mawBadgeListener;
+
     public ItemOptions currentMenu;
 
     protected int processColor(int color) {
@@ -1735,11 +1738,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         }
     }
 
-    /** Details dialog for a second-API MawGram gift (tier, message, issue date). */
+    /** Details dialog for a second-API MawGram gift (name, number, message, issue date). */
     private static void showMawGiftDetails(Context context, MawControlBadges.Badge gift) {
         if (gift == null) return;
         final StringBuilder sb = new StringBuilder();
-        sb.append("Тир: ").append(MawGiftTiers.title(gift.getTier()));
+        sb.append(MawControlBadges.giftName(gift.getTier()));
+        if (gift.getNumber() > 0) {
+            sb.append(" · №").append(gift.getNumber());
+        }
         if (!TextUtils.isEmpty(gift.getMessage())) {
             sb.append("\n\n").append(gift.getMessage());
         }
@@ -1769,6 +1775,21 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftCollectionsLoaded);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
+        if (mawBadgeListener == null) {
+            mawBadgeListener = () -> {
+                if (dialogId <= 0) return;
+                final Page currentPage = getCurrentPage();
+                if (currentPage != null) {
+                    currentPage.update(true);
+                }
+                if (collections != null) {
+                    fillTabs(false);
+                    updateTabsShown(false);
+                }
+            };
+        }
+        MawControlBadges.addListener(mawBadgeListener);
+        MawControlBadges.ensureCatalog();
         final Page currentPage = getCurrentPage();
         if (currentPage != null) {
             currentPage.update(false);
@@ -1793,6 +1814,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             currentPage.resetReordering();
         }
         super.onDetachedFromWindow();
+        if (mawBadgeListener != null) {
+            MawControlBadges.removeListener(mawBadgeListener);
+        }
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftCollectionsLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.updateInterfaces);

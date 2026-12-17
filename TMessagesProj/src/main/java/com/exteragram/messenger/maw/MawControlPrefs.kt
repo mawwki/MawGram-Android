@@ -19,6 +19,7 @@ object MawControlPrefs {
     private const val KEY_DEVICE_TOKEN_PREFIX = "device_token_"
     private const val KEY_LAST_BAN_ID_PREFIX = "last_ban_id_"
     private const val KEY_BADGE_PREFIX = "badge_"
+    private const val KEY_GIFT_CATALOG = "gift_catalog_json"
 
     private fun get(): android.content.SharedPreferences? {
         val ctx: Context = ApplicationLoader.applicationContext ?: return null
@@ -71,5 +72,13 @@ object MawControlPrefs {
 
     fun setBadgeJson(userId: Long, json: String) {
         get()?.edit()?.putString(KEY_BADGE_PREFIX + userId, json)?.apply()
+    }
+
+    /** Cached server gift catalog (validated JSON array of catalog entries). */
+    fun giftCatalogJson(): String =
+        get()?.getString(KEY_GIFT_CATALOG, "")?.trim().orEmpty()
+
+    fun setGiftCatalogJson(json: String) {
+        get()?.edit()?.putString(KEY_GIFT_CATALOG, json)?.apply()
     }
 }

@@ -10356,6 +10356,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         updateProfileData(true);
 
+        final long mawDialogId = getDialogId();
+        if (mawDialogId > 0) {
+            com.exteragram.messenger.maw.MawControlBadges.refresh(mawDialogId);
+            com.exteragram.messenger.maw.MawControlBadges.ensureCatalog();
+        }
+
         nowPlayingHandler.postDelayed(nowPlayingRunnable, NOW_PLAYING_THRESHOLD);
 
         fixLayout();
