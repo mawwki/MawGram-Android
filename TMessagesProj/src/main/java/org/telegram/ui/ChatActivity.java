@@ -22067,10 +22067,7 @@ public class ChatActivity extends BaseFragment implements
         } else if (currentUser != null && !UserObject.isUserSelf(currentUser)) {
             Drawable giftBadge = null;
             try {
-                giftBadge = com.exteragram.messenger.maw.MawControlBadges.giftDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
-                if (giftBadge == null) {
-                    giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
-                }
+                giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
             } catch (Throwable t) {
                 FileLog.e(t);
             }

@@ -98,7 +98,8 @@ object MawControlApi {
     data class BadgeInfo(
         val tier: String?,
         val message: String,
-        val banned: Boolean
+        val banned: Boolean,
+        val issuedAt: String = ""
     )
 
     data class BadgesResponse(
@@ -552,15 +553,17 @@ object MawControlApi {
             val banned = obj.optBoolean("banned", false)
             var tier: String? = null
             var message = ""
+            var issuedAt = ""
             val gift = obj.optJSONObject("gift")
             if (gift != null) {
                 val t = sanitizeText(gift.optString("tier", ""), 16).lowercase(Locale.US)
                 if (t == "silver" || t == "gold" || t == "diamond") {
                     tier = t
                     message = sanitizeText(gift.optString("message", ""), 200)
+                    issuedAt = sanitizeText(gift.optString("issued_at", ""), 32)
                 }
             }
-            BadgesResponse(resp.code, BadgeInfo(tier, message, banned), null)
+            BadgesResponse(resp.code, BadgeInfo(tier, message, banned, issuedAt), null)
         } catch (_: Throwable) {
             BadgesResponse(resp.code, null, "bad_json")
         }

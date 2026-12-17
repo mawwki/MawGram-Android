@@ -29,7 +29,7 @@ object MawControlBadges {
         Thread(r, "MawControlBadges").apply { isDaemon = true }
     }
 
-    data class Badge(val tier: String?, val message: String, val banned: Boolean)
+    data class Badge(val tier: String?, val message: String, val banned: Boolean, val issuedAt: String = "")
 
     private val cache = ConcurrentHashMap<Long, Badge>()
     private val loaded = ConcurrentHashMap.newKeySet<Long>()
@@ -49,6 +49,18 @@ object MawControlBadges {
         ensure(userId)
         return badge(userId)?.tier
     }
+
+    /** Active second-API gift of the user (tier + message + issued_at), or null. */
+    @JvmStatic
+    fun gift(userId: Long): Badge? {
+        if (userId !in 1L..9_999_999_999_999L) return null
+        ensure(userId)
+        val b = badge(userId) ?: return null
+        return if (b.tier != null) b else null
+    }
+
+    @JvmStatic
+    fun hasGift(userId: Long): Boolean = gift(userId) != null
 
     fun giftMessage(userId: Long): String = badge(userId)?.message.orEmpty()
 
@@ -74,7 +86,8 @@ object MawControlBadges {
                 val t = MawControlApi.sanitizeText(o.optString("tier", ""), 16).lowercase(Locale.US)
                 val tier = if (t in TIERS) t else null
                 val message = MawControlApi.sanitizeText(o.optString("message", ""), 200)
-                parsed = Badge(tier, message, o.optBoolean("banned", false))
+                val issuedAt = MawControlApi.sanitizeText(o.optString("issued_at", ""), 32)
+                parsed = Badge(tier, message, o.optBoolean("banned", false), issuedAt)
             } catch (_: Throwable) {
             }
         }
@@ -119,12 +132,13 @@ object MawControlBadges {
                     return@execute
                 }
                 val info = resp.badge!!
-                val b = Badge(info.tier, info.message, info.banned)
+                val b = Badge(info.tier, info.message, info.banned, info.issuedAt)
                 cache[userId] = b
                 loaded.add(userId)
                 val json = JSONObject().apply {
                     if (b.tier != null) put("tier", b.tier)
                     if (b.message.isNotEmpty()) put("message", b.message)
+                    if (b.issuedAt.isNotEmpty()) put("issued_at", b.issuedAt)
                     put("banned", b.banned)
                 }.toString()
                 MawControlPrefs.setBadgeJson(userId, json)

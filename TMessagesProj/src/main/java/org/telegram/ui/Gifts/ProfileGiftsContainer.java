@@ -54,6 +54,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.profilecolor.ProfileColorTheme;
+import com.exteragram.messenger.maw.MawControlBadges;
+import com.exteragram.messenger.maw.MawGiftTiers;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BirthdayController;
@@ -146,6 +148,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     private final FrameLayout bulletinContainer;
 
     private int checkboxRequestId = -1;
+
+    /** Whether the main gifts page currently includes the second-API MawGram gift card. */
+    private boolean mawGiftPresent;
 
     public ItemOptions currentMenu;
 
@@ -665,11 +670,25 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
             if (list == null)
                 return;
-            if (list.hasFilters() && list.gifts.size() <= 0 && list.endReached && !list.loading)
+            final boolean mainList = parent.list == list;
+            final MawControlBadges.Badge mawGift = mainList && parent.dialogId > 0
+                ? MawControlBadges.gift(parent.dialogId) : null;
+            if (mainList) {
+                parent.mawGiftPresent = mawGift != null;
+            }
+            if (list.hasFilters() && list.gifts.size() <= 0 && list.endReached && !list.loading && mawGift == null)
                 return;
-            final int spanCount = Math.max(1, list == null || list.totalCount == 0 ? 3 : Math.min(3, list.totalCount));
+            final int totalCount = (list == null ? 0 : list.totalCount) + (mawGift != null ? 1 : 0);
+            final int spanCount = Math.max(1, totalCount == 0 ? 3 : Math.min(3, totalCount));
             if (list != null) {
                 int spanCountLeft = 3;
+                if (mawGift != null) {
+                    items.add(MawGiftCell.Factory.asMawGift(mawGift));
+                    spanCountLeft--;
+                    if (spanCountLeft == 0) {
+                        spanCountLeft = 3;
+                    }
+                }
                 for (TL_stars.SavedStarGift userGift : list.gifts) {
                     items.add(
                         GiftSheet.GiftCell.Factory.asStarGift(0, userGift, true, false, isCollection)
@@ -719,6 +738,10 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         public void onItemClick(UItem item, View view, int position, float x, float y) {
             if (list == null) return;
+            if (item.object instanceof MawControlBadges.Badge) {
+                showMawGiftDetails(getContext(), (MawControlBadges.Badge) item.object);
+                return;
+            }
             if (item.object instanceof TL_stars.SavedStarGift) {
                 final TL_stars.SavedStarGift userGift = (TL_stars.SavedStarGift) item.object;
                 if (reordering) {
@@ -1702,7 +1725,34 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             checkboxLayout.setVisibility(canSwitchNotify() ? View.VISIBLE : View.GONE);
             buttonContainerHeightDp = 60; //canSwitchNotify() ? 50 : 10 + 48 + 10;
             setVisibleHeight(visibleHeight);
+            final boolean hasMawGift = dialogId > 0 && MawControlBadges.hasGift(dialogId);
+            if (hasMawGift != mawGiftPresent) {
+                final Page currentPage = getCurrentPage();
+                if (currentPage != null) {
+                    currentPage.update(true);
+                }
+            }
         }
+    }
+
+    /** Details dialog for a second-API MawGram gift (tier, message, issue date). */
+    private static void showMawGiftDetails(Context context, MawControlBadges.Badge gift) {
+        if (gift == null) return;
+        final StringBuilder sb = new StringBuilder();
+        sb.append("Тир: ").append(MawGiftTiers.title(gift.getTier()));
+        if (!TextUtils.isEmpty(gift.getMessage())) {
+            sb.append("\n\n").append(gift.getMessage());
+        }
+        final String issued = gift.getIssuedAt();
+        if (!TextUtils.isEmpty(issued)) {
+            final int sep = issued.indexOf('T');
+            sb.append("\n\nВыдан: ").append(sep > 0 ? issued.substring(0, sep) : issued);
+        }
+        new AlertDialog.Builder(context)
+            .setTitle("Подарок MawGram")
+            .setMessage(sb.toString())
+            .setPositiveButton("OK", null)
+            .show();
     }
 
     public Page getCurrentPage() {
@@ -1764,14 +1814,16 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
     public int getGiftsCount() {
         final Page page = getCurrentPage();
-        if (page == null || page.list == list) {
-            if (list != null && list.totalCount > 0) return list.totalCount;
+        final boolean mainList = page == null || page.list == list;
+        final int mawExtra = mainList && dialogId > 0 && MawControlBadges.hasGift(dialogId) ? 1 : 0;
+        if (mainList) {
+            if (list != null && list.totalCount > 0) return list.totalCount + mawExtra;
         } else {
             if (page.list != null && page.list.totalCount > 0) return page.list.totalCount;
         }
         if (dialogId >= 0) {
             final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
-            return userFull != null ? userFull.stargifts_count : 0;
+            return (userFull != null ? userFull.stargifts_count : 0) + mawExtra;
         } else {
             final TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
             return chatFull != null ? chatFull.stargifts_count : 0;

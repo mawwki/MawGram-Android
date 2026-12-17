@@ -3963,7 +3963,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         int initialTab = -1;
         if (openCommonChats) {
             initialTab = SharedMediaLayout.TAB_COMMON_GROUPS;
-        } else if (openGifts && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
+        } else if (openGifts && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0 || (did > 0 && com.exteragram.messenger.maw.MawControlBadges.hasGift(did)))) {
             initialTab = SharedMediaLayout.TAB_GIFTS;
             openedGifts = true;
         } else if (openSimilar) {
@@ -9804,6 +9804,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else if (id == NotificationCenter.updateInterfaces) {
             int mask = (Integer) args[0];
             boolean infoChanged = (mask & MessagesController.UPDATE_MASK_AVATAR) != 0 || (mask & MessagesController.UPDATE_MASK_NAME) != 0 || (mask & MessagesController.UPDATE_MASK_STATUS) != 0 || (mask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0;
+            if ((mask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0 && sharedMediaLayout != null) {
+                // second-API badges (gift / banned) arrive asynchronously: refresh the tabs and counters
+                sharedMediaLayout.updateTabs(true);
+                updateSelectedMediaTabText();
+            }
             if (userId != 0) {
                 if (infoChanged) {
                     updateProfileData(true);
@@ -11506,7 +11511,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (!hasMedia && userInfo != null && userInfo.bot_info != null) {
             hasMedia = userInfo.bot_info.has_preview_medias;
         }
-        if (!hasMedia && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0)) {
+        if (!hasMedia && (userInfo != null && userInfo.stargifts_count > 0 || chatInfo != null && chatInfo.stargifts_count > 0 || (userId != 0 && com.exteragram.messenger.maw.MawControlBadges.hasGift(userId)))) {
             hasMedia = true;
         }
         if (!hasMedia && chatInfo != null) {
@@ -12466,10 +12471,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
                 Drawable giftBadge = null;
                 try {
-                    giftBadge = com.exteragram.messenger.maw.MawControlBadges.giftDrawable(currentAccount, user.id, AndroidUtilities.dp(20));
-                    if (giftBadge == null) {
-                        giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, user.id, AndroidUtilities.dp(20));
-                    }
+                    giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, user.id, AndroidUtilities.dp(20));
                 } catch (Throwable t) {
                     FileLog.e(t);
                 }

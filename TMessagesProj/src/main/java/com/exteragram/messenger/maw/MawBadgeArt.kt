@@ -10,6 +10,46 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 
+/** Shared palette / labels for the second-API gift tiers (silver, gold, diamond). */
+object MawGiftTiers {
+    @JvmStatic
+    fun colorStart(tier: String?): Int = when (tier?.lowercase()) {
+        "gold" -> 0xFFFFE58A.toInt()
+        "diamond" -> 0xFFB3F0FF.toInt()
+        else -> 0xFFF2F4F8.toInt()
+    }
+
+    @JvmStatic
+    fun colorEnd(tier: String?): Int = when (tier?.lowercase()) {
+        "gold" -> 0xFFE2A321.toInt()
+        "diamond" -> 0xFF3A9CFF.toInt()
+        else -> 0xFF9AA4B5.toInt()
+    }
+
+    @JvmStatic
+    fun ribbon(tier: String?): Int = when (tier?.lowercase()) {
+        "gold" -> 0xFFB87912.toInt()
+        "diamond" -> 0xFF1F6FD0.toInt()
+        else -> 0xFF6E788A.toInt()
+    }
+
+    /** Human-readable tier name shown in the gift details dialog. */
+    @JvmStatic
+    fun title(tier: String?): String = when (tier?.lowercase()) {
+        "gold" -> "Золотой подарок"
+        "diamond" -> "Алмазный подарок"
+        else -> "Серебряный подарок"
+    }
+
+    /** Short tier name that fits on the narrow gift card in the Gifts tab. */
+    @JvmStatic
+    fun shortTitle(tier: String?): String = when (tier?.lowercase()) {
+        "gold" -> "Золотой"
+        "diamond" -> "Алмазный"
+        else -> "Серебряный"
+    }
+}
+
 /**
  * Built-in vector-style badges for the second API (MawGram Control):
  * - [MawGiftTierDrawable] — gift badge for a tier issued through the second API;
@@ -23,24 +63,10 @@ class MawGiftTierDrawable(tier: String, private val sizePx: Int) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
-    private val colors: IntArray
-    private val ribbonColor: Int
-    init {
-        when (normalizedTier) {
-            "gold" -> {
-                colors = intArrayOf(0xFFFFE58A.toInt(), 0xFFE2A321.toInt())
-                ribbonColor = 0xFFB87912.toInt()
-            }
-            "diamond" -> {
-                colors = intArrayOf(0xFFB3F0FF.toInt(), 0xFF3A9CFF.toInt())
-                ribbonColor = 0xFF1F6FD0.toInt()
-            }
-            else -> {
-                colors = intArrayOf(0xFFF2F4F8.toInt(), 0xFF9AA4B5.toInt())
-                ribbonColor = 0xFF6E788A.toInt()
-            }
-        }
-    }
+    private val colors: IntArray = intArrayOf(
+        MawGiftTiers.colorStart(normalizedTier), MawGiftTiers.colorEnd(normalizedTier)
+    )
+    private val ribbonColor: Int = MawGiftTiers.ribbon(normalizedTier)
 
     override fun getIntrinsicWidth(): Int = sizePx
 

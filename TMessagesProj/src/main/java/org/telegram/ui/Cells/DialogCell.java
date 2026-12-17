@@ -835,10 +835,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
         try {
             drawMawBanned = MawControlBadges.isBanned(user.id);
-            Drawable giftBadge = MawControlBadges.giftDrawable(currentAccount, user.id, dp(20));
-            if (giftBadge == null) {
-                giftBadge = MawGiftStore.badgeDrawable(currentAccount, user.id, dp(20));
-            }
+            Drawable giftBadge = MawGiftStore.badgeDrawable(currentAccount, user.id, dp(20));
             if (giftBadge != null) {
                 drawMawRoleIcon = true;
                 drawMawGiftBadge = true;
