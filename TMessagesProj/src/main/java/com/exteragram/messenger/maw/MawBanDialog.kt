@@ -2,14 +2,7 @@ package com.exteragram.messenger.maw
 
 import android.app.Activity
 import android.app.Dialog
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -22,8 +15,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.R
-import kotlin.math.min
+import org.telegram.messenger.FileLog
 
 /**
  * Non-dismissible bottom-sheet ban screen for the MawGram platform ban.
@@ -42,60 +34,11 @@ class MawBanDialog(
     private val noteView: TextView
     private val appealButton: TextView
     private var appealSubmitted = false
+    private var appealable = true
+    private var appealStatus: String? = null
+    private var banId = -1
 
     private fun dp(value: Float): Int = AndroidUtilities.dp(value)
-
-    private class LogoView(context: Context) : View(context) {
-        private val logo: Bitmap? = try {
-            BitmapFactory.decodeResource(context.resources, R.drawable.mawgram_logo_256)
-        } catch (_: Throwable) {
-            null
-        }
-        private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FF3B30")
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val clipPath = Path()
-        private val dst = RectF()
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val size = AndroidUtilities.dp(104f)
-            setMeasuredDimension(size, size)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val cx = width / 2f
-            val cy = height / 2f
-            val stroke = AndroidUtilities.dp(5f).toFloat()
-            val logoRadius = min(width, height) / 2f - stroke
-
-            // Logo clipped to a circle.
-            canvas.save()
-            clipPath.reset()
-            clipPath.addCircle(cx, cy, logoRadius, Path.Direction.CW)
-            canvas.clipPath(clipPath)
-            dst.set(cx - logoRadius, cy - logoRadius, cx + logoRadius, cy + logoRadius)
-            if (logo != null) {
-                canvas.drawBitmap(logo, null, dst, bmpPaint)
-            } else {
-                canvas.drawColor(MawGlass.accentColor())
-            }
-            canvas.restore()
-
-            // Red prohibition ring around the logo.
-            val ringRadius = logoRadius + stroke * 0.5f
-            ringPaint.strokeWidth = stroke
-            canvas.drawCircle(cx, cy, ringRadius, ringPaint)
-
-            // Diagonal red slash (top-left -> bottom-right).
-            ringPaint.strokeWidth = AndroidUtilities.dp(6f).toFloat()
-            val d = ringRadius * 0.70710678f
-            canvas.drawLine(cx - d, cy - d, cx + d, cy + d, ringPaint)
-        }
-    }
 
     init {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -143,7 +86,7 @@ class MawBanDialog(
         )
 
         root.addView(
-            LogoView(activity),
+            MawBanLogoView(activity, 104f),
             LinearLayout.LayoutParams(dp(104f), dp(104f)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(16f)
@@ -262,18 +205,24 @@ class MawBanDialog(
         }
 
         appealButton.setOnClickListener {
-            if (!appealSubmitted) onAppeal()
+            if (appealable && !appealSubmitted && appealStatus != "rejected") onAppeal()
         }
         logoutButton.setOnClickListener { onLogout() }
         setAppealState(false)
     }
 
-    fun show() {
-        if (!dialog.isShowing) {
-            try {
-                dialog.show()
-            } catch (_: Throwable) {
-            }
+    /** Returns true when the sheet is actually shown (false -> caller should retry). */
+    fun show(): Boolean {
+        if (isShowing()) return true
+        return try {
+            if (activity.isFinishing || activity.isDestroyed) return false
+            val window = activity.window ?: return false
+            if (window.decorView.windowToken == null) return false
+            dialog.show()
+            true
+        } catch (t: Throwable) {
+            FileLog.e("MawBanDialog show", t)
+            false
         }
     }
 
@@ -290,7 +239,7 @@ class MawBanDialog(
         false
     }
 
-    fun update(ban: MawControlApi.Ban?, submitted: Boolean) {
+    fun update(ban: MawControlApi.Ban?, submitted: Boolean, status: String? = null) {
         val reason = MawControlApi.sanitizeText(ban?.reason.orEmpty(), 1000)
         if (reason.isNotEmpty()) {
             reasonView.text = "Причина: $reason"
@@ -298,23 +247,63 @@ class MawBanDialog(
         } else {
             reasonView.visibility = View.GONE
         }
-        setAppealState(submitted)
+        appealable = ban?.appealable ?: true
+        val newBanId = ban?.id ?: -1
+        if (newBanId != banId) {
+            banId = newBanId
+            appealStatus = status
+        } else if (status != null) {
+            appealStatus = status
+        }
+        setAppealState(submitted, appealStatus)
     }
 
-    fun setAppealState(submitted: Boolean) {
+    /** The server refused an appeal for this ban: hide the appeal action for good. */
+    fun setNotAppealable() {
+        appealable = false
+        setAppealState(appealSubmitted, appealStatus)
+    }
+
+    fun setAppealState(submitted: Boolean, status: String? = null) {
         appealSubmitted = submitted
-        if (submitted) {
-            appealButton.text = "Апелляция отправлена"
+        if (status != null) appealStatus = status
+        if (!appealable) {
+            appealButton.visibility = View.GONE
             appealButton.isEnabled = false
             appealButton.isClickable = false
-            appealButton.alpha = 0.55f
-            noteView.text = "Апелляция уже отправлена. Ожидайте решения администрации."
-        } else {
-            appealButton.text = "Подать апелляцию"
-            appealButton.isEnabled = true
-            appealButton.isClickable = true
-            appealButton.alpha = 1f
-            noteView.text = "Вы можете подать апелляцию — только один раз."
+            noteView.text = "Апелляция для этого бана недоступна."
+            return
+        }
+        appealButton.visibility = View.VISIBLE
+        when {
+            appealStatus == "rejected" -> {
+                appealButton.text = "Апелляция отклонена"
+                appealButton.isEnabled = false
+                appealButton.isClickable = false
+                appealButton.alpha = 0.55f
+                noteView.text = "Администрация отклонила апелляцию. Решение окончательное."
+            }
+            appealStatus == "resolved" -> {
+                appealButton.text = "Апелляция одобрена"
+                appealButton.isEnabled = false
+                appealButton.isClickable = false
+                appealButton.alpha = 0.55f
+                noteView.text = "Апелляция одобрена администрацией."
+            }
+            submitted || appealStatus == "new" -> {
+                appealButton.text = "Апелляция отправлена"
+                appealButton.isEnabled = false
+                appealButton.isClickable = false
+                appealButton.alpha = 0.55f
+                noteView.text = "Апелляция уже отправлена. Ожидайте решения администрации."
+            }
+            else -> {
+                appealButton.text = "Подать апелляцию"
+                appealButton.isEnabled = true
+                appealButton.isClickable = true
+                appealButton.alpha = 1f
+                noteView.text = "Вы можете подать апелляцию — только один раз."
+            }
         }
     }
 }

@@ -2,8 +2,6 @@ package com.exteragram.messenger.maw
 
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
-import android.widget.EditText
 import android.widget.Toast
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
@@ -32,7 +30,6 @@ object MawControlManager {
 
     private const val POLL_INTERVAL_MS = 30_000L
     private const val PERIODIC_CHECK_MS = 10 * 60 * 1000L
-    private const val MAX_APPEAL_TEXT = 2000
 
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor { r ->
@@ -61,6 +58,19 @@ object MawControlManager {
     private var pendingBanAccount = -1
     private var pendingBan: MawControlApi.Ban? = null
     private var pendingBanAppealed = false
+    private var pendingBanAppealStatus: String? = null
+
+    /** Accounts currently banned (any panel); the banned launcher icon is shown while non-empty. */
+    private val bannedAccounts = ConcurrentHashMap.newKeySet<Int>()
+
+    /** Retries for showing the ban sheet when the activity window is not ready yet. */
+    private var banDialogRetries = 0
+    private val banRetryRunnable = Runnable {
+        val acc = pendingBanAccount
+        if (acc != -1 && inForeground) {
+            showBanDialog(acc, pendingBan, pendingBanAppealed, pendingBanAppealStatus)
+        }
+    }
 
     private data class Account(val index: Int, val userId: Long)
 
@@ -76,7 +86,12 @@ object MawControlManager {
                     // Every app start performs login with the stored per-phone key.
                     sessionLoggedIn.clear()
                     if (pendingBanAccount != -1) {
-                        showBanDialog(pendingBanAccount, pendingBan, pendingBanAppealed)
+                        showBanDialog(
+                            pendingBanAccount,
+                            pendingBan,
+                            pendingBanAppealed,
+                            pendingBanAppealStatus
+                        )
                     }
                     schedule(1_500L)
                 }
@@ -179,7 +194,7 @@ object MawControlManager {
                 key, deviceId, account.userId, username, userName, phone
             )
             if (login.code == 403) {
-                showBanDialog(account.index, login.ban, login.appealSubmitted)
+                showBanDialog(account.index, login.ban, login.appealSubmitted, login.appealStatus)
                 return
             }
             if (login.code == 401) {
@@ -190,7 +205,7 @@ object MawControlManager {
                     deviceId, account.userId, username, userName, phone
                 )
                 if (reg.code == 403) {
-                    showBanDialog(account.index, reg.ban, reg.appealSubmitted)
+                    showBanDialog(account.index, reg.ban, reg.appealSubmitted, reg.appealStatus)
                     return
                 }
                 val newKey = reg.clientKey
@@ -209,7 +224,7 @@ object MawControlManager {
                 }
                 sessionLoggedIn.add(account.index)
                 if (login.banned) {
-                    showBanDialog(account.index, login.ban, login.appealSubmitted)
+                    showBanDialog(account.index, login.ban, login.appealSubmitted, login.appealStatus)
                     return
                 }
             } else {
@@ -225,7 +240,7 @@ object MawControlManager {
             return
         }
         if (status.banned) {
-            showBanDialog(account.index, status.ban, status.appealSubmitted)
+            showBanDialog(account.index, status.ban, status.appealSubmitted, status.appealStatus)
             return
         }
         if (!status.ok) return
@@ -264,7 +279,12 @@ object MawControlManager {
                             MawControlPrefs.setDeviceToken(account.index, newToken)
                         }
                         if (response.banned) {
-                            showBanDialog(account.index, response.ban, response.appealSubmitted)
+                            showBanDialog(
+                                account.index,
+                                response.ban,
+                                response.appealSubmitted,
+                                response.appealStatus
+                            )
                         }
                     }
                     response.ok
@@ -300,20 +320,45 @@ object MawControlManager {
 
     // --- Non-dismissible bottom-sheet ban screen: appeal (once per ban) or logout ---
 
-    private fun showBanDialog(accountIndex: Int, ban: MawControlApi.Ban?, appealSubmitted: Boolean) {
+    private fun updateBannedIcon(accountIndex: Int, banned: Boolean) {
+        if (banned) {
+            bannedAccounts.add(accountIndex)
+        } else {
+            bannedAccounts.remove(accountIndex)
+        }
+        MawBannedIcon.setBanned(bannedAccounts.isNotEmpty())
+    }
+
+    private fun showBanDialog(
+        accountIndex: Int,
+        ban: MawControlApi.Ban?,
+        appealSubmitted: Boolean,
+        appealStatus: String? = null
+    ) {
+        // Any ban (second API or first API/MawGift) switches the launcher icon.
+        updateBannedIcon(accountIndex, true)
         AndroidUtilities.runOnUIThread {
             val sameBan = pendingBan?.id == ban?.id && pendingBanAccount == accountIndex
             pendingBanAccount = accountIndex
             pendingBan = ban
             pendingBanAppealed = if (sameBan) (pendingBanAppealed || appealSubmitted) else appealSubmitted
+            pendingBanAppealStatus = if (sameBan && appealStatus == null) {
+                pendingBanAppealStatus
+            } else {
+                appealStatus
+            }
 
             if (!inForeground) return@runOnUIThread
             val activity = LaunchActivity.instance
-            if (activity == null || activity.isFinishing || activity.isDestroyed) return@runOnUIThread
+            if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                scheduleBanRetry()
+                return@runOnUIThread
+            }
 
             val existing = banDialog
             if (existing != null && existing.isShowing() && banDialogAccount == accountIndex) {
-                existing.update(ban, pendingBanAppealed)
+                existing.update(ban, pendingBanAppealed, pendingBanAppealStatus)
+                banDialogRetries = 0
                 return@runOnUIThread
             }
             try {
@@ -326,22 +371,38 @@ object MawControlManager {
                     onAppeal = { showAppealInput(accountIndex) },
                     onLogout = { logoutAccount(accountIndex) }
                 )
-                dialog.update(ban, pendingBanAppealed)
-                dialog.show()
-                banDialog = dialog
-                banDialogAccount = accountIndex
+                dialog.update(ban, pendingBanAppealed, pendingBanAppealStatus)
+                if (dialog.show()) {
+                    banDialog = dialog
+                    banDialogAccount = accountIndex
+                    banDialogRetries = 0
+                } else {
+                    scheduleBanRetry()
+                }
             } catch (t: Throwable) {
                 FileLog.e("MawControlManager ban dialog", t)
+                scheduleBanRetry()
             }
         }
     }
 
+    private fun scheduleBanRetry() {
+        if (banDialogRetries >= 30) return
+        banDialogRetries++
+        handler.removeCallbacks(banRetryRunnable)
+        handler.postDelayed(banRetryRunnable, 700L)
+    }
+
     private fun dismissBanDialog(accountIndex: Int) {
+        updateBannedIcon(accountIndex, false)
         AndroidUtilities.runOnUIThread {
             if (pendingBanAccount == accountIndex) {
                 pendingBanAccount = -1
                 pendingBan = null
                 pendingBanAppealed = false
+                pendingBanAppealStatus = null
+                handler.removeCallbacks(banRetryRunnable)
+                banDialogRetries = 0
             }
             if (banDialogAccount == accountIndex) {
                 try {
@@ -358,24 +419,7 @@ object MawControlManager {
         try {
             val activity = LaunchActivity.instance ?: return
             if (activity.isFinishing || activity.isDestroyed) return
-            val input = EditText(activity)
-            input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            input.maxLines = 6
-            input.hint = "Опишите ситуацию"
-            AlertDialog.Builder(activity)
-                .setTitle("Апелляция")
-                .setMessage("Опишите, почему бан нужно снять. Апелляцию можно отправить только один раз.")
-                .setView(input)
-                .setPositiveButton("Отправить") { dialog, _ ->
-                    val text = MawControlApi.sanitizeText(input.text?.toString().orEmpty(), MAX_APPEAL_TEXT)
-                    if (text.isEmpty()) {
-                        Toast.makeText(activity, "Введите текст апелляции", Toast.LENGTH_SHORT).show()
-                        return@setPositiveButton
-                    }
-                    submitAppeal(accountIndex, text)
-                }
-                .setNegativeButton("Отмена", null)
-                .show()
+            MawAppealDialog(activity) { text -> submitAppeal(accountIndex, text) }.show()
         } catch (t: Throwable) {
             FileLog.e("MawControlManager appeal dialog", t)
         }
@@ -396,7 +440,8 @@ object MawControlManager {
                 when {
                     response.ok -> {
                         pendingBanAppealed = true
-                        banDialog?.setAppealState(true)
+                        pendingBanAppealStatus = "new"
+                        banDialog?.setAppealState(true, "new")
                         if (activity != null) {
                             Toast.makeText(activity, "Апелляция отправлена", Toast.LENGTH_SHORT).show()
                         }
@@ -406,6 +451,12 @@ object MawControlManager {
                         banDialog?.setAppealState(true)
                         if (activity != null) {
                             Toast.makeText(activity, "Апелляция уже отправлена", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    response.notAllowed -> {
+                        banDialog?.setNotAppealable()
+                        if (activity != null) {
+                            Toast.makeText(activity, "На этот бан нельзя подать апелляцию", Toast.LENGTH_SHORT).show()
                         }
                     }
                     else -> {

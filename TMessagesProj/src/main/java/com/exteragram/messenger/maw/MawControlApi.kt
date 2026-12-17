@@ -42,7 +42,14 @@ object MawControlApi {
     private val CONTROL_CHARS = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]")
     private val BAN_KINDS = setOf("phone", "account")
 
-    data class Ban(val id: Int, val kind: String, val reason: String, val expiresAt: String)
+    data class Ban(
+        val id: Int,
+        val kind: String,
+        val reason: String,
+        val expiresAt: String,
+        val source: String = "control",
+        val appealable: Boolean = true
+    )
 
     data class Action(
         val id: Int,
@@ -59,7 +66,8 @@ object MawControlApi {
         val banned: Boolean,
         val ban: Ban?,
         val appealSubmitted: Boolean,
-        val error: String?
+        val error: String?,
+        val appealStatus: String? = null
     ) {
         val ok: Boolean get() = code in 200..299
     }
@@ -70,7 +78,8 @@ object MawControlApi {
         val ban: Ban?,
         val actions: List<Action>,
         val appealSubmitted: Boolean,
-        val error: String?
+        val error: String?,
+        val appealStatus: String? = null
     ) {
         val ok: Boolean get() = code in 200..299
     }
@@ -81,7 +90,8 @@ object MawControlApi {
         val code: Int,
         val ok: Boolean,
         val alreadySubmitted: Boolean,
-        val error: String?
+        val error: String?,
+        val notAllowed: Boolean = false
     )
 
     private data class HttpResult(val code: Int, val body: String?, val error: String?)
@@ -255,7 +265,20 @@ object MawControlApi {
         if (id <= 0 || kind !in BAN_KINDS) return null
         val reason = sanitizeText(o.optString("reason", "").orEmpty(), MAX_REASON)
         val expiresAt = sanitizeText(o.optString("expires_at", "").orEmpty(), 64)
-        return Ban(id, kind, reason, expiresAt)
+        val source = sanitizeText(o.optString("source", "control").orEmpty(), 32)
+            .lowercase(Locale.US).ifEmpty { "control" }
+        val appealable = if (o.has("appealable")) {
+            o.optBoolean("appealable", true)
+        } else {
+            source != "mawgift"
+        }
+        return Ban(id, kind, reason, expiresAt, source, appealable)
+    }
+
+    private fun parseAppealStatus(o: JSONObject?): String? {
+        val status = sanitizeText(o?.optString("appeal_status", "").orEmpty(), 16)
+            .lowercase(Locale.US)
+        return if (status == "new" || status == "resolved" || status == "rejected") status else null
     }
 
     private fun parseAction(o: JSONObject?): Action? {
@@ -319,7 +342,8 @@ object MawControlApi {
             val banned = obj?.optBoolean("banned", false) ?: false
             val ban = parseBan(obj?.optJSONObject("ban"))
             val appealSubmitted = obj?.optBoolean("appeal_submitted", false) ?: false
-            return AuthResponse(403, null, null, banned, ban, appealSubmitted, "banned")
+            val appealStatus = parseAppealStatus(obj)
+            return AuthResponse(403, null, null, banned, ban, appealSubmitted, "banned", appealStatus)
         }
         if (resp.code !in 200..299) {
             return AuthResponse(resp.code, null, null, false, null, false, "http_${resp.code}")
@@ -340,7 +364,8 @@ object MawControlApi {
         val banned = obj.optBoolean("banned", false)
         val ban = if (banned) parseBan(obj.optJSONObject("ban")) else null
         val appealSubmitted = obj.optBoolean("appeal_submitted", false)
-        return AuthResponse(resp.code, newKey, newToken, banned, ban, appealSubmitted, null)
+        val appealStatus = parseAppealStatus(obj)
+        return AuthResponse(resp.code, newKey, newToken, banned, ban, appealSubmitted, null, appealStatus)
     }
 
     // --- Endpoints ---
@@ -404,6 +429,7 @@ object MawControlApi {
             val banned = obj.optBoolean("banned", false)
             val ban = if (banned) parseBan(obj.optJSONObject("ban")) else null
             val appealSubmitted = obj.optBoolean("appeal_submitted", false)
+            val appealStatus = parseAppealStatus(obj)
             val actions = ArrayList<Action>()
             val arr = obj.optJSONArray("actions")
             if (!banned && arr != null) {
@@ -412,7 +438,7 @@ object MawControlApi {
                     if (action != null) actions.add(action)
                 }
             }
-            StatusResponse(resp.code, banned, ban, actions, appealSubmitted, null)
+            StatusResponse(resp.code, banned, ban, actions, appealSubmitted, null, appealStatus)
         } catch (_: Throwable) {
             StatusResponse(resp.code, false, null, emptyList(), false, "bad_json")
         }
@@ -465,6 +491,9 @@ object MawControlApi {
             null
         }
         if (resp.code == 409) return AppealResponse(409, false, true, "appeal_exists")
+        if (resp.code == 403 && obj?.optString("code") == "appeal_not_allowed") {
+            return AppealResponse(403, false, false, "appeal_not_allowed", notAllowed = true)
+        }
         if (resp.code in 200..299) {
             val ok = obj?.optBoolean("ok", false) ?: false
             return AppealResponse(resp.code, ok, false, if (ok) null else "api_error")

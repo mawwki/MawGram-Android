@@ -17,6 +17,8 @@ package com.exteragram.messenger.appicons;
 import android.content.Context;
 import android.content.pm.PackageManager;
 
+import com.exteragram.messenger.maw.MawBannedIcon;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.Utilities;
@@ -88,6 +90,11 @@ public final class AppIconController {
     }
 
     public static void setIcon(AppIcon icon) {
+        // While a platform ban is active the launcher icon is pinned to the banned icon;
+        // MawBannedIcon restores the saved icon once the ban is lifted.
+        if (MawBannedIcon.isActive(ApplicationLoader.applicationContext)) {
+            return;
+        }
         selectedIcon = icon;
         final List<AppIcon> all = getAllIcons();
         Utilities.globalQueue.postRunnable(() -> applyIcon(icon, all));
@@ -111,6 +118,10 @@ public final class AppIconController {
         final List<AppIcon> all = getAllIcons();
         final AppIcon fallback = getDefaultIcon();
         Utilities.globalQueue.postRunnable(() -> {
+            // The banned icon alias is managed separately by MawBannedIcon.
+            if (MawBannedIcon.isActive(ApplicationLoader.applicationContext)) {
+                return;
+            }
             for (AppIcon icon : all) {
                 if (isEnabled(icon)) {
                     AndroidUtilities.runOnUIThread(() -> selectedIcon = icon);
