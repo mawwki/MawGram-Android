@@ -590,9 +590,6 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                 MawSettingsUi.addActions(col, listOf(
                     MawSettingsUi.Action(R.drawable.maw_ic_globe, "Настройки прокси (MTProto / SOCKS5 / WebProxy)") {
                         presentFragment(ProxyListActivity())
-                    },
-                    MawSettingsUi.Action(R.drawable.maw_ic_sparkles, "MawGift API: статус и права") {
-                        presentFragment(MawGiftPreferencesActivity())
                     }
                 ))
                 addSectionTitle(col, "Скорость загрузки и отдачи")
