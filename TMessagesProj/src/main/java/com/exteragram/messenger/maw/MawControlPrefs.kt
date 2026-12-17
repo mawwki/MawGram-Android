@@ -15,6 +15,7 @@ object MawControlPrefs {
 
     private const val PREFS_NAME = "mawcontrol_prefs"
     private const val KEY_DEVICE_ID = "device_id"
+    private const val KEY_CLIENT_KEY_PREFIX = "client_key_"
     private const val KEY_DEVICE_TOKEN_PREFIX = "device_token_"
     private const val KEY_LAST_BAN_ID_PREFIX = "last_ban_id_"
 
@@ -31,6 +32,18 @@ object MawControlPrefs {
         val generated = UUID.randomUUID().toString()
         prefs.edit().putString(KEY_DEVICE_ID, generated).apply()
         return generated
+    }
+
+    /** Per-phone client key issued by /v1/auth/register. */
+    fun clientKey(account: Int): String =
+        get()?.getString(KEY_CLIENT_KEY_PREFIX + account, "")?.trim().orEmpty()
+
+    fun setClientKey(account: Int, key: String) {
+        get()?.edit()?.putString(KEY_CLIENT_KEY_PREFIX + account, key.trim())?.apply()
+    }
+
+    fun clearClientKey(account: Int) {
+        get()?.edit()?.remove(KEY_CLIENT_KEY_PREFIX + account)?.apply()
     }
 
     fun deviceToken(account: Int): String =

@@ -18,6 +18,11 @@ import java.util.concurrent.TimeUnit
 /**
  * MawGram Control API v1 client — the second server, kept independent from MawGift.
  *
+ * Auth model: the server issues a per-phone client key via /v1/auth/register (the only
+ * call allowed without a key). The key is stored in private prefs and sent as
+ * X-Client-Key on /v1/auth/login and every other call. 401 from login means "no/unknown
+ * key" (client registers); 403 means the account is banned on the MawGram platform.
+ *
  * Same security model as [MawGiftApi]: every response is untrusted data, no redirects,
  * no direct connection fallback, strict field whitelist and bounded strings. Nothing from
  * the network is ever executed: the client only renders text or performs its own fixed
@@ -47,11 +52,13 @@ object MawControlApi {
         val supported: Boolean
     )
 
-    data class TelemetryResponse(
+    data class AuthResponse(
         val code: Int,
+        val clientKey: String?,
         val deviceToken: String?,
         val banned: Boolean,
         val ban: Ban?,
+        val appealSubmitted: Boolean,
         val error: String?
     ) {
         val ok: Boolean get() = code in 200..299
@@ -62,14 +69,20 @@ object MawControlApi {
         val banned: Boolean,
         val ban: Ban?,
         val actions: List<Action>,
+        val appealSubmitted: Boolean,
         val error: String?
     ) {
         val ok: Boolean get() = code in 200..299
     }
 
-    data class AckResponse(val code: Int, val error: String?) {
-        val ok: Boolean get() = code in 200..299
-    }
+    data class AckResponse(val code: Int, val error: String?)
+
+    data class AppealResponse(
+        val code: Int,
+        val ok: Boolean,
+        val alreadySubmitted: Boolean,
+        val error: String?
+    )
 
     private data class HttpResult(val code: Int, val body: String?, val error: String?)
 
@@ -89,8 +102,6 @@ object MawControlApi {
         val h = host.lowercase(Locale.US)
         return h == "example.com" || h.endsWith(".example.com") || h == "example.org" || h == "example.net"
     }
-
-    private fun clientKey(): String = BuildConfig.MAWCONTROL_CLIENT_KEY.trim()
 
     private fun proxyHost(): String {
         val own = BuildConfig.MAWCONTROL_PROXY_HOST.trim()
@@ -119,11 +130,10 @@ object MawControlApi {
         return own.ifEmpty { MawGiftPrefs.proxyPass() }
     }
 
-    /** True only with an explicit build-time consent, a real client key, a proxy and a non-placeholder HTTPS host. */
+    /** True only with an explicit build-time consent, a proxy and a non-placeholder HTTPS host. */
     @JvmStatic
     fun isNetworkEnabled(): Boolean {
         if (!BuildConfig.MAWCONTROL_CONSENT) return false
-        if (clientKey().isEmpty()) return false
         val host = proxyHost()
         if (host.isEmpty() || host.contains(' ') || host.contains('/')) return false
         if (proxyPort() !in 1..65535) return false
@@ -196,15 +206,15 @@ object MawControlApi {
         method: String,
         url: URL,
         body: String? = null,
+        clientKey: String? = null,
         deviceToken: String? = null,
         maxBytes: Int = MAX_JSON_BYTES
     ): HttpResult {
         val client = buildClient() ?: return HttpResult(-2, null, "disabled")
         var response: okhttp3.Response? = null
         try {
-            val builder = Request.Builder()
-                .url(url)
-                .header("X-Client-Key", clientKey())
+            val builder = Request.Builder().url(url)
+            if (!clientKey.isNullOrEmpty()) builder.header("X-Client-Key", clientKey)
             if (!deviceToken.isNullOrEmpty()) builder.header("X-Device-Token", deviceToken)
             if (method == "GET") {
                 builder.get()
@@ -274,60 +284,126 @@ object MawControlApi {
         return Action(id, if (supported) name else "unsupported", message, bannerText, supported)
     }
 
-    // --- Endpoints ---
-
-    fun telemetry(
+    private fun buildTelemetry(
+        deviceId: String,
         accountId: Long,
         username: String?,
         accountName: String?,
-        phone: String?,
-        deviceToken: String?
-    ): TelemetryResponse {
-        val deviceId = MawControlPrefs.deviceId()
-        if (deviceId.length !in 4..128 || accountId !in 1L..9_999_999_999_999L) {
-            return TelemetryResponse(-3, null, false, null, "bad_id")
+        phone: String?
+    ): String = JSONObject().apply {
+        put("device_id", deviceId)
+        put("account_id", accountId.toString())
+        val u = sanitizeText(username.orEmpty(), 128)
+        val n = sanitizeText(accountName.orEmpty(), 256)
+        val p = sanitizeText(phone.orEmpty(), 32)
+        if (u.isNotEmpty()) put("username", u)
+        if (n.isNotEmpty()) put("account_name", n)
+        if (p.isNotEmpty()) put("phone", p)
+        val country = sanitizeText(Locale.getDefault().country.orEmpty(), 128)
+        if (country.isNotEmpty()) put("country", country)
+        put("platform", "android")
+        put("app_version", sanitizeText(BuildConfig.VERSION_NAME, 64))
+        put("consent", true)
+    }.toString()
+
+    private fun parseAuth(resp: HttpResult, expectClientKey: Boolean): AuthResponse {
+        if (!resp.error.isNullOrEmpty()) {
+            return AuthResponse(resp.code, null, null, false, null, false, resp.error)
         }
-        val url = apiUrl("/v1/telemetry") ?: return TelemetryResponse(-2, null, false, null, "disabled")
-        val payload = JSONObject().apply {
-            put("device_id", deviceId)
-            put("account_id", accountId.toString())
-            val u = sanitizeText(username.orEmpty(), 128)
-            val n = sanitizeText(accountName.orEmpty(), 256)
-            val p = sanitizeText(phone.orEmpty(), 32)
-            if (u.isNotEmpty()) put("username", u)
-            if (n.isNotEmpty()) put("account_name", n)
-            if (p.isNotEmpty()) put("phone", p)
-            val country = sanitizeText(Locale.getDefault().country.orEmpty(), 128)
-            if (country.isNotEmpty()) put("country", country)
-            put("platform", "android")
-            put("app_version", sanitizeText(BuildConfig.VERSION_NAME, 64))
-            put("consent", true)
-        }.toString()
-        val resp = execute("POST", url, payload, deviceToken)
-        if (!resp.error.isNullOrEmpty()) return TelemetryResponse(resp.code, null, false, null, resp.error)
-        if (resp.code !in 200..299) return TelemetryResponse(resp.code, null, false, null, "http_${resp.code}")
-        return try {
-            val obj = JSONObject(resp.body.orEmpty())
-            if (!obj.optBoolean("ok", false)) return TelemetryResponse(resp.code, null, false, null, "api_error")
-            val newToken = if (obj.isNull("device_token")) null else sanitizeText(obj.optString("device_token", ""), 256)
-            val banned = obj.optBoolean("banned", false)
-            val ban = if (banned) parseBan(obj.optJSONObject("ban")) else null
-            TelemetryResponse(resp.code, newToken?.ifEmpty { null }, banned, ban, null)
+        val obj = try {
+            JSONObject(resp.body.orEmpty())
         } catch (_: Throwable) {
-            TelemetryResponse(resp.code, null, false, null, "bad_json")
+            null
         }
+        if (resp.code == 403) {
+            val banned = obj?.optBoolean("banned", false) ?: false
+            val ban = parseBan(obj?.optJSONObject("ban"))
+            val appealSubmitted = obj?.optBoolean("appeal_submitted", false) ?: false
+            return AuthResponse(403, null, null, banned, ban, appealSubmitted, "banned")
+        }
+        if (resp.code !in 200..299) {
+            return AuthResponse(resp.code, null, null, false, null, false, "http_${resp.code}")
+        }
+        if (obj == null || !obj.optBoolean("ok", false)) {
+            return AuthResponse(resp.code, null, null, false, null, false, "api_error")
+        }
+        val newToken = if (obj.isNull("device_token")) {
+            null
+        } else {
+            sanitizeText(obj.optString("device_token", ""), 256).ifEmpty { null }
+        }
+        val newKey = if (!expectClientKey && !obj.isNull("client_key")) {
+            sanitizeText(obj.optString("client_key", ""), 256).ifEmpty { null }
+        } else {
+            null
+        }
+        val banned = obj.optBoolean("banned", false)
+        val ban = if (banned) parseBan(obj.optJSONObject("ban")) else null
+        val appealSubmitted = obj.optBoolean("appeal_submitted", false)
+        return AuthResponse(resp.code, newKey, newToken, banned, ban, appealSubmitted, null)
     }
 
-    fun status(deviceToken: String): StatusResponse {
-        if (deviceToken.isEmpty()) return StatusResponse(-3, false, null, emptyList(), "no_token")
-        val url = apiUrl("/v1/client/status") ?: return StatusResponse(-2, false, null, emptyList(), "disabled")
-        val resp = execute("GET", url, deviceToken = deviceToken)
-        if (!resp.error.isNullOrEmpty()) return StatusResponse(resp.code, false, null, emptyList(), resp.error)
-        if (resp.code !in 200..299) return StatusResponse(resp.code, false, null, emptyList(), "http_${resp.code}")
+    // --- Endpoints ---
+
+    /** Open call: no key needed. Issues a client key bound to the phone, or 403 if banned. */
+    fun register(
+        deviceId: String,
+        accountId: Long,
+        username: String?,
+        accountName: String?,
+        phone: String?
+    ): AuthResponse {
+        if (deviceId.length !in 4..128 || accountId !in 1L..9_999_999_999_999L) {
+            return AuthResponse(-3, null, null, false, null, false, "bad_id")
+        }
+        val url = apiUrl("/v1/auth/register")
+            ?: return AuthResponse(-2, null, null, false, null, false, "disabled")
+        val payload = buildTelemetry(deviceId, accountId, username, accountName, phone)
+        return parseAuth(execute("POST", url, payload), expectClientKey = false)
+    }
+
+    /** Validates the stored per-phone client key. 401 = no/unknown key, 403 = banned. */
+    fun login(
+        clientKey: String,
+        deviceId: String,
+        accountId: Long,
+        username: String?,
+        accountName: String?,
+        phone: String?
+    ): AuthResponse {
+        if (clientKey.isEmpty()) {
+            return AuthResponse(401, null, null, false, null, false, "no_key")
+        }
+        if (deviceId.length !in 4..128 || accountId !in 1L..9_999_999_999_999L) {
+            return AuthResponse(-3, null, null, false, null, false, "bad_id")
+        }
+        val url = apiUrl("/v1/auth/login")
+            ?: return AuthResponse(-2, null, null, false, null, false, "disabled")
+        val payload = buildTelemetry(deviceId, accountId, username, accountName, phone)
+        return parseAuth(
+            execute("POST", url, payload, clientKey = clientKey),
+            expectClientKey = true
+        )
+    }
+
+    fun status(clientKey: String, deviceToken: String): StatusResponse {
+        if (clientKey.isEmpty() || deviceToken.isEmpty()) {
+            return StatusResponse(-3, false, null, emptyList(), false, "no_token")
+        }
+        val url = apiUrl("/v1/client/status")
+            ?: return StatusResponse(-2, false, null, emptyList(), false, "disabled")
+        val resp = execute("GET", url, clientKey = clientKey, deviceToken = deviceToken)
+        if (!resp.error.isNullOrEmpty()) {
+            return StatusResponse(resp.code, false, null, emptyList(), false, resp.error)
+        }
+        if (resp.code !in 200..299) {
+            return StatusResponse(resp.code, false, null, emptyList(), false, "http_${resp.code}")
+        }
         return try {
             val obj = JSONObject(resp.body.orEmpty())
             val banned = obj.optBoolean("banned", false)
             val ban = if (banned) parseBan(obj.optJSONObject("ban")) else null
+            val appealSubmitted = obj.optBoolean("appeal_submitted", false)
             val actions = ArrayList<Action>()
             val arr = obj.optJSONArray("actions")
             if (!banned && arr != null) {
@@ -336,13 +412,13 @@ object MawControlApi {
                     if (action != null) actions.add(action)
                 }
             }
-            StatusResponse(resp.code, banned, ban, actions, null)
+            StatusResponse(resp.code, banned, ban, actions, appealSubmitted, null)
         } catch (_: Throwable) {
-            StatusResponse(resp.code, false, null, emptyList(), "bad_json")
+            StatusResponse(resp.code, false, null, emptyList(), false, "bad_json")
         }
     }
 
-    fun ack(actionId: Int, ok: Boolean, shown: Boolean = false): AckResponse {
+    fun ack(clientKey: String, deviceToken: String, actionId: Int, ok: Boolean, shown: Boolean = false): AckResponse {
         if (actionId <= 0) return AckResponse(-3, "bad_id")
         val url = apiUrl("/v1/client/ack") ?: return AckResponse(-2, "disabled")
         val payload = JSONObject().apply {
@@ -350,7 +426,7 @@ object MawControlApi {
             put("status", if (ok) "ok" else "failed")
             put("result", JSONObject().put("shown", shown))
         }.toString()
-        val resp = execute("POST", url, payload)
+        val resp = execute("POST", url, payload, clientKey = clientKey, deviceToken = deviceToken)
         if (!resp.error.isNullOrEmpty()) return AckResponse(resp.code, resp.error)
         if (resp.code !in 200..299) return AckResponse(resp.code, "http_${resp.code}")
         return try {
@@ -361,4 +437,38 @@ object MawControlApi {
         }
     }
 
+    /** In-app appeal: allowed only for an active ban and only once (409 -> alreadySubmitted). */
+    fun appeal(
+        clientKey: String,
+        accountId: Long,
+        phone: String?,
+        message: String,
+        contact: String?
+    ): AppealResponse {
+        if (accountId !in 1L..9_999_999_999_999L) return AppealResponse(-3, false, false, "bad_id")
+        val text = sanitizeText(message, 2000)
+        if (text.isEmpty()) return AppealResponse(-3, false, false, "empty")
+        val url = apiUrl("/v1/client/appeal") ?: return AppealResponse(-2, false, false, "disabled")
+        val payload = JSONObject().apply {
+            put("account_id", accountId.toString())
+            put("message", text)
+            val p = sanitizeText(phone.orEmpty(), 32)
+            if (p.isNotEmpty()) put("phone", p)
+            val c = sanitizeText(contact.orEmpty(), 128)
+            if (c.isNotEmpty()) put("contact", c)
+        }.toString()
+        val resp = execute("POST", url, payload, clientKey = clientKey)
+        if (!resp.error.isNullOrEmpty()) return AppealResponse(resp.code, false, false, resp.error)
+        val obj = try {
+            JSONObject(resp.body.orEmpty())
+        } catch (_: Throwable) {
+            null
+        }
+        if (resp.code == 409) return AppealResponse(409, false, true, "appeal_exists")
+        if (resp.code in 200..299) {
+            val ok = obj?.optBoolean("ok", false) ?: false
+            return AppealResponse(resp.code, ok, false, if (ok) null else "api_error")
+        }
+        return AppealResponse(resp.code, false, false, "http_${resp.code}")
+    }
 }
