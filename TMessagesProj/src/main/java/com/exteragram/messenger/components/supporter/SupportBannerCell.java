@@ -43,7 +43,6 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.Premium.GLIcon.GLIconTextureView;
 import org.telegram.ui.Components.Premium.StarParticlesView;
 import org.telegram.ui.Components.voip.CellFlickerDrawable;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
@@ -56,7 +55,7 @@ public class SupportBannerCell extends FrameLayout {
 
     private final int currentAccount;
     private final StarParticlesView particlesView;
-    private final GLIconTextureView iconView;
+    private final SupporterArrowView.MawLogoView iconView;
     private final LinearLayout contentLayout;
     private final TextView titleView;
     private final TextView subtitleView;

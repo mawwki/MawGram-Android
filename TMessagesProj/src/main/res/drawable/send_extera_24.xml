@@ -6,14 +6,14 @@
     android:viewportHeight="24">
     <group>
         <path
-            android:pathData="M8.37 15.6c1.22 1.23 2.37 3.25 3.26 5.1 0.66 1.38 2.8 1.32 3.28-0.12L19.45 7c0.5-1.51-0.93-2.95-2.44-2.44L3.44 9.08c-1.44 0.49-1.5 2.63-0.12 3.3 1.84 0.88 3.84 2.02 5.05 3.23Z">
+            android:pathData="M3.2,17.8C2.5,17.3 2.3,16.4 2.7,15.6L7.6,6.8C8.3,5.5 10.0,5.2 11.1,6.1L12.0,6.9L12.9,6.1C14.0,5.2 15.7,5.5 16.4,6.8L21.3,15.6C21.7,16.4 21.5,17.3 20.8,17.8C20.0,18.4 18.9,18.2 18.3,17.4L14.8,12.1L12.9,13.7C12.4,14.2 11.6,14.2 11.1,13.7L9.2,12.1L5.7,17.4C5.1,18.2 4.0,18.4 3.2,17.8Z">
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:type="linear"
-                    android:startX="9.83"
-                    android:startY="3.33"
-                    android:endX="9.83"
-                    android:endY="25.01">
+                    android:startX="12"
+                    android:startY="5.5"
+                    android:endX="12"
+                    android:endY="18.2">
                     <item
                         android:color="#FFFFFFFF"
                         android:offset="0"/>

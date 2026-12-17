@@ -14,32 +14,35 @@
 
 package com.exteragram.messenger.components.supporter;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SharedConfig;
-import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.Premium.GLIcon.GLIconRenderer;
-import org.telegram.ui.Components.Premium.GLIcon.GLIconTextureView;
-import org.telegram.ui.Components.Premium.GLIcon.Icon3D;
 import org.telegram.ui.Components.Premium.StarParticlesView;
 
 public class SupporterArrowView extends FrameLayout {
 
-    public final GLIconTextureView iconView;
+    public final MawLogoView iconView;
     private final Theme.ResourcesProvider resourcesProvider;
     private BadgeIconView badgeView;
     private boolean iconHidden;
@@ -78,33 +81,12 @@ public class SupporterArrowView extends FrameLayout {
         addView(iconView, LayoutHelper.createFrame(160, 160, Gravity.CENTER));
     }
 
-    public static GLIconTextureView createIcon(Context context, Theme.ResourcesProvider resourcesProvider, int color1, int color2, int edgeColor) {
-        GLIconTextureView iconView = new GLIconTextureView(context, GLIconRenderer.DIALOG_STYLE, Icon3D.TYPE_EXTERA_ARROW) {
-            @Override
-            protected void onAttachedToWindow() {
-                super.onAttachedToWindow();
-                setPaused(false);
-            }
-
-            @Override
-            protected void onDetachedFromWindow() {
-                super.onDetachedFromWindow();
-                setPaused(true);
-            }
-        };
-        Bitmap bitmap = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888);
-        new Canvas(bitmap).drawColor(edgeColor);
-        iconView.setBackgroundBitmap(bitmap);
-        iconView.mRenderer.resourcesProvider = resourcesProvider;
-        iconView.mRenderer.setColors(color1, color2);
-        return iconView;
+    public static MawLogoView createIcon(Context context, Theme.ResourcesProvider resourcesProvider, int color1, int color2, int edgeColor) {
+        return new MawLogoView(context, color1, color2);
     }
 
-    public static void setNumber(GLIconTextureView iconView, String number) {
-        Utilities.globalQueue.postRunnable(() -> {
-            final Bitmap mask = SupporterArrowEngraving.createMask(number);
-            AndroidUtilities.runOnUIThread(() -> iconView.mRenderer.setEngraving(mask));
-        });
+    public static void setNumber(MawLogoView iconView, String number) {
+        iconView.setNumber(number);
     }
 
     public void setBadge(int account, long documentId) {
@@ -150,6 +132,116 @@ public class SupporterArrowView extends FrameLayout {
         hsv[1] = Math.min(1f, hsv[1] * saturationScale);
         hsv[2] = Math.min(1f, hsv[2] * valueScale);
         return Color.HSVToColor(Color.alpha(color), hsv);
+    }
+
+    /**
+     * The supporter mark: the MawGram "M" logo with the same accent gradient the old 3D arrow used.
+     * Replaces exteraGram's 3D arrow so the app never shows the exteraGram logo.
+     */
+    public static class MawLogoView extends View {
+
+        private final Paint logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint numberPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path logoPath = buildLogoPath();
+        private final RectF logoBounds = new RectF();
+        private final int color1, color2;
+        private String number;
+        private float animScale = 1f;
+        private float animRotation = 0f;
+        private ValueAnimator enterAnimator;
+
+        MawLogoView(Context context, int color1, int color2) {
+            super(context);
+            this.color1 = color1;
+            this.color2 = color2;
+            numberPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            numberPaint.setTextAlign(Paint.Align.CENTER);
+            numberPaint.setColor(Color.argb(170, 0, 0, 0));
+        }
+
+        private static Path buildLogoPath() {
+            Path p = new Path();
+            p.moveTo(3.2f, 17.8f);
+            p.cubicTo(2.5f, 17.3f, 2.3f, 16.4f, 2.7f, 15.6f);
+            p.lineTo(7.6f, 6.8f);
+            p.cubicTo(8.3f, 5.5f, 10.0f, 5.2f, 11.1f, 6.1f);
+            p.lineTo(12.0f, 6.9f);
+            p.lineTo(12.9f, 6.1f);
+            p.cubicTo(14.0f, 5.2f, 15.7f, 5.5f, 16.4f, 6.8f);
+            p.lineTo(21.3f, 15.6f);
+            p.cubicTo(21.7f, 16.4f, 21.5f, 17.3f, 20.8f, 17.8f);
+            p.cubicTo(20.0f, 18.4f, 18.9f, 18.2f, 18.3f, 17.4f);
+            p.lineTo(14.8f, 12.1f);
+            p.lineTo(12.9f, 13.7f);
+            p.cubicTo(12.4f, 14.2f, 11.6f, 14.2f, 11.1f, 13.7f);
+            p.lineTo(9.2f, 12.1f);
+            p.lineTo(5.7f, 17.4f);
+            p.cubicTo(5.1f, 18.2f, 4.0f, 18.4f, 3.2f, 17.8f);
+            p.close();
+            return p;
+        }
+
+        public void setNumber(String number) {
+            this.number = number;
+            invalidate();
+        }
+
+        public void setStarParticlesView(StarParticlesView particlesView) {
+            // particles are owned by the caller and animated separately
+        }
+
+        public void startEnterAnimation(int rotation, long delay) {
+            if (enterAnimator != null) {
+                enterAnimator.cancel();
+            }
+            animScale = 0.55f;
+            animRotation = rotation;
+            setAlpha(0f);
+            enterAnimator = ValueAnimator.ofFloat(0f, 1f);
+            enterAnimator.setDuration(460);
+            enterAnimator.setStartDelay(Math.max(0L, delay));
+            enterAnimator.setInterpolator(new DecelerateInterpolator(1.6f));
+            enterAnimator.addUpdateListener(a -> {
+                float t = (float) a.getAnimatedValue();
+                animScale = 0.55f + 0.45f * t;
+                animRotation = rotation * (1f - t);
+                setAlpha(Math.min(1f, t * 1.4f));
+                invalidate();
+            });
+            enterAnimator.start();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            final float w = getWidth();
+            final float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+
+            // logo path viewport is 24 x 24 (logo spans x 2.5..21.5, y 5.58..18.15)
+            final float size = Math.min(w, h);
+            final float scale = size * 0.78f / 24f;
+            final float cx = w / 2f;
+            final float cy = h / 2f;
+
+            logoBounds.set(cx - 10f * scale, cy - 7.3f * scale, cx + 10f * scale, cy + 7.3f * scale);
+            logoPaint.setShader(new LinearGradient(0f, logoBounds.top, 0f, logoBounds.bottom, color1, color2, Shader.TileMode.CLAMP));
+
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.rotate(animRotation);
+            canvas.scale(animScale, animScale);
+            canvas.translate(-cx, -cy);
+            canvas.save();
+            canvas.translate(cx - 12f * scale, cy - 11.85f * scale);
+            canvas.scale(scale, scale);
+            canvas.drawPath(logoPath, logoPaint);
+            canvas.restore();
+            if (number != null && !number.isEmpty()) {
+                numberPaint.setTextSize(size * 0.115f);
+                canvas.drawText(number, cx, cy + 5.9f * scale, numberPaint);
+            }
+            canvas.restore();
+        }
     }
 
     private static class BadgeIconView extends View {

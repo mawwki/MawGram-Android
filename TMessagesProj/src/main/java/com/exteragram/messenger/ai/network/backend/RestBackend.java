@@ -268,7 +268,7 @@ public class RestBackend implements Backend {
                 .addHeader("Authorization", "Bearer " + selectedService.getKey())
                 .addHeader("User-Agent", formatUserAgent())
                 .addHeader("HTTP-Referer", "exteragram.app")
-                .addHeader("X-Title", "exteraGram");
+                .addHeader("X-Title", "MawGram");
 
         return requestBuilder.post(body).build();
     }

@@ -31,7 +31,7 @@ public final class AppIcon {
     private static final String AVAILABILITY_WINTER = "winter";
     private static final String AVAILABILITY_MONET = "monet";
 
-    private static final String AUTHOR_SELF = "exteraGram";
+    private static final String AUTHOR_SELF = "MawGram";
 
     public final String id;
     public final String component;
