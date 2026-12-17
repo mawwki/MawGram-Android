@@ -1,0 +1,364 @@
+package com.exteragram.messenger.maw
+
+import org.json.JSONObject
+import org.telegram.messenger.BuildConfig
+import org.telegram.messenger.FileLog
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * MawGram Control API v1 client — the second server, kept independent from MawGift.
+ *
+ * Same security model as [MawGiftApi]: every response is untrusted data, no redirects,
+ * no direct connection fallback, strict field whitelist and bounded strings. Nothing from
+ * the network is ever executed: the client only renders text or performs its own fixed
+ * local refresh routines.
+ */
+object MawControlApi {
+
+    private const val MAX_JSON_BYTES = 128 * 1024
+    private const val MAX_ERROR_BYTES = 16 * 1024
+    private const val MAX_ACTIONS = 16
+    private const val MAX_ACTION_NAME = 64
+    private const val MAX_NOTICE = 500
+    private const val MAX_BANNER = 300
+    private const val MAX_REASON = 1000
+    private const val MAX_FIELD = 256
+
+    private val CONTROL_CHARS = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]")
+    private val BAN_KINDS = setOf("phone", "account")
+
+    data class Ban(val id: Int, val kind: String, val reason: String, val expiresAt: String)
+
+    data class Action(
+        val id: Int,
+        val name: String,
+        val message: String,
+        val bannerText: String,
+        val supported: Boolean
+    )
+
+    data class TelemetryResponse(
+        val code: Int,
+        val deviceToken: String?,
+        val banned: Boolean,
+        val ban: Ban?,
+        val error: String?
+    ) {
+        val ok: Boolean get() = code in 200..299
+    }
+
+    data class StatusResponse(
+        val code: Int,
+        val banned: Boolean,
+        val ban: Ban?,
+        val actions: List<Action>,
+        val error: String?
+    ) {
+        val ok: Boolean get() = code in 200..299
+    }
+
+    data class AckResponse(val code: Int, val error: String?) {
+        val ok: Boolean get() = code in 200..299
+    }
+
+    private data class HttpResult(val code: Int, val body: String?, val error: String?)
+
+    // --- Configuration / fail-closed checks ---
+
+    fun baseUrl(): String = BuildConfig.MAWCONTROL_BASE_URL.trim().trimEnd('/')
+
+    fun baseHost(): String? = try {
+        val u = URL(baseUrl())
+        if (!u.protocol.equals("https", ignoreCase = true)) null else u.host?.lowercase(Locale.US)
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun isPlaceholderHost(host: String?): Boolean {
+        if (host.isNullOrEmpty()) return true
+        val h = host.lowercase(Locale.US)
+        return h == "example.com" || h.endsWith(".example.com") || h == "example.org" || h == "example.net"
+    }
+
+    private fun clientKey(): String = BuildConfig.MAWCONTROL_CLIENT_KEY.trim()
+
+    private fun proxyHost(): String {
+        val own = BuildConfig.MAWCONTROL_PROXY_HOST.trim()
+        return own.ifEmpty { MawGiftPrefs.proxyHost() }
+    }
+
+    private fun proxyPort(): Int {
+        val own = BuildConfig.MAWCONTROL_PROXY_PORT
+        return if (own in 1..65535) own else MawGiftPrefs.proxyPort()
+    }
+
+    private fun proxyType(): Int {
+        val own = BuildConfig.MAWCONTROL_PROXY_TYPE.trim().uppercase(Locale.US)
+        if (own == "SOCKS5" || own == "SOCKS") return MawGiftPrefs.PROXY_TYPE_SOCKS5
+        if (own == "HTTP" || own == "HTTPS") return MawGiftPrefs.PROXY_TYPE_HTTP
+        return MawGiftPrefs.proxyType()
+    }
+
+    private fun proxyUser(): String {
+        val own = BuildConfig.MAWCONTROL_PROXY_USER
+        return own.ifEmpty { MawGiftPrefs.proxyUser() }
+    }
+
+    private fun proxyPass(): String {
+        val own = BuildConfig.MAWCONTROL_PROXY_PASS
+        return own.ifEmpty { MawGiftPrefs.proxyPass() }
+    }
+
+    /** True only with an explicit build-time consent, a real client key, a proxy and a non-placeholder HTTPS host. */
+    @JvmStatic
+    fun isNetworkEnabled(): Boolean {
+        if (!BuildConfig.MAWCONTROL_CONSENT) return false
+        if (clientKey().isEmpty()) return false
+        val host = proxyHost()
+        if (host.isEmpty() || host.contains(' ') || host.contains('/')) return false
+        if (proxyPort() !in 1..65535) return false
+        val apiHost = baseHost() ?: return false
+        return !isPlaceholderHost(apiHost)
+    }
+
+    private fun apiUrl(path: String): URL? {
+        if (!isNetworkEnabled() || !path.startsWith("/")) return null
+        return try {
+            val u = URL(baseUrl() + path)
+            if (!u.protocol.equals("https", ignoreCase = true)) return null
+            if (u.host?.lowercase(Locale.US) != baseHost()) return null
+            if (u.userInfo != null) return null
+            u
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun buildClient(): OkHttpClient? {
+        if (!isNetworkEnabled()) return null
+        return try {
+            val type = if (proxyType() == MawGiftPrefs.PROXY_TYPE_SOCKS5) Proxy.Type.SOCKS else Proxy.Type.HTTP
+            val proxy = Proxy(type, InetSocketAddress(proxyHost(), proxyPort()))
+            val builder = OkHttpClient.Builder()
+                .proxy(proxy)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(35, TimeUnit.SECONDS)
+            val user = proxyUser()
+            if (type == Proxy.Type.HTTP && user.isNotEmpty()) {
+                val pass = proxyPass()
+                builder.proxyAuthenticator { _, response ->
+                    if (response.request.header("Proxy-Authorization") != null) {
+                        null
+                    } else {
+                        response.request.newBuilder()
+                            .header("Proxy-Authorization", Credentials.basic(user, pass))
+                            .build()
+                    }
+                }
+            }
+            builder.build()
+        } catch (t: Throwable) {
+            FileLog.e("MawControlApi: cannot build proxy client", t)
+            null
+        }
+    }
+
+    private fun readLimited(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val r = stream.read(buf)
+            if (r < 0) break
+            total += r
+            if (total > maxBytes) return null
+            out.write(buf, 0, r)
+        }
+        return out.toByteArray()
+    }
+
+    private fun execute(
+        method: String,
+        url: URL,
+        body: String? = null,
+        deviceToken: String? = null,
+        maxBytes: Int = MAX_JSON_BYTES
+    ): HttpResult {
+        val client = buildClient() ?: return HttpResult(-2, null, "disabled")
+        var response: okhttp3.Response? = null
+        try {
+            val builder = Request.Builder()
+                .url(url)
+                .header("X-Client-Key", clientKey())
+            if (!deviceToken.isNullOrEmpty()) builder.header("X-Device-Token", deviceToken)
+            if (method == "GET") {
+                builder.get()
+            } else {
+                val jsonType = "application/json; charset=utf-8".toMediaType()
+                builder.method(method, (body ?: "{}").toRequestBody(jsonType))
+            }
+            response = client.newCall(builder.build()).execute()
+            val code = response.code
+            if (code in 300..399) return HttpResult(code, null, "redirect_blocked")
+            val stream = response.body.byteStream()
+            val limit = if (code in 200..299) maxBytes else MAX_ERROR_BYTES
+            val bytes = stream.use { readLimited(it, limit) }
+                ?: return HttpResult(code, null, "response_too_large")
+            return HttpResult(code, bytes.toString(Charsets.UTF_8), null)
+        } catch (t: Throwable) {
+            // Never log URLs, tokens or bodies.
+            FileLog.e("MawControlApi: request failed (${t.javaClass.simpleName})")
+            return HttpResult(-1, null, "network")
+        } finally {
+            try {
+                response?.close()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** Strips control characters, trims and hard-caps length for every string shown to the user. */
+    fun sanitizeText(input: String, maxLen: Int): String {
+        val cleaned = CONTROL_CHARS.replace(input, "").trim()
+        return if (cleaned.length <= maxLen) cleaned else cleaned.substring(0, maxLen)
+    }
+
+    private fun parseBan(o: JSONObject?): Ban? {
+        o ?: return null
+        val id = o.optInt("id", 0)
+        val kind = o.optString("kind", "").trim().lowercase(Locale.US)
+        if (id <= 0 || kind !in BAN_KINDS) return null
+        val reason = sanitizeText(o.optString("reason", "").orEmpty(), MAX_REASON)
+        val expiresAt = sanitizeText(o.optString("expires_at", "").orEmpty(), 64)
+        return Ban(id, kind, reason, expiresAt)
+    }
+
+    private fun parseAction(o: JSONObject?): Action? {
+        o ?: return null
+        val id = o.optInt("id", 0)
+        if (id <= 0) return null
+        val name = sanitizeText(o.optString("action", "").orEmpty(), MAX_ACTION_NAME)
+            .lowercase(Locale.US)
+        if (name.isEmpty()) return null
+        val payload = o.optJSONObject("payload") ?: JSONObject()
+        var message = ""
+        var bannerText = ""
+        val supported = when (name) {
+            "show_notice" -> {
+                message = sanitizeText(payload.optString("message", "").orEmpty(), MAX_NOTICE)
+                message.isNotEmpty()
+            }
+            "set_banner" -> {
+                bannerText = sanitizeText(payload.optString("text", "").orEmpty(), MAX_BANNER)
+                bannerText.isNotEmpty()
+            }
+            "request_telemetry", "refresh_config" -> true
+            // force_logout, clear_cache, disable_feature and anything unknown are never executed.
+            else -> false
+        }
+        return Action(id, if (supported) name else "unsupported", message, bannerText, supported)
+    }
+
+    // --- Endpoints ---
+
+    fun telemetry(
+        accountId: Long,
+        username: String?,
+        accountName: String?,
+        phone: String?,
+        deviceToken: String?
+    ): TelemetryResponse {
+        val deviceId = MawControlPrefs.deviceId()
+        if (deviceId.length !in 4..128 || accountId !in 1L..9_999_999_999_999L) {
+            return TelemetryResponse(-3, null, false, null, "bad_id")
+        }
+        val url = apiUrl("/v1/telemetry") ?: return TelemetryResponse(-2, null, false, null, "disabled")
+        val payload = JSONObject().apply {
+            put("device_id", deviceId)
+            put("account_id", accountId.toString())
+            val u = sanitizeText(username.orEmpty(), 128)
+            val n = sanitizeText(accountName.orEmpty(), 256)
+            val p = sanitizeText(phone.orEmpty(), 32)
+            if (u.isNotEmpty()) put("username", u)
+            if (n.isNotEmpty()) put("account_name", n)
+            if (p.isNotEmpty()) put("phone", p)
+            val country = sanitizeText(Locale.getDefault().country.orEmpty(), 128)
+            if (country.isNotEmpty()) put("country", country)
+            put("platform", "android")
+            put("app_version", sanitizeText(BuildConfig.VERSION_NAME, 64))
+            put("consent", true)
+        }.toString()
+        val resp = execute("POST", url, payload, deviceToken)
+        if (!resp.error.isNullOrEmpty()) return TelemetryResponse(resp.code, null, false, null, resp.error)
+        if (resp.code !in 200..299) return TelemetryResponse(resp.code, null, false, null, "http_${resp.code}")
+        return try {
+            val obj = JSONObject(resp.body.orEmpty())
+            if (!obj.optBoolean("ok", false)) return TelemetryResponse(resp.code, null, false, null, "api_error")
+            val newToken = if (obj.isNull("device_token")) null else sanitizeText(obj.optString("device_token", ""), 256)
+            val banned = obj.optBoolean("banned", false)
+            val ban = if (banned) parseBan(obj.optJSONObject("ban")) else null
+            TelemetryResponse(resp.code, newToken?.ifEmpty { null }, banned, ban, null)
+        } catch (_: Throwable) {
+            TelemetryResponse(resp.code, null, false, null, "bad_json")
+        }
+    }
+
+    fun status(deviceToken: String): StatusResponse {
+        if (deviceToken.isEmpty()) return StatusResponse(-3, false, null, emptyList(), "no_token")
+        val url = apiUrl("/v1/client/status") ?: return StatusResponse(-2, false, null, emptyList(), "disabled")
+        val resp = execute("GET", url, deviceToken = deviceToken)
+        if (!resp.error.isNullOrEmpty()) return StatusResponse(resp.code, false, null, emptyList(), resp.error)
+        if (resp.code !in 200..299) return StatusResponse(resp.code, false, null, emptyList(), "http_${resp.code}")
+        return try {
+            val obj = JSONObject(resp.body.orEmpty())
+            val banned = obj.optBoolean("banned", false)
+            val ban = if (banned) parseBan(obj.optJSONObject("ban")) else null
+            val actions = ArrayList<Action>()
+            val arr = obj.optJSONArray("actions")
+            if (!banned && arr != null) {
+                for (i in 0 until arr.length().coerceAtMost(MAX_ACTIONS)) {
+                    val action = parseAction(arr.optJSONObject(i))
+                    if (action != null) actions.add(action)
+                }
+            }
+            StatusResponse(resp.code, banned, ban, actions, null)
+        } catch (_: Throwable) {
+            StatusResponse(resp.code, false, null, emptyList(), "bad_json")
+        }
+    }
+
+    fun ack(actionId: Int, ok: Boolean, shown: Boolean = false): AckResponse {
+        if (actionId <= 0) return AckResponse(-3, "bad_id")
+        val url = apiUrl("/v1/client/ack") ?: return AckResponse(-2, "disabled")
+        val payload = JSONObject().apply {
+            put("action_id", actionId)
+            put("status", if (ok) "ok" else "failed")
+            put("result", JSONObject().put("shown", shown))
+        }.toString()
+        val resp = execute("POST", url, payload)
+        if (!resp.error.isNullOrEmpty()) return AckResponse(resp.code, resp.error)
+        if (resp.code !in 200..299) return AckResponse(resp.code, "http_${resp.code}")
+        return try {
+            val obj = JSONObject(resp.body.orEmpty())
+            if (!obj.optBoolean("ok", false)) AckResponse(resp.code, "api_error") else AckResponse(resp.code, null)
+        } catch (_: Throwable) {
+            AckResponse(resp.code, "bad_json")
+        }
+    }
+
+}

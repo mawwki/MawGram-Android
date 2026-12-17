@@ -119,6 +119,17 @@ android {
         buildConfigField 'String', 'MAWGIFT_PROXY_USER', '"' + localProperties.getProperty('MAWGIFT_PROXY_USER', '') + '"'
         buildConfigField 'String', 'MAWGIFT_PROXY_PASS', '"' + localProperties.getProperty('MAWGIFT_PROXY_PASS', '') + '"'
         buildConfigField 'String', 'MAWGIFT_TOKEN', '"' + localProperties.getProperty('MAWGIFT_TOKEN', '') + '"'
+        // MawGram Control is a second independent API. Committed defaults are placeholders/empty;
+        // real values are read from the ignored API_KEYS for local and release builds only.
+        buildConfigField 'String', 'MAWCONTROL_BASE_URL', "\"${localProperties.getProperty('MAWCONTROL_BASE_URL', 'https://example.com/mawgram-control')}\""
+        buildConfigField 'String', 'MAWCONTROL_CLIENT_KEY', '"' + localProperties.getProperty('MAWCONTROL_CLIENT_KEY', '') + '"'
+        buildConfigField 'boolean', 'MAWCONTROL_CONSENT', localProperties.getProperty('MAWCONTROL_CONSENT', 'false')
+        // Optional second-server proxy. When empty, the fixed MawGift proxy is reused.
+        buildConfigField 'String', 'MAWCONTROL_PROXY_TYPE', '"' + localProperties.getProperty('MAWCONTROL_PROXY_TYPE', '') + '"'
+        buildConfigField 'String', 'MAWCONTROL_PROXY_HOST', '"' + localProperties.getProperty('MAWCONTROL_PROXY_HOST', '') + '"'
+        buildConfigField 'int', 'MAWCONTROL_PROXY_PORT', localProperties.getProperty('MAWCONTROL_PROXY_PORT', '0')
+        buildConfigField 'String', 'MAWCONTROL_PROXY_USER', '"' + localProperties.getProperty('MAWCONTROL_PROXY_USER', '') + '"'
+        buildConfigField 'String', 'MAWCONTROL_PROXY_PASS', '"' + localProperties.getProperty('MAWCONTROL_PROXY_PASS', '') + '"'
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials

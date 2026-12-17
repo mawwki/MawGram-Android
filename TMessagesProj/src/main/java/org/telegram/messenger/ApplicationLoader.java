@@ -448,6 +448,8 @@ public class ApplicationLoader extends Application implements Provider {
             MawUpdater.attach();
             // MawGift moderation polling (proxy-only, fail-closed)
             com.exteragram.messenger.maw.MawGiftManager.attach();
+            // Second API server: MawGram Control telemetry/status (proxy-only, fail-closed)
+            com.exteragram.messenger.maw.MawControlManager.attach();
             // Flush the config to disk when the app goes to the background so a pending save is never lost
             MawConfigBackup.attach();
         } catch (Throwable t) {
