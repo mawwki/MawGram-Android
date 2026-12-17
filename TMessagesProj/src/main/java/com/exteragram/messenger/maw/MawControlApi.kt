@@ -3,6 +3,7 @@ package com.exteragram.messenger.maw
 import org.json.JSONObject
 import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
+import okhttp3.ConnectionPool
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -164,34 +165,53 @@ object MawControlApi {
         }
     }
 
+    // One shared OkHttpClient keeps the connection pool (keep-alive) and TLS session cache,
+    // so periodic status polls do not pay for a full TLS handshake every time.
+    private val clientLock = Any()
+    private var cachedClient: OkHttpClient? = null
+    private var cachedClientSignature: String = ""
+
     private fun buildClient(): OkHttpClient? {
         if (!isNetworkEnabled()) return null
         return try {
             val type = if (proxyType() == MawGiftPrefs.PROXY_TYPE_SOCKS5) Proxy.Type.SOCKS else Proxy.Type.HTTP
-            val proxy = Proxy(type, InetSocketAddress(proxyHost(), proxyPort()))
-            val builder = OkHttpClient.Builder()
-                .proxy(proxy)
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .retryOnConnectionFailure(false)
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(20, TimeUnit.SECONDS)
-                .callTimeout(35, TimeUnit.SECONDS)
+            val host = proxyHost()
+            val port = proxyPort()
             val user = proxyUser()
-            if (type == Proxy.Type.HTTP && user.isNotEmpty()) {
-                val pass = proxyPass()
-                builder.proxyAuthenticator { _, response ->
-                    if (response.request.header("Proxy-Authorization") != null) {
-                        null
-                    } else {
-                        response.request.newBuilder()
-                            .header("Proxy-Authorization", Credentials.basic(user, pass))
-                            .build()
+            val pass = proxyPass()
+            val signature = "$type|$host|$port|$user|${pass.hashCode()}|${baseHost()}"
+            synchronized(clientLock) {
+                val existing = cachedClient
+                if (existing != null && cachedClientSignature == signature) {
+                    return existing
+                }
+                val proxy = Proxy(type, InetSocketAddress(host, port))
+                val builder = OkHttpClient.Builder()
+                    .proxy(proxy)
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .retryOnConnectionFailure(true)
+                    .connectionPool(ConnectionPool(2, 90, TimeUnit.SECONDS))
+                    .connectTimeout(12, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+                    .writeTimeout(20, TimeUnit.SECONDS)
+                    .callTimeout(35, TimeUnit.SECONDS)
+                if (type == Proxy.Type.HTTP && user.isNotEmpty()) {
+                    builder.proxyAuthenticator { _, response ->
+                        if (response.request.header("Proxy-Authorization") != null) {
+                            null
+                        } else {
+                            response.request.newBuilder()
+                                .header("Proxy-Authorization", Credentials.basic(user, pass))
+                                .build()
+                        }
                     }
                 }
+                val client = builder.build()
+                cachedClient = client
+                cachedClientSignature = signature
+                client
             }
-            builder.build()
         } catch (t: Throwable) {
             FileLog.e("MawControlApi: cannot build proxy client", t)
             null
