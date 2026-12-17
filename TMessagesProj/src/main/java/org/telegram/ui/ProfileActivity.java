@@ -162,6 +162,7 @@ import com.exteragram.messenger.profilecolor.ProfilePhotoFade;
 import com.exteragram.messenger.regdate.RegDateController;
 import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawLiteGram;
+import com.exteragram.messenger.maw.MawOfficialChannel;
 import com.exteragram.messenger.maw.ui.MawMainPreferencesActivity;
 import com.exteragram.messenger.preferences.MainPreferencesActivity;
 import com.exteragram.messenger.preferences.utils.SettingsRegistry;
@@ -437,6 +438,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerificationDrawable;
     private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable badgeDrawable;
     private Drawable verifiedCheckDrawable;
+    private Drawable officialVerifiedCrossfadeDrawable;
     private CrossfadeDrawable verifiedCrossfadeDrawable;
     private CrossfadeDrawable premiumCrossfadeDrawable;
     private ScamDrawable scamDrawable;
@@ -12018,6 +12020,25 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return lockIconDrawable;
     }
 
+    private Drawable getOfficialCrossfadeDrawable() {
+        if (officialVerifiedCrossfadeDrawable == null) {
+            Drawable area = MawOfficialChannel.officialBadgeArea();
+            Drawable check = MawOfficialChannel.officialBadgeCheck();
+            Drawable profile = MawOfficialChannel.officialBadgeProfile();
+            if (area == null || check == null) {
+                return getVerifiedCrossfadeDrawable();
+            }
+            if (profile == null) {
+                profile = ContextCompat.getDrawable(getParentActivity(), R.drawable.verified_profile);
+            }
+            officialVerifiedCrossfadeDrawable = new CrossfadeDrawable(
+                    new CombinedDrawable(area, check),
+                    profile
+            );
+        }
+        return officialVerifiedCrossfadeDrawable;
+    }
+
     private Drawable getVerifiedCrossfadeDrawable() {
         if (verifiedCrossfadeDrawable == null) {
             verifiedDrawable = Theme.profile_verifiedDrawable.getConstantState().newDrawable().mutate();
@@ -12391,8 +12412,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     statusIcons.add(getScamDrawable(user.scam ? 0 : 1));
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.ScamMessage);
                 }
-                if (user.verified) {
-                    statusIcons.add(getVerifiedCrossfadeDrawable());
+                if (user.verified || MawOfficialChannel.isOfficial(user)) {
+                    statusIcons.add(MawOfficialChannel.isOfficial(user) ? getOfficialCrossfadeDrawable() : getVerifiedCrossfadeDrawable());
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                 }
                 if (badge != null) {
@@ -12439,7 +12460,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 rightIconIsStatus = hasStatus;
                 rightIconIsPremium = !hasStatus && isPremium && badge == null;
 
-                if (leftIcon == null && currentEncryptedChat == null && user.bot_verification_icon != 0) {
+                if (MawOfficialChannel.hasRoleIcon(user.id)) {
+                    nameTextView.setLeftDrawableOutside(false);
+                    leftIcon = MawOfficialChannel.newRoleIconDrawable(user.id);
+                } else if (leftIcon == null && currentEncryptedChat == null && user.bot_verification_icon != 0) {
                     nameTextView.setLeftDrawableOutside(true);
                     leftIcon = getBotVerificationDrawable(user.bot_verification_icon, false);
                 } else {
@@ -12526,6 +12550,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         nameTextView.setRightDrawableOnClick(v -> onClick.run());
                     } else {
                         nameTextView.setRightDrawable2OnClick(v -> onClick.run());
+                    }
+                }
+
+                if (MawOfficialChannel.isOfficial(user)) {
+                    Drawable officialDrawable = getOfficialCrossfadeDrawable();
+                    if (rightDrawable1 == officialDrawable) {
+                        nameTextView.setRightDrawableOnClick(v -> MawOfficialChannel.showOfficialBulletin(ProfileActivity.this, true));
+                    } else if (rightDrawable2 == officialDrawable) {
+                        nameTextView.setRightDrawable2OnClick(v -> MawOfficialChannel.showOfficialBulletin(ProfileActivity.this, true));
                     }
                 }
             }
@@ -12716,8 +12749,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     statusIcons.add(getScamDrawable(chat.scam ? 0 : 1));
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.ScamMessage);
                 }
-                if (chat.verified) {
-                    statusIcons.add(getVerifiedCrossfadeDrawable());
+                if (chat.verified || MawOfficialChannel.isOfficial(chat)) {
+                    statusIcons.add(MawOfficialChannel.isOfficial(chat) ? getOfficialCrossfadeDrawable() : getVerifiedCrossfadeDrawable());
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                 }
                 if (badge != null) {
@@ -12770,6 +12803,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         nameTextView.setRightDrawableOnClick(v -> {
                             Browser.openUrl(getContext(), "https://" + getMessagesController().linkPrefix + "/nft/" + slug);
                         });
+                    }
+                }
+
+                if (MawOfficialChannel.isOfficial(chat)) {
+                    Drawable officialDrawable = getOfficialCrossfadeDrawable();
+                    if (rightDrawable1 == officialDrawable) {
+                        nameTextView.setRightDrawableOnClick(v -> MawOfficialChannel.showOfficialBulletin(ProfileActivity.this));
+                    } else if (rightDrawable2 == officialDrawable) {
+                        nameTextView.setRightDrawable2OnClick(v -> MawOfficialChannel.showOfficialBulletin(ProfileActivity.this));
                     }
                 }
 

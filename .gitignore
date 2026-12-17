@@ -44,3 +44,5 @@ API_KEYS*
 **.project
 **/.settings
 **.classpath
+
+.workbuddy-ai/

@@ -10,6 +10,7 @@ package org.telegram.ui.Cells;
 
 import com.exteragram.messenger.maw.MawAvatarShapes;
 import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawOfficialChannel;
 import com.exteragram.messenger.maw.MawStreamer;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -699,6 +700,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private StaticLayout mentionLayout;
 
     private boolean drawVerified;
+    private boolean drawOfficialVerified;
+    private boolean drawMawRoleIcon;
+    private Drawable mawRoleIconDrawable;
     private boolean drawBotVerified;
     private boolean drawBadge;
     private boolean drawPremium;
@@ -1379,6 +1383,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
         drawNameLock = false;
         drawVerified = false;
+        drawOfficialVerified = false;
+        drawMawRoleIcon = false;
+        mawRoleIconDrawable = null;
         drawBotVerified = false;
         drawBadge = false;
         drawPremium = false;
@@ -1594,7 +1601,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             emojiStatus.set(badge.getDocumentId(), false);
                             emojiStatus.setParticles(true, false);
                         } else {
-                            drawVerified = !forbidVerified && chat.verified;
+                            drawVerified = !forbidVerified && (chat.verified || MawOfficialChannel.isOfficial(chat));
+                            drawOfficialVerified = drawVerified && MawOfficialChannel.isOfficial(chat);
                             drawBotVerified = !forbidVerified && chat.bot_verification_icon != 0;
                         }
                     } else if (user != null) {
@@ -1606,8 +1614,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             drawScam = 2;
                             Theme.dialogs_fakeDrawable.checkText();
                         } else {
-                            drawVerified = !forbidVerified && user.verified;
+                            drawVerified = !forbidVerified && (user.verified || MawOfficialChannel.isOfficial(user));
+                            drawOfficialVerified = drawVerified && MawOfficialChannel.isOfficial(user);
                             drawBotVerified = !forbidVerified && !UserObject.isUserSelf(user) && user.bot_verification_icon != 0;
+                            drawMawRoleIcon = !UserObject.isUserSelf(user) && MawOfficialChannel.hasRoleIcon(user.id);
+                            mawRoleIconDrawable = drawMawRoleIcon ? MawOfficialChannel.newRoleIconDrawable(user.id) : null;
                         }
                         var badge = BadgesController.INSTANCE.getBadge(user);
                         var secondaryBadge = BadgesController.INSTANCE.getSecondaryBadge(user);
@@ -2558,6 +2569,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (drawBotVerified) {
             nameWidth -= dp(21);
         }
+        if (drawMawRoleIcon) {
+            nameWidth -= dp(21);
+        }
         if (namePaddingEnd > 0) {
             nameWidth -= namePaddingEnd;
             if (LocaleController.isRTL) {
@@ -3026,6 +3040,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (drawBotVerified) {
                     nameLeft += dp(21);
                 }
+                if (drawMawRoleIcon) {
+                    nameLeft += dp(21);
+                }
                 if (nameLayoutEllipsizeByGradient) {
                     widthpx = Math.min(nameWidth, widthpx);
                 }
@@ -3129,6 +3146,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     }
                 }
                 if (drawBotVerified) {
+                    nameLeft += dp(21);
+                }
+                if (drawMawRoleIcon) {
                     nameLeft += dp(21);
                 }
                 if ((dialogMuted || true) || drawUnmute || drawVerified || drawPremium || drawBadge || drawScam != 0) {
@@ -4723,6 +4743,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 lastStatusDrawableParams = (this.drawClock ? 1 : 0) +  (this.drawCheck1 ? 2 : 0) + (this.drawCheck2 ? 4 : 0);
             }
 
+            if (drawMawRoleIcon) {
+                int y = dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 12.5f : 15.5f);
+                if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
+                    y -= dp(9);
+                }
+                if (mawRoleIconDrawable != null) {
+                    int x = nameLeft - dp(17 + 2) - (drawBotVerified ? dp(21) : 0);
+                    setDrawableBounds(mawRoleIconDrawable, x, y + dp(-1));
+                    mawRoleIconDrawable.draw(canvas);
+                }
+            }
             if (drawBotVerified) {
                 int y = dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 12.5f : 15.5f);
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
@@ -4807,10 +4838,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
                     y -= dp(9);
                 }
-                setDrawableBounds(Theme.dialogs_verifiedDrawable, nameMuteLeft - dp(1), y);
-                setDrawableBounds(Theme.dialogs_verifiedCheckDrawable, nameMuteLeft - dp(1), y);
-                Theme.dialogs_verifiedDrawable.draw(canvas);
-                Theme.dialogs_verifiedCheckDrawable.draw(canvas);
+                Drawable verifiedArea = drawOfficialVerified ? MawOfficialChannel.officialBadgeArea() : Theme.dialogs_verifiedDrawable;
+                Drawable verifiedCheck = drawOfficialVerified ? MawOfficialChannel.officialBadgeCheck() : Theme.dialogs_verifiedCheckDrawable;
+                if (verifiedArea == null) verifiedArea = Theme.dialogs_verifiedDrawable;
+                if (verifiedCheck == null) verifiedCheck = Theme.dialogs_verifiedCheckDrawable;
+                setDrawableBounds(verifiedArea, nameMuteLeft - dp(1), y);
+                setDrawableBounds(verifiedCheck, nameMuteLeft - dp(1), y);
+                verifiedArea.draw(canvas);
+                verifiedCheck.draw(canvas);
             } else if (drawPremium || drawBadge) {
                 int y = dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 12.5f : 15.5f);
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {

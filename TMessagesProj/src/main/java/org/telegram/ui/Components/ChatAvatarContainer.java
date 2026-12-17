@@ -73,6 +73,7 @@ import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 
 import com.exteragram.messenger.api.dto.BadgeDTO;
+import com.exteragram.messenger.maw.MawOfficialChannel;
 import com.exteragram.messenger.utils.ui.ChatHeaderUiHelper;
 
 public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.Target, NotificationCenter.NotificationCenterDelegate, Theme.Colorable {
@@ -1012,6 +1013,12 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     public void setTitle(CharSequence value, boolean scam, boolean fake, boolean verified, boolean premium, BadgeDTO badge, TLRPC.EmojiStatus emojiStatus, boolean animated) {
+        setTitle(value, scam, fake, verified, premium, badge, emojiStatus, animated, false);
+    }
+
+    public void setTitle(CharSequence value, boolean scam, boolean fake, boolean verified, boolean premium, BadgeDTO badge, TLRPC.EmojiStatus emojiStatus, boolean animated, boolean official) {
+        titleTextView.setRightDrawableOnClick(null);
+        titleTextView.setRightDrawable2OnClick(null);
         if (value != null) {
             value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);
         }
@@ -1051,7 +1058,18 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             rightDrawable2ContentDescription = getString(R.string.ScamMessage);
             rightDrawableIsScamOrVerified = true;
         }
-        if (verified) {
+        Drawable officialDrawable = null;
+        if (official) {
+            Drawable area = MawOfficialChannel.officialBadgeArea();
+            Drawable check = MawOfficialChannel.officialBadgeCheck();
+            if (area != null && check != null) {
+                officialDrawable = new CombinedDrawable(area, check);
+                statusIcons.add(officialDrawable);
+                rightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
+                rightDrawableIsScamOrVerified = true;
+            }
+        }
+        if (verified && officialDrawable == null) {
             if (verifiedBackground == null) {
                 verifiedBackground = ContextCompat.getDrawable(ApplicationLoader.applicationContext, R.drawable.verified_area).mutate();
                 verifiedCheck = ContextCompat.getDrawable(ApplicationLoader.applicationContext, R.drawable.verified_check).mutate();
@@ -1114,6 +1132,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
         titleTextView.setRightDrawable(drawable1);
         titleTextView.setRightDrawable2(drawable2);
+        if (official && officialDrawable != null) {
+            if (drawable1 == officialDrawable) {
+                titleTextView.setRightDrawableOnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && parentFragment.getCurrentChat() == null && parentFragment.getCurrentUser() != null));
+            } else if (drawable2 == officialDrawable) {
+                titleTextView.setRightDrawable2OnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && parentFragment.getCurrentChat() == null && parentFragment.getCurrentUser() != null));
+            }
+        }
         checkActionBar(animated);
     }
 
