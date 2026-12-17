@@ -34,7 +34,9 @@ import java.util.TimeZone
 object MawUpdater {
 
     private const val RELEASES_API = "https://api.github.com/repos/mawwki/MawGram-Android/releases"
-    private const val DEFAULT_APP_TAG = "v1.0.0"
+    /** Release tag baked into this build (gradle.properties MAW_RELEASE_TAG); "" in legacy builds. */
+    private val bakedTag: String
+        get() = BuildConfig.MAW_RELEASE_TAG.trim()
 
     data class ReleaseInfo(
         val tag: String,
@@ -46,10 +48,18 @@ object MawUpdater {
         val newer: Boolean
     )
 
+    /**
+     * The version installed on this device: the tag baked into the APK (or the newer of it and the tag saved
+     * by a previous in-app update). Comparing against a baked tag means a fresh install from a GitHub APK
+     * already knows its own release and is never offered the very same version again.
+     */
     @JvmStatic
     fun currentTag(): String {
         val saved = MawConfig.stringValue("maw_installed_tag").trim()
-        return saved.ifEmpty { DEFAULT_APP_TAG }
+        val baked = bakedTag
+        if (saved.isEmpty()) return baked
+        if (baked.isEmpty()) return saved
+        return if (isNewerTag(baked, saved)) baked else saved
     }
 
     @JvmStatic
@@ -362,7 +372,6 @@ object MawUpdater {
                     AndroidUtilities.runOnUIThread { onDone(null, "Ошибка проверки SHA-256!") }
                     return@postRunnable
                 }
-                MawConfig.setString("maw_installed_tag", release.tag)
                 AndroidUtilities.runOnUIThread { onDone(outFile, null) }
             } catch (e: Throwable) {
                 FileLog.e("MawUpdater download error", e)
@@ -422,7 +431,8 @@ object MawUpdater {
                 .setTitle(title)
                 .setMessage(rel.notes.ifEmpty { "Обновление MawGram ${rel.tag}" })
                 .setNegativeButton("Закрыть", null)
-            if (rel.apkUrl != null) {
+            // never offer to install the release that is already running
+            if (rel.newer && rel.apkUrl != null) {
                 builder.setPositiveButton("Скачать и установить") { _, _ ->
                     startDownloadAndInstall(activity, rel)
                 }
@@ -453,12 +463,13 @@ object MawUpdater {
      * published before this APK was installed is not an update.
      */
     private fun isNewerThanInstalled(tag: String, publishedAt: String): Boolean {
-        val saved = MawConfig.stringValue("maw_installed_tag").trim()
-        if (saved.isNotEmpty()) return isNewerTag(tag, saved)
+        val local = currentTag()
+        if (local.isNotEmpty()) return isNewerTag(tag, local)
+        // legacy fallback for builds without a baked tag: compare the release publish time with install time
         val published = parseGithubTime(publishedAt)
         val installedAt = installedAtMs()
         if (published > 0L && installedAt > 0L) return published > installedAt
-        return isNewerTag(tag, DEFAULT_APP_TAG)
+        return false
     }
 
     private fun parseGithubTime(iso: String): Long {
