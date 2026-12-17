@@ -6,20 +6,27 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import org.telegram.messenger.AndroidUtilities.dpf2
 import org.telegram.messenger.FileLog
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -68,7 +75,15 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         var laugh: Float = 0f,
         var full: Float = 0f,
         var say: String = "",
-        var sayLeft: Float = 0f
+        var sayLeft: Float = 0f,
+        // Ping-pong match state: the game drives x / fy directly while the cat is frozen (held)
+        var gameScale: Float = 1f,
+        var returning: Boolean = false,
+        var returnT: Float = 0f,
+        var returnDur: Float = 0.8f,
+        var gameFromX: Float = 0f,
+        var gameFromY: Float = 0f,
+        var cheer: Float = 0f
     ) {
         fun isFree(): Boolean = held || flying
     }
@@ -189,6 +204,58 @@ class MawCatsOnComposerView(context: Context) : View(context) {
     private var scenesEnabled = true
     private var interactionsEnabled = true
 
+    // ---- Ping-pong mini game state ----
+    private enum class PingPhase { IDLE, INTRO, COUNTDOWN, PLAY, POINT, OVER }
+
+    private var pingEnabled = true
+    private var pingPhase = PingPhase.IDLE
+    private var pingT = 0f
+    private var pingOpp = -1
+    private var pingPlayerScore = 0
+    private var pingOppScore = 0
+    private var pingBallX = 0f
+    private var pingBallY = 0f
+    private var pingBallVx = 0f
+    private var pingBallVy = 0f
+    private var pingPlayerX = 0f
+    private var pingPlayerTargetX = 0f
+    private var pingOppX = 0f
+    private var pingDragging = false
+    private var pingCountdownDur = 3.2f
+    private var pingServeDir = 1f
+    private var pingPointByPlayer = false
+    private var pingResultWin = false
+    private var pingRally = 0
+    private var pingAiError = 0f
+    private var pingPlayerHit = 0f
+    private var pingOppHit = 0f
+    private var pingFlash = 0f
+    private var pingSide = IntArray(0)
+    private var pingSlotIndex = IntArray(0)
+    private var pingSideCount = IntArray(2)
+    private val pingCloseRect = RectF()
+    private val pingAgainRect = RectF()
+    private val pingQuitRect = RectF()
+
+    private val tableFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tableStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val tableRectF = RectF()
+    private val uiRectF = RectF()
+    private val arcRectF = RectF()
+    private val uiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val bigTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val pingSlotTmp = FloatArray(2)
+
     private val configListener = MawConfig.ChangeListener { key ->
         if (key.startsWith("cats_")) {
             post { reloadConfig() }
@@ -248,6 +315,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         MawConfig.removeListener(configListener)
+        if (pingPhase != PingPhase.IDLE) cancelPingPong()
         super.onDetachedFromWindow()
     }
 
@@ -259,6 +327,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
     }
 
     fun reloadConfig() {
+        if (pingPhase != PingPhase.IDLE) cancelPingPong()
         val scope = MawConfig.intValue("cats_scope").coerceIn(0, 2)
         val scopeOk = when {
             scope == 0 || dialogId == 0L -> true
@@ -279,6 +348,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         direction = MawConfig.intValue("cats_direction").coerceIn(0, 2)
         scenesEnabled = MawConfig.boolValue("cats_scenes")
         interactionsEnabled = MawConfig.boolValue("cats_interactions")
+        pingEnabled = MawConfig.boolValue("cats_pingpong")
 
         if (enabled) {
             rebuildCats()
@@ -431,6 +501,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (pingPhase != PingPhase.IDLE) return handlePingTouch(event)
         if (!interactionsEnabled || visibility != VISIBLE) return false
         val now = SystemClock.uptimeMillis()
         when (event.actionMasked) {
@@ -535,6 +606,11 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         val w = width.toFloat()
         if (w <= 0f) return
 
+        if (pingPhase != PingPhase.IDLE) {
+            tickPingPong(dt)
+            return
+        }
+
         // Pet / stroke check
         if (grabbed in cats.indices && !dragging) {
             val cat = cats[grabbed]
@@ -549,6 +625,37 @@ class MawCatsOnComposerView(context: Context) : View(context) {
                     nextHeart = 0.35f
                     heartAt(cat.x + (rng.nextFloat() - 0.5f) * cat.h * 0.6f, centreY(cat) - cat.h * 0.6f, rng.nextFloat() < 0.3f)
                 }
+            }
+            // Holding a cat still for 5 seconds starts a ping-pong match against it
+            if (pingEnabled && grabbed in cats.indices && !dragging) {
+                val heldSeconds = (SystemClock.uptimeMillis() - downMs) / 1000f
+                if (heldSeconds >= PING_HOLD_SECONDS) {
+                    startPingPong(grabbed)
+                    return
+                }
+            }
+        }
+
+        // Cats running back to the composer after a ping-pong match
+        for (cat in cats) {
+            if (!cat.returning) continue
+            cat.returnT += dt
+            val p = (cat.returnT / cat.returnDur).coerceIn(0f, 1f)
+            val e = p * p * (3f - 2f * p)
+            val walkLift = abs(sin(cat.phase * PI)).toFloat() * cat.h * 0.12f
+            val targetY = groundY(cat.tx) - walkLift - cat.h * 0.46f
+            cat.x = cat.gameFromX + (cat.tx - cat.gameFromX) * e
+            cat.fy = cat.gameFromY + (targetY - cat.gameFromY) * e - sin(p * PI).toFloat() * dpf2(34f)
+            cat.phase += dt * 9f
+            if (p >= 1f) {
+                cat.returning = false
+                cat.held = false
+                cat.x = cat.tx
+                cat.fy = targetY
+                cat.rest = 0.2f
+                cat.phase = rng.nextFloat()
+                cat.dir = if (rng.nextBoolean()) 1 else -1
+                dustAt(cat.x, groundY(cat.x))
             }
         }
 
@@ -566,6 +673,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
             if (cat.blush > 0f) cat.blush = max(0f, cat.blush - dt * 0.25f)
             if (cat.laugh > 0f) cat.laugh = max(0f, cat.laugh - dt)
             if (cat.full > 0f) cat.full = max(0f, cat.full - dt)
+            if (cat.cheer > 0f) cat.cheer = max(0f, cat.cheer - dt)
 
             // Smooth spring squash/stretch recovery toward (1, 1)
             val recover = min(1f, dt * 11f)
@@ -641,7 +749,10 @@ class MawCatsOnComposerView(context: Context) : View(context) {
             ti--
         }
 
-        // Particles
+        tickParticles(dt)
+    }
+
+    private fun tickParticles(dt: Float) {
         var pi = parts.size - 1
         while (pi >= 0) {
             val pt = parts[pi]
@@ -858,6 +969,18 @@ class MawCatsOnComposerView(context: Context) : View(context) {
 
         tick(dt)
 
+        if (pingPhase != PingPhase.IDLE) {
+            drawPingTable(canvas)
+            if (pingPhase == PingPhase.OVER) drawPingDim(canvas)
+            drawCats(canvas)
+            drawPingUi(canvas)
+            drawParticles(canvas)
+            if (isAttachedToWindow && visibility == VISIBLE && isShown) {
+                postInvalidateOnAnimation()
+            }
+            return
+        }
+
         // Subtle wavy composer baseline drawn with the EXACT same groundY(x) equation as the cats!
         if (waveAmpMul > 0.01f && width > 0) {
             wavePath.rewind()
@@ -872,12 +995,40 @@ class MawCatsOnComposerView(context: Context) : View(context) {
             canvas.drawPath(wavePath, wavePaint)
         }
 
+        drawCats(canvas)
+
+        // Treats (fish)
+        for (tr in treats) {
+            canvas.save()
+            canvas.translate(tr.x, tr.y)
+            canvas.rotate(tr.turn * 57.3f)
+            canvas.scale(dpf2(11f), dpf2(11f))
+            shapePaint.color = Color.rgb(0xFF, 0xB8, 0x6C)
+            canvas.drawPath(fishPath, shapePaint)
+            canvas.restore()
+        }
+
+        drawParticles(canvas)
+        drawHoldHint(canvas, now)
+
+        if (isAttachedToWindow && visibility == VISIBLE && isShown) {
+            val highFreq = grabbed >= 0 || treats.isNotEmpty() || parts.isNotEmpty() ||
+                cats.any { it.flying || it.air >= 0f || it.returning }
+            if (highFreq) {
+                postInvalidateOnAnimation()
+            } else {
+                postInvalidateDelayed(32L)
+            }
+        }
+    }
+
+    private fun drawCats(canvas: Canvas) {
         spritePaint.alpha = (opacity * 255f).roundToInt().coerceIn(25, 255)
         for (cat in cats) {
             val bmp = sprites[cat.skinIndex.coerceIn(0, 2)] ?: continue
             val aspect = bmp.width.toFloat() / max(1, bmp.height).toFloat()
-            val cw = cat.h * aspect
-            val ch = cat.h
+            val ch = cat.h * cat.gameScale
+            val cw = ch * aspect
             val cy = centreY(cat)
             val slopeDeg = if (cat.air < 0f && !cat.isFree()) {
                 (atan(slope(cat.x).toDouble()) * 180.0 / PI).toFloat() * 0.65f
@@ -905,19 +1056,9 @@ class MawCatsOnComposerView(context: Context) : View(context) {
                 canvas.drawText(cat.say, cat.x, by, textPaint)
             }
         }
+    }
 
-        // Treats (fish)
-        for (tr in treats) {
-            canvas.save()
-            canvas.translate(tr.x, tr.y)
-            canvas.rotate(tr.turn * 57.3f)
-            canvas.scale(dpf2(11f), dpf2(11f))
-            shapePaint.color = Color.rgb(0xFF, 0xB8, 0x6C)
-            canvas.drawPath(fishPath, shapePaint)
-            canvas.restore()
-        }
-
-        // Particles & hearts
+    private fun drawParticles(canvas: Canvas) {
         for (pt in parts) {
             val a = (pt.life / max(0.05f, pt.maxLife)).coerceIn(0f, 1f)
             shapePaint.color = MawGlass.withAlphaF(pt.color, a)
@@ -931,18 +1072,759 @@ class MawCatsOnComposerView(context: Context) : View(context) {
                 canvas.drawCircle(pt.x, pt.y, pt.size, shapePaint)
             }
         }
+    }
 
-        if (isAttachedToWindow && visibility == VISIBLE && isShown) {
-            val highFreq = grabbed >= 0 || treats.isNotEmpty() || parts.isNotEmpty() || cats.any { it.flying || it.air >= 0f }
-            if (highFreq) {
-                postInvalidateOnAnimation()
+    // ---------------------------------------------------------------- Ping-pong mini game
+
+    private fun pingTableRect(out: RectF) {
+        val w = width.toFloat()
+        val top = dpf2(98f) + dpf2(40f)
+        val bottom = (groundBaseY - dpf2(12f))
+            .coerceAtLeast(top + dpf2(220f))
+            .coerceAtMost(height.toFloat() - dpf2(6f))
+        val side = dpf2(48f).coerceAtMost(w * 0.16f)
+        out.set(side, top, w - side, bottom)
+    }
+
+    private fun pingScoreY(): Float = dpf2(98f) + dpf2(17f)
+
+    private fun pingCloseCenter(tr: RectF, out: RectF) {
+        val r = dpf2(18f)
+        val cx = tr.right - r - dpf2(2f)
+        val cy = pingScoreY()
+        out.set(cx - r, cy - r, cx + r, cy + r)
+    }
+
+    private fun slotPos(i: Int, tr: RectF, out: FloatArray) {
+        val side = if (i in pingSide.indices) pingSide[i] else -1
+        if (side < 0) {
+            out[0] = (tr.left + tr.right) * 0.5f
+            out[1] = tr.top + dpf2(36f)
+            return
+        }
+        val count = pingSideCount[side]
+        val idx = pingSlotIndex[i]
+        val inset = dpf2(21f)
+        val x = if (side == 0) inset else width.toFloat() - inset
+        val topY = tr.top + dpf2(76f)
+        val botY = tr.bottom - dpf2(76f)
+        val y = if (count <= 1) (topY + botY) * 0.5f else topY + (botY - topY) * idx / (count - 1).toFloat()
+        out[0] = x
+        out[1] = y
+    }
+
+    private fun startPingPong(oppIdx: Int) {
+        if (!pingEnabled || oppIdx !in cats.indices || width <= 0) return
+        syncGroundBase()
+        val tr = tableRectF
+        pingTableRect(tr)
+        scene.kind = SceneKind.NONE
+        treats.clear()
+        pingPhase = PingPhase.INTRO
+        pingT = 0f
+        pingOpp = oppIdx
+        pingPlayerScore = 0
+        pingOppScore = 0
+        pingRally = 0
+        pingResultWin = false
+        pingFlash = 0f
+        pingDragging = false
+        pingPlayerHit = 0f
+        pingOppHit = 0f
+        val cx = (tr.left + tr.right) * 0.5f
+        // spectators split between the left and right screen edges
+        pingSide = IntArray(cats.size) { -1 }
+        pingSlotIndex = IntArray(cats.size)
+        pingSideCount = IntArray(2)
+        val others = cats.indices.filter { it != oppIdx }
+        val leftCount = (others.size + 1) / 2
+        for ((k, idx) in others.withIndex()) {
+            val side = if (k < leftCount) 0 else 1
+            pingSide[idx] = side
+            pingSlotIndex[idx] = pingSideCount[side]++
+        }
+        for ((i, c) in cats.withIndex()) {
+            val curX = c.x
+            val curY = centreY(c)
+            c.held = true
+            c.flying = false
+            c.busy = false
+            c.air = -1f
+            c.rest = 0f
+            c.still = false
+            c.angle = 0f
+            c.sx = 1f
+            c.sy = 1f
+            c.cheer = 0f
+            c.laugh = 0f
+            c.sayLeft = 0f
+            c.gameFromX = curX
+            c.gameFromY = curY
+            c.x = curX
+            c.fy = curY
+            c.gameScale = if (i == oppIdx) 1.3f else 1f
+            slotPos(i, tr, pingSlotTmp)
+            c.dir = if (pingSlotTmp[0] >= curX) 1 else -1
+        }
+        pingPlayerX = cx
+        pingPlayerTargetX = cx
+        pingOppX = cx
+        pingBallX = cx
+        pingBallY = (tr.top + tr.bottom) * 0.5f
+        pingBallVx = 0f
+        pingBallVy = 0f
+        grabbed = -1
+        dragging = false
+        stroking = false
+        say(cats[oppIdx], "Пинг-понг!", 1.4f)
+        MawBassSounds.play(MawBassSounds.Sound.OPEN)
+        postInvalidateOnAnimation()
+    }
+
+    private fun restartMatch() {
+        val tr = tableRectF
+        pingTableRect(tr)
+        pingPlayerScore = 0
+        pingOppScore = 0
+        pingResultWin = false
+        pingPhase = PingPhase.COUNTDOWN
+        pingT = 0f
+        pingBallVx = 0f
+        pingBallVy = 0f
+        pingFlash = 0f
+        pingPlayerX = (tr.left + tr.right) * 0.5f
+        pingPlayerTargetX = pingPlayerX
+        val oc = cats.getOrNull(pingOpp)
+        if (oc != null) {
+            oc.sayLeft = 0f
+            oc.laugh = 0f
+        }
+        prepareServe(true)
+        postInvalidateOnAnimation()
+    }
+
+    private fun prepareServe(initial: Boolean) {
+        val tr = tableRectF
+        pingTableRect(tr)
+        pingBallX = (tr.left + tr.right) * 0.5f
+        pingBallY = (tr.top + tr.bottom) * 0.5f
+        pingBallVx = 0f
+        pingBallVy = 0f
+        pingRally = 0
+        pingAiError = 0f
+        pingCountdownDur = if (initial) 3.2f else 1.15f
+        pingServeDir = if (rng.nextBoolean()) 1f else -1f
+        val minX = tr.left + dpf2(50f)
+        val maxX = tr.right - dpf2(50f)
+        pingPlayerTargetX = pingPlayerTargetX.coerceIn(minX, maxX)
+        pingOppX = ((tr.left + tr.right) * 0.5f).coerceIn(minX, maxX)
+    }
+
+    private fun launchBall() {
+        val ang = (rng.nextFloat() - 0.5f) * 0.55f
+        val speed = dpf2(430f)
+        pingBallVx = sin(ang) * speed
+        pingBallVy = cos(ang) * speed * pingServeDir
+    }
+
+    private fun endPingPong() {
+        if (pingPhase == PingPhase.IDLE) return
+        pingPhase = PingPhase.IDLE
+        pingT = 0f
+        pingOpp = -1
+        pingDragging = false
+        val w = max(1f, width.toFloat())
+        for ((i, c) in cats.withIndex()) {
+            c.gameScale = 1f
+            c.gameFromX = c.x
+            c.gameFromY = c.fy
+            c.returning = true
+            c.returnT = 0f
+            c.returnDur = 0.7f + rng.nextFloat() * 0.35f
+            c.tx = w * (0.12f + 0.76f * (i + 0.5f) / max(1, cats.size))
+            c.dir = if (c.tx >= c.x) 1 else -1
+            c.held = true
+            c.flying = false
+            c.angle = 0f
+            c.sx = 1f
+            c.sy = 1f
+            c.rest = 0f
+            c.air = -1f
+            c.still = false
+            c.busy = false
+            c.sayLeft = 0f
+            c.cheer = 0f
+            c.laugh = 0f
+            c.phase = rng.nextFloat()
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private fun cancelPingPong() {
+        if (pingPhase == PingPhase.IDLE) return
+        pingPhase = PingPhase.IDLE
+        pingT = 0f
+        pingOpp = -1
+        pingDragging = false
+        for (c in cats) {
+            c.held = false
+            c.flying = false
+            c.busy = false
+            c.returning = false
+            c.gameScale = 1f
+            c.cheer = 0f
+            c.angle = 0f
+            c.sx = 1f
+            c.sy = 1f
+            c.laugh = 0f
+            c.sayLeft = 0f
+            c.air = -1f
+            c.rest = 0f
+        }
+    }
+
+    private fun handlePingTouch(event: MotionEvent): Boolean {
+        val tr = tableRectF
+        pingTableRect(tr)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // keep the chat's swipe-back / drawer parents from stealing paddle drags
+                parent?.requestDisallowInterceptTouchEvent(true)
+                if (pingPhase != PingPhase.OVER) {
+                    pingCloseCenter(tr, pingCloseRect)
+                    if (pingCloseRect.contains(event.x, event.y)) {
+                        MawBassSounds.play(MawBassSounds.Sound.CLICK)
+                        endPingPong()
+                        return true
+                    }
+                } else if (pingT > 0.3f) {
+                    if (pingAgainRect.contains(event.x, event.y)) {
+                        MawBassSounds.play(MawBassSounds.Sound.CLICK)
+                        restartMatch()
+                        return true
+                    }
+                    if (pingQuitRect.contains(event.x, event.y)) {
+                        MawBassSounds.play(MawBassSounds.Sound.CLICK)
+                        endPingPong()
+                        return true
+                    }
+                }
+                pingDragging = true
+                pingPlayerTargetX = event.x
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pingDragging) pingPlayerTargetX = event.x
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                pingDragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun updatePlayerPaddle(dt: Float, tr: RectF) {
+        val minX = tr.left + dpf2(50f)
+        val maxX = tr.right - dpf2(50f)
+        pingPlayerTargetX = pingPlayerTargetX.coerceIn(minX, maxX)
+        pingPlayerX += (pingPlayerTargetX - pingPlayerX) * min(1f, dt * 20f)
+        pingPlayerX = pingPlayerX.coerceIn(minX, maxX)
+    }
+
+    private fun predictBallXAt(targetY: Float, left: Float, right: Float): Float {
+        val vy = pingBallVy
+        if (abs(vy) < 1f) return pingBallX
+        val t = (targetY - pingBallY) / vy
+        if (t <= 0f) return pingBallX
+        val span = right - left
+        if (span <= 0f) return pingBallX
+        var x = pingBallX + pingBallVx * t - left
+        val period = 2f * span
+        x %= period
+        if (x < 0f) x += period
+        if (x > span) x = period - x
+        return left + x
+    }
+
+    private fun updateOpponent(dt: Float, tr: RectF, cx: Float) {
+        val minX = tr.left + dpf2(52f)
+        val maxX = tr.right - dpf2(52f)
+        val left = tr.left + dpf2(14f)
+        val right = tr.right - dpf2(14f)
+        val oppLine = tr.top + dpf2(78f)
+        var target = cx + sin(clock * 1.1f).toFloat() * dpf2(34f)
+        if (pingPhase == PingPhase.PLAY && pingBallVy < 0f) {
+            target = predictBallXAt(oppLine, left, right) + pingAiError
+        }
+        target = target.coerceIn(minX, maxX)
+        val speed = dpf2(168f) + dpf2(9f) * min(8, pingRally)
+        val step = speed * dt
+        pingOppX += (target - pingOppX).coerceIn(-step, step)
+        pingOppX = pingOppX.coerceIn(minX, maxX)
+    }
+
+    private fun placeGameCats(tr: RectF, cx: Float, oppY: Float, dt: Float) {
+        for ((i, c) in cats.withIndex()) {
+            if (i == pingOpp) {
+                c.x = pingOppX
+                val laughHop = if (c.laugh > 0f) abs(sin(c.laugh * 16f)) * dpf2(7f) else 0f
+                c.fy = oppY + sin(clock * 5f).toFloat() * dpf2(1.2f) - laughHop
+                c.dir = when {
+                    pingBallX < pingOppX - dpf2(6f) -> -1
+                    pingBallX > pingOppX + dpf2(6f) -> 1
+                    else -> c.dir
+                }
+                c.angle = ((pingOppX - cx) / max(1f, dpf2(60f)) * 6f).coerceIn(-7f, 7f)
             } else {
-                postInvalidateDelayed(32L)
+                slotPos(i, tr, pingSlotTmp)
+                val tx = pingSlotTmp[0]
+                val ty = pingSlotTmp[1]
+                c.x += (tx - c.x) * min(1f, dt * 8f)
+                val hop = if (c.cheer > 0f) abs(sin(c.cheer * 15f)) * dpf2(9f) else 0f
+                c.fy = ty + sin(clock * 2.4f + i * 1.7f).toFloat() * dpf2(1.6f) - hop
+                c.dir = if (c.x < cx) 1 else -1
+                c.angle = 0f
+            }
+            c.phase += dt * 3f
+        }
+    }
+
+    private fun tickPingPong(dt: Float) {
+        pingT += dt
+        if (pingFlash > 0f) pingFlash = max(0f, pingFlash - dt * 2.4f)
+        if (pingPlayerHit > 0f) pingPlayerHit = max(0f, pingPlayerHit - dt * 4.5f)
+        if (pingOppHit > 0f) pingOppHit = max(0f, pingOppHit - dt * 4.5f)
+        val tr = tableRectF
+        pingTableRect(tr)
+        val cx = (tr.left + tr.right) * 0.5f
+        val oppY = tr.top + dpf2(36f)
+        when (pingPhase) {
+            PingPhase.INTRO -> {
+                val p = (pingT / PING_INTRO_DUR).coerceIn(0f, 1f)
+                val e = p * p * (3f - 2f * p)
+                for ((i, c) in cats.withIndex()) {
+                    slotPos(i, tr, pingSlotTmp)
+                    val tx = pingSlotTmp[0]
+                    val ty = pingSlotTmp[1]
+                    c.x = c.gameFromX + (tx - c.gameFromX) * e
+                    c.fy = c.gameFromY + (ty - c.gameFromY) * e -
+                        (if (i == pingOpp) sin(p * PI).toFloat() * dpf2(24f) else 0f)
+                    c.phase += dt * 7f
+                }
+                pingOppX = cx
+                if (p >= 1f) {
+                    pingPhase = PingPhase.COUNTDOWN
+                    pingT = 0f
+                    prepareServe(true)
+                }
+            }
+            PingPhase.COUNTDOWN -> {
+                updatePlayerPaddle(dt, tr)
+                updateOpponent(dt, tr, cx)
+                placeGameCats(tr, cx, oppY, dt)
+                if (pingT >= pingCountdownDur) {
+                    pingPhase = PingPhase.PLAY
+                    pingT = 0f
+                    launchBall()
+                }
+            }
+            PingPhase.PLAY -> {
+                updatePlayerPaddle(dt, tr)
+                updateOpponent(dt, tr, cx)
+                placeGameCats(tr, cx, oppY, dt)
+                updateBall(dt, tr)
+            }
+            PingPhase.POINT -> {
+                updatePlayerPaddle(dt, tr)
+                updateOpponent(dt, tr, cx)
+                placeGameCats(tr, cx, oppY, dt)
+                pingBallX += pingBallVx * dt * 0.35f
+                pingBallY += pingBallVy * dt * 0.35f
+                if (pingT >= PING_POINT_PAUSE) {
+                    if (pingPlayerScore >= PING_TARGET_SCORE || pingOppScore >= PING_TARGET_SCORE) {
+                        pingPhase = PingPhase.OVER
+                        pingT = 0f
+                        pingResultWin = pingPlayerScore > pingOppScore
+                        val oc = cats.getOrNull(pingOpp)
+                        if (oc != null) {
+                            if (pingResultWin) {
+                                say(oc, "мяу…", 2.6f)
+                                oc.laugh = 0f
+                            } else {
+                                say(oc, "хе-хе!", 2.6f)
+                                oc.laugh = 1.8f
+                            }
+                        }
+                        MawBassSounds.play(if (pingResultWin) MawBassSounds.Sound.OPEN else MawBassSounds.Sound.SEND)
+                    } else {
+                        pingPhase = PingPhase.COUNTDOWN
+                        pingT = 0f
+                        prepareServe(false)
+                    }
+                }
+            }
+            PingPhase.OVER -> {
+                updatePlayerPaddle(dt, tr)
+                updateOpponent(dt, tr, cx)
+                placeGameCats(tr, cx, oppY, dt)
+            }
+            else -> {}
+        }
+        for (cat in cats) {
+            if (cat.sayLeft > 0f) cat.sayLeft -= dt
+            if (cat.blush > 0f) cat.blush = max(0f, cat.blush - dt * 0.25f)
+            if (cat.laugh > 0f) cat.laugh = max(0f, cat.laugh - dt)
+            if (cat.full > 0f) cat.full = max(0f, cat.full - dt)
+            if (cat.cheer > 0f) cat.cheer = max(0f, cat.cheer - dt)
+            val recover = min(1f, dt * 11f)
+            cat.sx += (1f - cat.sx) * recover
+            cat.sy += (1f - cat.sy) * recover
+        }
+        tickParticles(dt)
+    }
+
+    private fun updateBall(dt: Float, tr: RectF) {
+        val r = dpf2(7f)
+        val left = tr.left + dpf2(14f)
+        val right = tr.right - dpf2(14f)
+        val top = tr.top + dpf2(10f)
+        val bottom = tr.bottom - dpf2(10f)
+        val playerLine = tr.bottom - dpf2(30f)
+        val oppLine = tr.top + dpf2(78f)
+        val playerHalfW = dpf2(44f)
+        val oppHalfW = dpf2(44f)
+        val speed = hypot(pingBallVx.toDouble(), pingBallVy.toDouble()).toFloat()
+        val steps = ceil(speed * dt / dpf2(9f)).toInt().coerceIn(1, 8)
+        val sdt = dt / steps
+        for (s in 0 until steps) {
+            pingBallX += pingBallVx * sdt
+            pingBallY += pingBallVy * sdt
+            if (pingBallX - r < left) {
+                pingBallX = left + r
+                pingBallVx = abs(pingBallVx)
+            } else if (pingBallX + r > right) {
+                pingBallX = right - r
+                pingBallVx = -abs(pingBallVx)
+            }
+            if (pingBallVy < 0f && pingBallY - r <= oppLine) {
+                if (abs(pingBallX - pingOppX) <= oppHalfW + r * 0.6f) {
+                    bounceOffPaddle(true, oppHalfW, r, oppLine)
+                }
+            }
+            if (pingBallVy > 0f && pingBallY + r >= playerLine) {
+                if (abs(pingBallX - pingPlayerX) <= playerHalfW + r * 0.6f) {
+                    bounceOffPaddle(false, playerHalfW, r, playerLine)
+                }
+            }
+            if (pingBallY - r < top) {
+                pingBallY = top + r
+                scorePoint(true)
+                return
+            }
+            if (pingBallY + r > bottom) {
+                pingBallY = bottom - r
+                scorePoint(false)
+                return
             }
         }
     }
 
+    private fun bounceOffPaddle(opponent: Boolean, halfW: Float, r: Float, lineY: Float) {
+        val paddleX = if (opponent) pingOppX else pingPlayerX
+        val off = ((pingBallX - paddleX) / (halfW + r * 0.6f)).coerceIn(-1f, 1f)
+        val curSpeed = hypot(pingBallVx.toDouble(), pingBallVy.toDouble()).toFloat()
+        val nextSpeed = (curSpeed * 1.045f).coerceIn(dpf2(360f), dpf2(980f))
+        val ang = off * 1.02f
+        pingBallVx = sin(ang) * nextSpeed
+        pingBallVy = cos(ang) * nextSpeed * (if (opponent) 1f else -1f)
+        pingBallY = if (opponent) lineY + r + 0.5f else lineY - r - 0.5f
+        pingRally++
+        if (opponent) {
+            pingOppHit = 1f
+            val oc = cats.getOrNull(pingOpp)
+            if (oc != null) {
+                oc.sx = 1.12f
+                oc.sy = 0.9f
+                if (pingRally % 3 == 0) say(oc, "мяу!", 0.7f)
+            }
+            MawBassSounds.play(MawBassSounds.Sound.SWITCH)
+        } else {
+            pingPlayerHit = 1f
+            // fresh human-like aiming error for the opponent on every player return
+            pingAiError = (rng.nextFloat() * 2f - 1f) * dpf2(46f + rng.nextFloat() * 64f)
+            MawBassSounds.play(MawBassSounds.Sound.CLICK)
+        }
+    }
+
+    private fun scorePoint(playerScored: Boolean) {
+        if (playerScored) pingPlayerScore++ else pingOppScore++
+        pingPointByPlayer = playerScored
+        pingPhase = PingPhase.POINT
+        pingT = 0f
+        pingFlash = 1f
+        for (c in cats) c.cheer = 0.9f
+        val oc = cats.getOrNull(pingOpp)
+        if (playerScored) {
+            if (oc != null) {
+                say(oc, "ой!", 1.2f)
+                oc.sx = 1.14f
+                oc.sy = 0.86f
+            }
+        } else {
+            if (oc != null) {
+                say(oc, "мяу!", 1.2f)
+                oc.laugh = 1.2f
+                oc.sx = 0.9f
+                oc.sy = 1.12f
+            }
+        }
+        MawBassSounds.play(if (playerScored) MawBassSounds.Sound.SEND else MawBassSounds.Sound.CLICK)
+    }
+
+    private fun drawPingTable(canvas: Canvas) {
+        val tr = tableRectF
+        pingTableRect(tr)
+        val dark = MawGlass.isDarkTheme()
+        val accent = MawGlass.accentColor()
+
+        // soft shadow behind the table
+        uiRectF.set(tr.left + dpf2(4f), tr.top + dpf2(8f), tr.right - dpf2(4f), tr.bottom + dpf2(8f))
+        shapePaint.color = Color.argb(46, 0, 0, 0)
+        canvas.drawRoundRect(uiRectF, dpf2(22f), dpf2(22f), shapePaint)
+
+        // table body
+        val cTop = if (dark) Color.rgb(0x22, 0x66, 0x5A) else Color.rgb(0x2F, 0x8A, 0x79)
+        val cBot = if (dark) Color.rgb(0x12, 0x3C, 0x35) else Color.rgb(0x1B, 0x59, 0x4F)
+        tableFillPaint.shader = LinearGradient(0f, tr.top, 0f, tr.bottom, cTop, cBot, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(tr, dpf2(22f), dpf2(22f), tableFillPaint)
+        tableFillPaint.shader = null
+
+        // outer border
+        tableStrokePaint.pathEffect = null
+        tableStrokePaint.strokeWidth = dpf2(3f)
+        tableStrokePaint.color = Color.argb(215, 255, 255, 255)
+        canvas.drawRoundRect(tr, dpf2(22f), dpf2(22f), tableStrokePaint)
+
+        // inner court line
+        uiRectF.set(tr.left + dpf2(10f), tr.top + dpf2(10f), tr.right - dpf2(10f), tr.bottom - dpf2(10f))
+        tableStrokePaint.strokeWidth = dpf2(1.6f)
+        tableStrokePaint.color = Color.argb(90, 255, 255, 255)
+        canvas.drawRoundRect(uiRectF, dpf2(14f), dpf2(14f), tableStrokePaint)
+
+        // dashed net + centre circle
+        val midY = (tr.top + tr.bottom) * 0.5f
+        val cx = (tr.left + tr.right) * 0.5f
+        tableStrokePaint.strokeWidth = dpf2(2.2f)
+        tableStrokePaint.color = Color.argb(150, 255, 255, 255)
+        tableStrokePaint.pathEffect = DashPathEffect(floatArrayOf(dpf2(9f), dpf2(8f)), 0f)
+        canvas.drawLine(tr.left + dpf2(10f), midY, tr.right - dpf2(10f), midY, tableStrokePaint)
+        tableStrokePaint.pathEffect = null
+        tableStrokePaint.strokeWidth = dpf2(2f)
+        tableStrokePaint.color = Color.argb(70, 255, 255, 255)
+        canvas.drawCircle(cx, midY, dpf2(48f), tableStrokePaint)
+
+        // paddles
+        val playerY = tr.bottom - dpf2(30f)
+        val oppY = tr.top + dpf2(78f)
+        val halfW = dpf2(44f)
+        val halfH = dpf2(6.5f)
+
+        if (pingOppHit > 0f) {
+            uiRectF.set(pingOppX - halfW - dpf2(4f), oppY - halfH - dpf2(4f), pingOppX + halfW + dpf2(4f), oppY + halfH + dpf2(4f))
+            shapePaint.color = MawGlass.withAlphaF(Color.WHITE, pingOppHit * 0.35f)
+            canvas.drawRoundRect(uiRectF, dpf2(10f), dpf2(10f), shapePaint)
+        }
+        uiRectF.set(pingOppX - halfW, oppY - halfH, pingOppX + halfW, oppY + halfH)
+        shapePaint.color = Color.argb(240, 255, 255, 255)
+        canvas.drawRoundRect(uiRectF, dpf2(7f), dpf2(7f), shapePaint)
+
+        if (pingPlayerHit > 0f) {
+            uiRectF.set(pingPlayerX - halfW - dpf2(4f), playerY - halfH - dpf2(4f), pingPlayerX + halfW + dpf2(4f), playerY + halfH + dpf2(4f))
+            shapePaint.color = MawGlass.withAlphaF(accent, pingPlayerHit * 0.45f)
+            canvas.drawRoundRect(uiRectF, dpf2(10f), dpf2(10f), shapePaint)
+        }
+        uiRectF.set(pingPlayerX - halfW, playerY - halfH, pingPlayerX + halfW, playerY + halfH)
+        shapePaint.color = MawGlass.blendColors(accent, Color.WHITE, 0.10 + 0.35 * pingPlayerHit)
+        canvas.drawRoundRect(uiRectF, dpf2(7f), dpf2(7f), shapePaint)
+
+        // ball
+        if (pingPhase == PingPhase.PLAY || pingPhase == PingPhase.COUNTDOWN || pingPhase == PingPhase.POINT) {
+            shapePaint.color = MawGlass.withAlpha(accent, 85)
+            canvas.drawCircle(pingBallX, pingBallY, dpf2(13f), shapePaint)
+            shapePaint.color = Color.WHITE
+            canvas.drawCircle(pingBallX, pingBallY, dpf2(7f), shapePaint)
+            shapePaint.color = MawGlass.withAlpha(Color.BLACK, 42)
+            canvas.drawCircle(pingBallX + dpf2(1.6f), pingBallY + dpf2(2.1f), dpf2(2.4f), shapePaint)
+        }
+
+        if (pingFlash > 0f) {
+            shapePaint.color = MawGlass.withAlphaF(if (pingPointByPlayer) accent else Color.WHITE, pingFlash * 0.16f)
+            canvas.drawRoundRect(tr, dpf2(22f), dpf2(22f), shapePaint)
+        }
+    }
+
+    private fun drawPingUi(canvas: Canvas) {
+        val tr = tableRectF
+        pingTableRect(tr)
+        val accent = MawGlass.accentColor()
+        val dark = MawGlass.isDarkTheme()
+        val cx = (tr.left + tr.right) * 0.5f
+        val scoreY = pingScoreY()
+
+        // scoreboard pill
+        uiTextPaint.textSize = dpf2(15f)
+        val scoreText = "Ты  ${pingPlayerScore} : ${pingOppScore}  Кот"
+        val tw = uiTextPaint.measureText(scoreText)
+        val pillW = tw + dpf2(34f)
+        uiRectF.set(cx - pillW * 0.5f, scoreY - dpf2(17f), cx + pillW * 0.5f, scoreY + dpf2(17f))
+        shapePaint.color = Color.argb(165, 16, 18, 26)
+        canvas.drawRoundRect(uiRectF, dpf2(17f), dpf2(17f), shapePaint)
+        tableStrokePaint.pathEffect = null
+        tableStrokePaint.strokeWidth = dpf2(1.2f)
+        tableStrokePaint.color = Color.argb(70, 255, 255, 255)
+        canvas.drawRoundRect(uiRectF, dpf2(17f), dpf2(17f), tableStrokePaint)
+        uiTextPaint.color = Color.WHITE
+        canvas.drawText(scoreText, cx, scoreY + dpf2(5f), uiTextPaint)
+
+        // close button (the result card has its own "Закрыть")
+        if (pingPhase != PingPhase.OVER) {
+            pingCloseCenter(tr, pingCloseRect)
+            val ccx = pingCloseRect.centerX()
+            val ccy = pingCloseRect.centerY()
+            shapePaint.color = Color.argb(165, 16, 18, 26)
+            canvas.drawCircle(ccx, ccy, dpf2(18f), shapePaint)
+            tableStrokePaint.strokeWidth = dpf2(1.2f)
+            tableStrokePaint.color = Color.argb(70, 255, 255, 255)
+            canvas.drawCircle(ccx, ccy, dpf2(18f), tableStrokePaint)
+            tableStrokePaint.strokeWidth = dpf2(2.2f)
+            tableStrokePaint.color = Color.WHITE
+            val k = dpf2(6f)
+            canvas.drawLine(ccx - k, ccy - k, ccx + k, ccy + k, tableStrokePaint)
+            canvas.drawLine(ccx + k, ccy - k, ccx - k, ccy + k, tableStrokePaint)
+        }
+
+        val midY = (tr.top + tr.bottom) * 0.5f
+
+        // countdown
+        if (pingPhase == PingPhase.COUNTDOWN) {
+            val remain = (pingCountdownDur - pingT).coerceAtLeast(0f)
+            if (remain > 0.95f) {
+                val num = ceil(remain - 0.95f).toInt().coerceAtLeast(1)
+                val frac = remain - floor(remain).toFloat()
+                bigTextPaint.textSize = dpf2(92f)
+                bigTextPaint.color = MawGlass.withAlphaF(Color.WHITE, (0.35f + (1f - frac) * 0.65f).coerceIn(0f, 1f) * 0.95f)
+                canvas.drawText(num.toString(), cx, midY + dpf2(32f), bigTextPaint)
+            } else {
+                val a = (remain / 0.95f * 1.5f).coerceIn(0f, 1f)
+                bigTextPaint.textSize = dpf2(42f)
+                bigTextPaint.color = MawGlass.withAlphaF(Color.WHITE, a)
+                canvas.drawText("Старт!", cx, midY + dpf2(15f), bigTextPaint)
+            }
+        }
+
+        // point banner
+        if (pingPhase == PingPhase.POINT) {
+            val a = min(1f, pingT * 5f) * min(1f, (PING_POINT_PAUSE - pingT) * 4f)
+            val txt = if (pingPointByPlayer) "Ты забил!" else "Кот забил!"
+            uiTextPaint.textSize = dpf2(22f)
+            uiTextPaint.color = MawGlass.withAlphaF(if (pingPointByPlayer) accent else Color.WHITE, a.coerceIn(0f, 1f))
+            canvas.drawText(txt, cx, midY - dpf2(26f), uiTextPaint)
+        }
+
+        // result overlay
+        if (pingPhase == PingPhase.OVER) {
+            val a = min(1f, pingT * 3.2f)
+            val cardW = min(tr.width() - dpf2(24f), dpf2(280f))
+            val cardH = dpf2(232f)
+            uiRectF.set(cx - cardW * 0.5f, midY - cardH * 0.5f, cx + cardW * 0.5f, midY + cardH * 0.5f)
+            shapePaint.color = MawGlass.withAlphaF(Color.rgb(26, 28, 40), a * 0.96f)
+            canvas.drawRoundRect(uiRectF, dpf2(24f), dpf2(24f), shapePaint)
+            tableStrokePaint.strokeWidth = dpf2(1.2f)
+            tableStrokePaint.color = Color.argb((90 * a).toInt(), 255, 255, 255)
+            canvas.drawRoundRect(uiRectF, dpf2(24f), dpf2(24f), tableStrokePaint)
+
+            uiTextPaint.textSize = dpf2(24f)
+            uiTextPaint.color = MawGlass.withAlphaF(if (pingResultWin) accent else Color.WHITE, a)
+            canvas.drawText(if (pingResultWin) "Победа!" else "Кот победил!", cx, midY - dpf2(52f), uiTextPaint)
+            uiTextPaint.textSize = dpf2(15f)
+            uiTextPaint.color = Color.argb((230 * a).toInt(), 255, 255, 255)
+            canvas.drawText("Ты ${pingPlayerScore} : ${pingOppScore} Кот", cx, midY - dpf2(20f), uiTextPaint)
+
+            val btnH = dpf2(44f)
+            val btnW = (cardW - dpf2(24f) * 2f - dpf2(10f)) * 0.5f
+            val btnY = midY + dpf2(24f)
+            pingAgainRect.set(uiRectF.left + dpf2(24f), btnY, uiRectF.left + dpf2(24f) + btnW, btnY + btnH)
+            pingQuitRect.set(pingAgainRect.right + dpf2(10f), btnY, pingAgainRect.right + dpf2(10f) + btnW, btnY + btnH)
+            shapePaint.color = MawGlass.withAlphaF(MawGlass.blendColors(accent, if (dark) Color.rgb(20, 18, 30) else Color.BLACK, 0.28), a)
+            canvas.drawRoundRect(pingAgainRect, dpf2(22f), dpf2(22f), shapePaint)
+            shapePaint.color = Color.argb((74 * a).toInt(), 255, 255, 255)
+            canvas.drawRoundRect(pingQuitRect, dpf2(22f), dpf2(22f), shapePaint)
+            uiTextPaint.textSize = dpf2(15f)
+            uiTextPaint.color = Color.argb((255 * a).toInt(), 255, 255, 255)
+            canvas.drawText("Ещё раз", pingAgainRect.centerX(), pingAgainRect.centerY() + dpf2(5f), uiTextPaint)
+            canvas.drawText("Закрыть", pingQuitRect.centerX(), pingQuitRect.centerY() + dpf2(5f), uiTextPaint)
+        }
+    }
+
+    /** Dim layer shown behind the cats when the match is over (so the winner stays bright). */
+    private fun drawPingDim(canvas: Canvas) {
+        val tr = tableRectF
+        pingTableRect(tr)
+        val a = min(1f, pingT * 3.2f)
+        shapePaint.color = Color.argb((150 * a).toInt(), 8, 10, 16)
+        canvas.drawRoundRect(tr, dpf2(22f), dpf2(22f), shapePaint)
+    }
+
+    private fun drawHoldHint(canvas: Canvas, now: Long) {
+        if (!pingEnabled || grabbed !in cats.indices || dragging) return
+        val held = (now - downMs) / 1000f
+        if (held < 0.55f) return
+        val cat = cats[grabbed]
+        val cx = cat.x
+        val cy = centreY(cat)
+        val prog = (held / PING_HOLD_SECONDS).coerceIn(0f, 1f)
+        val accent = MawGlass.accentColor()
+        val rad = max(cat.h * 0.95f, dpf2(30f))
+        arcRectF.set(cx - rad, cy - rad, cx + rad, cy + rad)
+        tableStrokePaint.pathEffect = null
+        tableStrokePaint.strokeWidth = dpf2(3f)
+        tableStrokePaint.color = MawGlass.withAlpha(if (MawGlass.isDarkTheme()) Color.WHITE else Color.rgb(20, 22, 30), 70)
+        canvas.drawArc(arcRectF, -90f, 360f, false, tableStrokePaint)
+        tableStrokePaint.color = accent
+        canvas.drawArc(arcRectF, -90f, 360f * prog, false, tableStrokePaint)
+
+        val remain = (PING_HOLD_SECONDS - held).coerceAtLeast(0f)
+        val label = String.format(Locale.US, "Пинг-понг: %.1f с", remain)
+        uiTextPaint.textSize = dpf2(12f)
+        val tw = uiTextPaint.measureText(label)
+        val pillW = tw + dpf2(22f)
+        val pillH = dpf2(30f)
+        val px = cx.coerceIn(pillW * 0.5f + dpf2(6f), max(pillW * 0.5f + dpf2(6f), width - pillW * 0.5f - dpf2(6f)))
+        val py = (cy - rad - dpf2(12f) - pillH * 0.5f).coerceAtLeast(pillH * 0.5f + dpf2(4f))
+        uiRectF.set(px - pillW * 0.5f, py - pillH * 0.5f, px + pillW * 0.5f, py + pillH * 0.5f)
+        shapePaint.color = Color.argb(195, 18, 20, 28)
+        canvas.drawRoundRect(uiRectF, pillH * 0.5f, pillH * 0.5f, shapePaint)
+        val barW = pillW - dpf2(18f)
+        val barY = py + pillH * 0.5f - dpf2(7.5f)
+        uiRectF.set(px - barW * 0.5f, barY, px + barW * 0.5f, barY + dpf2(2.4f))
+        shapePaint.color = Color.argb(80, 255, 255, 255)
+        canvas.drawRoundRect(uiRectF, dpf2(1.2f), dpf2(1.2f), shapePaint)
+        uiRectF.right = uiRectF.left + barW * prog
+        shapePaint.color = accent
+        canvas.drawRoundRect(uiRectF, dpf2(1.2f), dpf2(1.2f), shapePaint)
+        uiTextPaint.color = Color.WHITE
+        canvas.drawText(label, px, py - dpf2(1f), uiTextPaint)
+    }
+
     companion object {
+        private const val PING_HOLD_SECONDS = 5f
+        private const val PING_INTRO_DUR = 1.05f
+        private const val PING_POINT_PAUSE = 1.25f
+        private const val PING_TARGET_SCORE = 5
+
         private val spriteLock = Any()
         private val sharedSprites = arrayOfNulls<Bitmap>(3)
         @Volatile private var sharedSpritesLoaded = false

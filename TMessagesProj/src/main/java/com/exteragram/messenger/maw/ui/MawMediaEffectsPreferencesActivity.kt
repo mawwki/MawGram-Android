@@ -165,6 +165,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         val catsCard = createCard(context)
         addHeader(catsCard, "Котики Комару на поле ввода")
         addToggle(catsCard, "Включить котиков на поле ввода", "cats_enabled") {}
+        addToggle(catsCard, "Пинг-понг с котами (зажать кота на 5 секунд)", "cats_pingpong") {}
         addChips(catsCard, "Скин котиков", "cats_skin", arrayOf("Пухлый", "Круглый", "Сидит", "Микс"))
         addSlider(catsCard, "Количество", "cats_count", 1, 12, "")
         addSlider(catsCard, "Размер", "cats_size", 60, 260, "%")

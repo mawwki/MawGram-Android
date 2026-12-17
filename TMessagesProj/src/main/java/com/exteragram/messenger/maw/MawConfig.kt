@@ -239,6 +239,7 @@ object MawConfig {
         "cats_direction" to 0,
         "cats_scenes" to true,
         "cats_interactions" to true,
+        "cats_pingpong" to true,
         "cats_scope" to 0,
         "local_premium_emoji" to true,
         "local_premium" to false,

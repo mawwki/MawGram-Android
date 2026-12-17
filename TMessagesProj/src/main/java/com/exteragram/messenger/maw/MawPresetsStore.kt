@@ -63,7 +63,7 @@ object MawPresetsStore {
         "maw_lite_hide_wallet", "maw_lite_hide_stars", "maw_lite_hide_gifts",
         "maw_lite_hide_premium", "maw_lite_hide_business", "maw_lite_hide_calls",
         "maw_lite_hide_contacts", "maw_lite_hide_create", "maw_lite_hide_emoji_btn",
-        "maw_lite_hide_attach_btn", "cats_enabled", "cats_scenes", "cats_interactions"
+        "maw_lite_hide_attach_btn", "cats_enabled", "cats_scenes", "cats_interactions", "cats_pingpong"
     )
 
     private val ALLOWED_INT_RANGES: Map<String, IntRange> = mapOf(
