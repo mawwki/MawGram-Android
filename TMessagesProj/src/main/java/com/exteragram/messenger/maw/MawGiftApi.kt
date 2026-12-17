@@ -11,6 +11,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
@@ -100,7 +101,13 @@ object MawGiftApi {
     data class CapabilitiesResponse(val code: Int, val capabilities: Capabilities?, val error: String?) {
         val ok: Boolean get() = code in 200..299
     }
-    data class IssueResponse(val code: Int, val gift: Gift?, val errorCode: String?, val errorMessage: String?)
+    data class IssueResponse(
+        val code: Int,
+        val gift: Gift?,
+        val errorCode: String?,
+        val errorMessage: String?,
+        val existingGift: Gift? = null
+    )
     data class AssetResponse(val code: Int, val bytes: ByteArray?, val etag: String?, val contentType: String?, val error: String?) {
         val ok: Boolean get() = code in 200..299
     }
@@ -388,7 +395,7 @@ object MawGiftApi {
     // --- Endpoints ---
 
     fun fetchTiers(etag: String? = null): TiersResponse {
-        val url = apiUrl("/api/v1/meta") ?: return TiersResponse(-2, null, null, "disabled")
+        val url = apiUrl("/api/v1/tiers") ?: return TiersResponse(-2, null, null, "disabled")
         val headers = HashMap<String, String>()
         if (!etag.isNullOrEmpty()) headers["If-None-Match"] = etag
         val resp = execute("GET", url, headers = headers)
@@ -466,7 +473,7 @@ object MawGiftApi {
         }
     }
 
-    fun issueGift(issuerId: Long, recipientId: Long, tier: String, message: String, idempotencyKey: String): IssueResponse {
+    fun issueGift(issuerId: Long, recipientId: Long, tier: String, message: String): IssueResponse {
         if (issuerId !in 1L..9_999_999_999_999L || recipientId !in 1L..9_999_999_999_999L) {
             return IssueResponse(-3, null, "bad_id", "bad_id")
         }
@@ -482,11 +489,24 @@ object MawGiftApi {
             put("tier", tier)
             if (msg.isNotEmpty()) put("message", msg)
         }.toString()
+        // The same request body must reuse the same key on every retry (API contract v1).
+        val idempotencyKey = UUID.nameUUIDFromBytes(payload.toByteArray(Charsets.UTF_8)).toString()
         val headers = HashMap<String, String>()
         headers["X-MawGift-Token"] = token
-        if (idempotencyKey.isNotBlank() && idempotencyKey.length <= 128) headers["Idempotency-Key"] = idempotencyKey
+        headers["Idempotency-Key"] = idempotencyKey
         val resp = execute("POST", url, payload, headers)
-        if (!resp.ok) return IssueResponse(resp.code, null, parseErrorCode(resp.body), parseErrorMessage(resp.body))
+        if (!resp.ok) {
+            val code = parseErrorCode(resp.body)
+            val existing = if (code == "gift_already_exists") {
+                try {
+                    val err = JSONObject(resp.body ?: "").optJSONObject("error")
+                    parseGiftObject(err?.optJSONObject("details")?.optJSONObject("gift"))
+                } catch (_: Throwable) {
+                    null
+                }
+            } else null
+            return IssueResponse(resp.code, null, code, parseErrorMessage(resp.body), existing)
+        }
         return try {
             val obj = JSONObject(resp.body ?: "")
             if (!obj.optBoolean("ok", false)) return IssueResponse(resp.code, null, parseErrorCode(resp.body), parseErrorMessage(resp.body))
@@ -505,7 +525,11 @@ object MawGiftApi {
         if (token.isEmpty()) return ModerationResponse(-4, null, null, "no_token")
         val action = if (ban) "ban" else "unban"
         val url = apiUrl("/api/v1/moderation/$userId/$action") ?: return ModerationResponse(-2, null, null, "disabled")
-        val cleanReason = sanitizeText(reason, MAX_MESSAGE_LENGTH)
+        val rawReason = reason.trim()
+        if (rawReason.length > MAX_MESSAGE_LENGTH) {
+            return ModerationResponse(-3, null, null, "validation_error")
+        }
+        val cleanReason = sanitizeText(rawReason, MAX_MESSAGE_LENGTH)
         val payload = JSONObject().apply {
             put("issuer_id", issuerId)
             if (ban && cleanReason.isNotEmpty()) put("reason", cleanReason)

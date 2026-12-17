@@ -3,7 +3,6 @@ package com.exteragram.messenger.maw.ui
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
@@ -20,7 +19,6 @@ import com.exteragram.messenger.maw.MawGiftPrefs
 import com.exteragram.messenger.maw.MawGlass
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.AndroidUtilities.dp
-import org.telegram.messenger.AndroidUtilities.dpf2
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.ActionBar
@@ -30,12 +28,16 @@ import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.LayoutHelper
 
 /**
- * Settings for the MawGift API: dedicated proxy (required, fail-closed), issuer token and
- * explicit issuer actions (issue gift, ban/unban in the MawGram client).
+ * Read-only status for the single official MawGift API.
+ *
+ * Address, proxy and issuer token come only from the build configuration (ignored API_KEYS).
+ * A regular user cannot edit them. Issuer actions are shown only when the server expressly
+ * allows them via /api/v1/capabilities/{user_id} and the build contains a token.
  */
 class MawGiftPreferencesActivity : BaseFragment() {
 
-    private var statusView: TextView? = null
+    private var actionsContainer: LinearLayout? = null
+    private var issuerChecked = false
 
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
@@ -69,110 +71,89 @@ class MawGiftPreferencesActivity : BaseFragment() {
         scroll.addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         rootFrame.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
 
-        addSection(col, "Прокси для MawGift API (обязателен)")
-        val status = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
-            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
-            setPadding(dp(16f), dp(4f), dp(16f), dp(10f))
-            setLineSpacing(dp(1f).toFloat(), 1.1f)
-        }
-        statusView = status
-        col.addView(status, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        refreshStatus()
+        addSection(col, "Официальный API")
+        val infoCard = createCard(context)
+        addInfoRow(infoCard, "Контракт", "MawGift API v1.0")
+        addInfoRow(infoCard, "Адрес, прокси, токен", "заданы сборкой, пользователю недоступны")
+        addInfoRow(
+            infoCard,
+            "Прокси",
+            if (MawGiftPrefs.isProxyConfigured()) "постоянный, из сборки" else "не задан — API отключён"
+        )
+        addInfoRow(
+            infoCard,
+            "Токен издателя",
+            if (MawGiftPrefs.token().isEmpty()) "не задан в сборке" else "задан в сборке"
+        )
+        addInfoRow(
+            infoCard,
+            "Сеть",
+            when {
+                MawGiftApi.isNetworkEnabled() -> "запросы идут только через прокси"
+                MawGiftPrefs.isProxyConfigured() -> "отключена: адрес сервера — заглушка сборки"
+                else -> "полностью отключена (fail-closed)"
+            }
+        )
+        addCard(col, infoCard)
 
-        val proxyCard = createCard(context)
-        addActionRow(proxyCard, "Тип прокси", { if (MawGiftPrefs.proxyType() == MawGiftPrefs.PROXY_TYPE_HTTP) "HTTP" else "SOCKS5" }) {
-            MawGiftPrefs.setProxyType(
-                if (MawGiftPrefs.proxyType() == MawGiftPrefs.PROXY_TYPE_HTTP) MawGiftPrefs.PROXY_TYPE_SOCKS5
-                else MawGiftPrefs.PROXY_TYPE_HTTP
-            )
-            recreateScreen()
-        }
-        addActionRow(proxyCard, "Хост прокси", { MawGiftPrefs.proxyHost().ifEmpty { "не задан" } }) {
-            editTextDialog("Хост прокси", "127.0.0.1", MawGiftPrefs.proxyHost(), false) { v ->
-                MawGiftPrefs.setProxyHost(v)
-                recreateScreen()
-            }
-        }
-        addActionRow(proxyCard, "Порт прокси", { MawGiftPrefs.proxyPort().takeIf { it in 1..65535 }?.toString() ?: "не задан" }) {
-            editTextDialog("Порт прокси", "8080", MawGiftPrefs.proxyPort().takeIf { it in 1..65535 }?.toString().orEmpty(), false) { v ->
-                val port = v.trim().toIntOrNull()
-                if (port == null || port !in 1..65535) {
-                    Toast.makeText(context, "Некорректный порт", Toast.LENGTH_SHORT).show()
-                } else {
-                    MawGiftPrefs.setProxyPort(port)
-                    recreateScreen()
-                }
-            }
-        }
-        addActionRow(proxyCard, "Логин прокси (HTTP)", { MawGiftPrefs.proxyUser().ifEmpty { "не задан" } }) {
-            editTextDialog("Логин прокси (HTTP)", "необязательно", MawGiftPrefs.proxyUser(), false) { v ->
-                MawGiftPrefs.setProxyUser(v)
-                recreateScreen()
-            }
-        }
-        addActionRow(proxyCard, "Пароль прокси (HTTP)", { if (MawGiftPrefs.proxyPass().isEmpty()) "не задан" else "••••••••" }) {
-            editTextDialog("Пароль прокси (HTTP)", "необязательно", "", true) { v ->
-                MawGiftPrefs.setProxyPass(v)
-                recreateScreen()
-            }
-        }
-        addActionRow(proxyCard, "Сбросить прокси", { "" }) {
-            MawGiftPrefs.clearProxy()
-            recreateScreen()
-        }
-        addCard(col, proxyCard)
+        val safetyCard = createCard(context)
+        addInfoRow(
+            safetyCard,
+            "Безопасность",
+            "Ответы проверяются по схеме; сервер не может выполнять команды на устройстве."
+        )
+        addCard(col, safetyCard)
 
-        addSection(col, "Токен издателя")
-        val tokenCard = createCard(context)
-        addActionRow(tokenCard, "X-MawGift-Token", { if (MawGiftPrefs.token().isEmpty()) "не задан" else "задан" }) {
-            editTextDialog("Токен издателя", "введите токен", "", true) { v ->
-                MawGiftPrefs.setToken(v)
-                recreateScreen()
-            }
-        }
-        addCard(col, tokenCard)
-
-        addSection(col, "Действия издателя")
-        val actionsCard = createCard(context)
-        addActionRow(actionsCard, "Выдать подарок пользователю", { "по ID получателя" }) {
-            showIssueDialog(context)
-        }
-        addActionRow(actionsCard, "Забанить в клиенте MawGram", { "по ID пользователя" }) {
-            showModerationDialog(context, ban = true)
-        }
-        addActionRow(actionsCard, "Разбанить в клиенте MawGram", { "по ID пользователя" }) {
-            showModerationDialog(context, ban = false)
-        }
-        addCard(col, actionsCard)
+        addSection(col, "Права издателя")
+        val actions = createCard(context)
+        addInfoRow(actions, "Права", "проверяются сервером через capabilities")
+        actionsContainer = actions
+        addCard(col, actions)
 
         fragmentView = rootFrame
+        checkIssuerRights(context)
         return rootFrame
     }
 
-    private fun recreateScreen() {
-        refreshStatus()
-        val parent = parentActivity
-        if (parent != null) {
-            presentFragment(MawGiftPreferencesActivity(), true)
+    private fun checkIssuerRights(context: Context) {
+        if (issuerChecked) return
+        issuerChecked = true
+        val issuerId = currentIssuerId()
+        if (issuerId <= 0L) {
+            addInfoRow(actionsContainer ?: return, "Аккаунт", "не авторизован")
+            return
         }
-    }
-
-    private fun refreshStatus() {
-        val tv = statusView ?: return
-        val proxyOk = MawGiftPrefs.isProxyConfigured()
-        val netOk = MawGiftApi.isNetworkEnabled()
-        val sb = StringBuilder()
-        if (netOk) {
-            sb.append("Прокси настроен — запросы к MawGift API идут только через него.")
-        } else if (!proxyOk) {
-            sb.append("Прокси не настроен — MawGift API полностью отключён (запросы не отправляются).")
-        } else {
-            sb.append("API отключён: в этой сборке адрес сервера является заглушкой example.com.")
+        MawGiftManager.checkCapabilities(issuerId) { caps, error ->
+            val container = actionsContainer ?: return@checkCapabilities
+            if (fragmentView == null) return@checkCapabilities
+            container.removeAllViews()
+            if (caps == null) {
+                addInfoRow(container, "Права", error ?: "не удалось проверить")
+                return@checkCapabilities
+            }
+            val tokenReady = MawGiftPrefs.token().isNotEmpty()
+            if (!tokenReady) {
+                addInfoRow(container, "Права", "в сборке нет токена издателя")
+                return@checkCapabilities
+            }
+            if (!caps.canIssue && !caps.canRevoke) {
+                addInfoRow(container, "Права", "только чтение; выдача и модерация недоступны")
+                return@checkCapabilities
+            }
+            if (caps.canIssue) {
+                addActionRow(container, "Выдать подарок пользователю", { "по ID получателя" }) {
+                    showIssueDialog(context)
+                }
+            }
+            if (caps.canIssue || caps.canRevoke) {
+                addActionRow(container, "Забанить в клиенте MawGram", { "по ID пользователя" }) {
+                    showModerationDialog(context, ban = true)
+                }
+                addActionRow(container, "Разбанить в клиенте MawGram", { "по ID пользователя" }) {
+                    showModerationDialog(context, ban = false)
+                }
+            }
         }
-        sb.append("\nТокен издателя: ").append(if (MawGiftPrefs.token().isEmpty()) "не задан" else "задан")
-        sb.append("\nВсе ответы сервера проверяются по схеме; сервер не может выполнять команды на устройстве.")
-        tv.text = sb.toString()
     }
 
     private fun addSection(parent: LinearLayout, title: String) {
@@ -200,12 +181,23 @@ class MawGiftPreferencesActivity : BaseFragment() {
         parent.addView(card, lp)
     }
 
+    private fun addInfoRow(parent: LinearLayout, title: String, value: String) {
+        addRow(parent, title, value, null)
+    }
+
     private fun addActionRow(parent: LinearLayout, title: String, value: () -> String, onClick: () -> Unit) {
+        addRow(parent, title, value(), onClick)
+    }
+
+    private fun addRow(parent: LinearLayout, title: String, value: String, onClick: (() -> Unit)?) {
         val ctx = parent.context
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+            if (onClick != null) setOnClickListener { onClick() }
+            isClickable = onClick != null
+            isFocusable = onClick != null
         }
         val tv = TextView(ctx).apply {
             text = title
@@ -213,47 +205,16 @@ class MawGiftPreferencesActivity : BaseFragment() {
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
         }
         val valTv = TextView(ctx).apply {
-            text = value()
+            text = value
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
-            maxLines = 1
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(10f), 0, 0, 0)
         }
         row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
         row.addView(valTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
-        row.setOnClickListener { onClick() }
         parent.addView(row)
-    }
-
-    private fun editTextDialog(
-        title: String,
-        hint: String,
-        initial: String,
-        password: Boolean,
-        onSave: (String) -> Unit
-    ) {
-        val ctx = context ?: return
-        val edit = EditText(ctx).apply {
-            this.hint = hint
-            setText(initial)
-            isSingleLine = true
-            inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            else InputType.TYPE_CLASS_TEXT
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            setHintTextColor(Theme.getColor(Theme.key_dialogTextHint))
-            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
-        }
-        val wrap = LinearLayout(ctx).apply {
-            setPadding(dp(8f), dp(4f), dp(8f), 0)
-            addView(edit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        }
-        AlertDialog.Builder(ctx)
-            .setTitle(title)
-            .setView(wrap)
-            .setPositiveButton("Сохранить") { _, _ -> onSave(edit.text?.toString().orEmpty()) }
-            .setNegativeButton("Отмена", null)
-            .show()
     }
 
     private fun currentIssuerId(): Long {
@@ -272,7 +233,7 @@ class MawGiftPreferencesActivity : BaseFragment() {
             return
         }
         if (MawGiftPrefs.token().isEmpty()) {
-            Toast.makeText(ctx, "Сначала задайте токен издателя", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "В сборке нет токена издателя", Toast.LENGTH_SHORT).show()
             return
         }
         val box = LinearLayout(ctx).apply {
@@ -312,13 +273,14 @@ class MawGiftPreferencesActivity : BaseFragment() {
                     Toast.makeText(ctx, "Сообщение длиннее 200 символов", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                MawGiftManager.issueGift(issuerId, recipientId, tier, message) { ok, err ->
+                MawGiftManager.issueGift(issuerId, recipientId, tier, message) { ok, info ->
                     val act = parentActivity ?: ctx
-                    Toast.makeText(
-                        act,
-                        if (ok) "Подарок выдан" else "Ошибка выдачи: ${err ?: "неизвестно"}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val text = when {
+                        ok && info.isNullOrEmpty() -> "Подарок выдан"
+                        ok -> info
+                        else -> "Ошибка выдачи: ${info ?: "неизвестно"}"
+                    }
+                    Toast.makeText(act, text, Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton("Отмена", null)
@@ -332,7 +294,7 @@ class MawGiftPreferencesActivity : BaseFragment() {
             return
         }
         if (MawGiftPrefs.token().isEmpty()) {
-            Toast.makeText(ctx, "Сначала задайте токен издателя", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "В сборке нет токена издателя", Toast.LENGTH_SHORT).show()
             return
         }
         val box = LinearLayout(ctx).apply {

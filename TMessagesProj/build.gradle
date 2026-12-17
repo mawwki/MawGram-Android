@@ -110,8 +110,15 @@ android {
         buildConfigField 'int', 'APP_ID', localProperties.getProperty("APP_ID")
         buildConfigField 'String', 'APP_HASH', localProperties.getProperty("APP_HASH")
         buildConfigField 'String', 'MAW_RELEASE_TAG', "\"${project.findProperty('MAW_RELEASE_TAG') ?: 'v1.2.0'}\""
-        // MawGift API base URL: committed default is a placeholder; local builds read the real endpoint from API_KEYS
+        // MawGift API is a single fixed service. Committed defaults are placeholders/empty;
+        // local builds read the real endpoint, proxy and issuer token from ignored API_KEYS.
         buildConfigField 'String', 'MAWGIFT_BASE_URL', "\"${localProperties.getProperty('MAWGIFT_BASE_URL', 'https://example.com/mawgift')}\""
+        buildConfigField 'String', 'MAWGIFT_PROXY_TYPE', '"' + localProperties.getProperty('MAWGIFT_PROXY_TYPE', 'HTTP') + '"'
+        buildConfigField 'String', 'MAWGIFT_PROXY_HOST', '"' + localProperties.getProperty('MAWGIFT_PROXY_HOST', '') + '"'
+        buildConfigField 'int', 'MAWGIFT_PROXY_PORT', localProperties.getProperty('MAWGIFT_PROXY_PORT', '0')
+        buildConfigField 'String', 'MAWGIFT_PROXY_USER', '"' + localProperties.getProperty('MAWGIFT_PROXY_USER', '') + '"'
+        buildConfigField 'String', 'MAWGIFT_PROXY_PASS', '"' + localProperties.getProperty('MAWGIFT_PROXY_PASS', '') + '"'
+        buildConfigField 'String', 'MAWGIFT_TOKEN', '"' + localProperties.getProperty('MAWGIFT_TOKEN', '') + '"'
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials

@@ -8,7 +8,6 @@ import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.Components.ForegroundDetector
 import org.telegram.ui.LaunchActivity
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -127,11 +126,13 @@ object MawGiftManager {
         message: String,
         callback: (Boolean, String?) -> Unit
     ) {
-        val key = UUID.randomUUID().toString()
         MawGiftStore.submit {
-            val resp = MawGiftApi.issueGift(issuerId, recipientId, tier, message, key)
-            if ((resp.code == 200 || resp.code == 201) && resp.gift != null) {
-                MawGiftStore.putGift(UserConfig.selectedAccount, resp.gift)
+            val resp = MawGiftApi.issueGift(issuerId, recipientId, tier, message)
+            if (resp.existingGift != null) {
+                MawGiftStore.putGift(UserConfig.selectedAccount, resp.existingGift!!)
+                AndroidUtilities.runOnUIThread { callback(true, "Подарок уже выдан пользователю") }
+            } else if ((resp.code == 200 || resp.code == 201) && resp.gift != null) {
+                MawGiftStore.putGift(UserConfig.selectedAccount, resp.gift!!)
                 AndroidUtilities.runOnUIThread { callback(true, null) }
             } else {
                 val err = resp.errorCode ?: resp.errorMessage ?: "http_${resp.code}"

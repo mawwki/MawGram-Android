@@ -591,7 +591,7 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     MawSettingsUi.Action(R.drawable.maw_ic_globe, "Настройки прокси (MTProto / SOCKS5 / WebProxy)") {
                         presentFragment(ProxyListActivity())
                     },
-                    MawSettingsUi.Action(R.drawable.maw_ic_sparkles, "MawGift API: прокси, токен, подарки и модерация") {
+                    MawSettingsUi.Action(R.drawable.maw_ic_sparkles, "MawGift API: статус и права") {
                         presentFragment(MawGiftPreferencesActivity())
                     }
                 ))
