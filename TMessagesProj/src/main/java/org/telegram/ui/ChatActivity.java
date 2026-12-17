@@ -21222,7 +21222,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else if (threadMessageId > 0) {
                     final TLRPC.User user = getMessagesController().getUser(threadMessageId);
-                    avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, user.premium, BadgesController.INSTANCE.getBadge(user), user.emoji_status, animated, MawOfficialChannel.isOfficial(user));
+                    avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(user))), user.scam, user.fake, user.verified, user.premium, BadgesController.INSTANCE.getBadge(user), user.emoji_status, animated, MawOfficialChannel.isOfficial(user), com.exteragram.messenger.maw.MawControlBadges.isBanned(user.id));
                 } else {
                     TLRPC.Chat chat = getMessagesController().getChat(-threadMessageId);
                     if (chat == null) chat = currentChat;
@@ -21299,7 +21299,7 @@ public class ChatActivity extends BaseFragment implements
             if (currentUser.self) {
                 avatarContainer.setTitle(LocaleController.getString(R.string.SavedMessages));
             } else {
-                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, currentUser.verified, getMessagesController().isPremiumUser(currentUser), BadgesController.INSTANCE.getBadge(currentUser), !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated, MawOfficialChannel.isOfficial(currentUser));
+                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, currentUser.verified, getMessagesController().isPremiumUser(currentUser), BadgesController.INSTANCE.getBadge(currentUser), !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated, MawOfficialChannel.isOfficial(currentUser), com.exteragram.messenger.maw.MawControlBadges.isBanned(currentUser.id));
             }
         }
         setParentActivityTitle(avatarContainer.getTitleTextView().getText());
@@ -22067,7 +22067,10 @@ public class ChatActivity extends BaseFragment implements
         } else if (currentUser != null && !UserObject.isUserSelf(currentUser)) {
             Drawable giftBadge = null;
             try {
-                giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
+                giftBadge = com.exteragram.messenger.maw.MawControlBadges.giftDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
+                if (giftBadge == null) {
+                    giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
+                }
             } catch (Throwable t) {
                 FileLog.e(t);
             }

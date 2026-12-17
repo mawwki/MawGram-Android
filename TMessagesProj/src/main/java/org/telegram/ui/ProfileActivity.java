@@ -12416,6 +12416,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     statusIcons.add(MawOfficialChannel.isOfficial(user) ? getOfficialCrossfadeDrawable() : getVerifiedCrossfadeDrawable());
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                 }
+                if (com.exteragram.messenger.maw.MawControlBadges.isBanned(user.id)) {
+                    statusIcons.add(com.exteragram.messenger.maw.MawControlBadges.bannedDrawable(AndroidUtilities.dp(20)));
+                    nameTextViewRightDrawable2ContentDescription = "Забанен";
+                }
                 if (badge != null) {
                     if (hasStatus && !statusIcons.isEmpty()) {
                         statusIcons.remove(statusIcons.size() - 1);
@@ -12462,7 +12466,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
                 Drawable giftBadge = null;
                 try {
-                    giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, user.id, AndroidUtilities.dp(20));
+                    giftBadge = com.exteragram.messenger.maw.MawControlBadges.giftDrawable(currentAccount, user.id, AndroidUtilities.dp(20));
+                    if (giftBadge == null) {
+                        giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, user.id, AndroidUtilities.dp(20));
+                    }
                 } catch (Throwable t) {
                     FileLog.e(t);
                 }

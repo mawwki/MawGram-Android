@@ -1021,6 +1021,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     public void setTitle(CharSequence value, boolean scam, boolean fake, boolean verified, boolean premium, BadgeDTO badge, TLRPC.EmojiStatus emojiStatus, boolean animated, boolean official) {
+        setTitle(value, scam, fake, verified, premium, badge, emojiStatus, animated, official, false);
+    }
+
+    public void setTitle(CharSequence value, boolean scam, boolean fake, boolean verified, boolean premium, BadgeDTO badge, TLRPC.EmojiStatus emojiStatus, boolean animated, boolean official, boolean banned) {
         titleTextView.setRightDrawableOnClick(null);
         titleTextView.setRightDrawable2OnClick(null);
         titleTextView.setLeftDrawableOnClick(null);
@@ -1073,6 +1077,12 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 rightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                 rightDrawableIsScamOrVerified = true;
             }
+        }
+        if (banned) {
+            Drawable bannedDrawable = com.exteragram.messenger.maw.MawControlBadges.bannedDrawable(AndroidUtilities.dp(15));
+            statusIcons.add(bannedDrawable);
+            rightDrawable2ContentDescription = "Забанен";
+            rightDrawableIsScamOrVerified = true;
         }
         if (verified && officialDrawable == null) {
             if (verifiedBackground == null) {

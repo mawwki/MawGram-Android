@@ -95,6 +95,20 @@ object MawControlApi {
         val notAllowed: Boolean = false
     )
 
+    data class BadgeInfo(
+        val tier: String?,
+        val message: String,
+        val banned: Boolean
+    )
+
+    data class BadgesResponse(
+        val code: Int,
+        val badge: BadgeInfo?,
+        val error: String?
+    ) {
+        val ok: Boolean get() = code in 200..299
+    }
+
     private data class HttpResult(val code: Int, val body: String?, val error: String?)
 
     // --- Configuration / fail-closed checks ---
@@ -519,5 +533,36 @@ object MawControlApi {
             return AppealResponse(resp.code, ok, false, if (ok) null else "api_error")
         }
         return AppealResponse(resp.code, false, false, "http_${resp.code}")
+    }
+
+    /** Public badges (gift tier + banned flag) of any Telegram user id. */
+    fun fetchBadges(clientKey: String, deviceToken: String, userId: Long): BadgesResponse {
+        if (clientKey.isEmpty() || deviceToken.isEmpty()) return BadgesResponse(-3, null, "no_token")
+        if (userId !in 1L..9_999_999_999_999L) return BadgesResponse(-3, null, "bad_id")
+        val url = apiUrl("/v1/client/badges/$userId") ?: return BadgesResponse(-2, null, "disabled")
+        val resp = execute("GET", url, clientKey = clientKey, deviceToken = deviceToken)
+        if (!resp.error.isNullOrEmpty()) return BadgesResponse(resp.code, null, resp.error)
+        if (resp.code !in 200..299) return BadgesResponse(resp.code, null, "http_${resp.code}")
+        return try {
+            val obj = JSONObject(resp.body.orEmpty())
+            if (!obj.optBoolean("ok", false)) return BadgesResponse(resp.code, null, "api_error")
+            if (obj.optString("account_id", "") != userId.toString()) {
+                return BadgesResponse(resp.code, null, "account_mismatch")
+            }
+            val banned = obj.optBoolean("banned", false)
+            var tier: String? = null
+            var message = ""
+            val gift = obj.optJSONObject("gift")
+            if (gift != null) {
+                val t = sanitizeText(gift.optString("tier", ""), 16).lowercase(Locale.US)
+                if (t == "silver" || t == "gold" || t == "diamond") {
+                    tier = t
+                    message = sanitizeText(gift.optString("message", ""), 200)
+                }
+            }
+            BadgesResponse(resp.code, BadgeInfo(tier, message, banned), null)
+        } catch (_: Throwable) {
+            BadgesResponse(resp.code, null, "bad_json")
+        }
     }
 }

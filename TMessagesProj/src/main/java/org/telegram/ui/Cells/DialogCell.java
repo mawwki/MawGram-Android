@@ -9,6 +9,7 @@
 package org.telegram.ui.Cells;
 
 import com.exteragram.messenger.maw.MawAvatarShapes;
+import com.exteragram.messenger.maw.MawControlBadges;
 import com.exteragram.messenger.maw.MawGiftStore;
 import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawOfficialChannel;
@@ -704,6 +705,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private boolean drawOfficialVerified;
     private boolean drawMawRoleIcon;
     private boolean drawMawGiftBadge;
+    private boolean drawMawBanned;
     private Drawable mawRoleIconDrawable;
     private boolean drawBotVerified;
     private boolean drawBadge;
@@ -826,12 +828,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private void updateMawRoleIcon(boolean allowed) {
         drawMawRoleIcon = false;
         drawMawGiftBadge = false;
+        drawMawBanned = false;
         mawRoleIconDrawable = null;
         if (!allowed || user == null || UserObject.isUserSelf(user)) {
             return;
         }
         try {
-            Drawable giftBadge = MawGiftStore.badgeDrawable(currentAccount, user.id, dp(20));
+            drawMawBanned = MawControlBadges.isBanned(user.id);
+            Drawable giftBadge = MawControlBadges.giftDrawable(currentAccount, user.id, dp(20));
+            if (giftBadge == null) {
+                giftBadge = MawGiftStore.badgeDrawable(currentAccount, user.id, dp(20));
+            }
             if (giftBadge != null) {
                 drawMawRoleIcon = true;
                 drawMawGiftBadge = true;
@@ -1412,6 +1419,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         drawOfficialVerified = false;
         drawMawRoleIcon = false;
         drawMawGiftBadge = false;
+        drawMawBanned = false;
         mawRoleIconDrawable = null;
         drawBotVerified = false;
         drawBadge = false;
@@ -1645,6 +1653,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             drawOfficialVerified = drawVerified && MawOfficialChannel.isOfficial(user);
                             drawBotVerified = !forbidVerified && !UserObject.isUserSelf(user) && user.bot_verification_icon != 0;
                             updateMawRoleIcon(true);
+                            if (drawMawBanned) {
+                                drawVerified = true;
+                                drawOfficialVerified = false;
+                            }
                         }
                         var badge = BadgesController.INSTANCE.getBadge(user);
                         var secondaryBadge = BadgesController.INSTANCE.getSecondaryBadge(user);
@@ -3687,8 +3699,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         user = MessagesController.getInstance(currentAccount).getUser(user.id);
                         if (user != null) {
                             boolean wasMawGiftBadge = drawMawGiftBadge;
+                            boolean wasMawBanned = drawMawBanned;
                             updateMawRoleIcon(currentDialogFolderId == 0 && !isTopic && !user.scam && !user.fake);
-                            mawBadgeChanged = wasMawGiftBadge != drawMawGiftBadge;
+                            if (wasMawBanned != drawMawBanned) {
+                                boolean baseVerified = !forbidVerified && (user.verified || MawOfficialChannel.isOfficial(user));
+                                drawVerified = baseVerified || drawMawBanned;
+                                drawOfficialVerified = baseVerified && !drawMawBanned && MawOfficialChannel.isOfficial(user);
+                            }
+                            mawBadgeChanged = wasMawGiftBadge != drawMawGiftBadge || wasMawBanned != drawMawBanned;
                             nameLayoutEllipsizeByGradient = true;
                             var badge = BadgesController.INSTANCE.getBadge(user);
                             var secondaryBadge = BadgesController.INSTANCE.getSecondaryBadge(user);
@@ -4873,14 +4891,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
                     y -= dp(9);
                 }
-                Drawable verifiedArea = drawOfficialVerified ? MawOfficialChannel.officialBadgeArea() : Theme.dialogs_verifiedDrawable;
-                Drawable verifiedCheck = drawOfficialVerified ? MawOfficialChannel.officialBadgeCheck() : Theme.dialogs_verifiedCheckDrawable;
-                if (verifiedArea == null) verifiedArea = Theme.dialogs_verifiedDrawable;
-                if (verifiedCheck == null) verifiedCheck = Theme.dialogs_verifiedCheckDrawable;
-                setDrawableBounds(verifiedArea, nameMuteLeft - dp(1), y);
-                setDrawableBounds(verifiedCheck, nameMuteLeft - dp(1), y);
-                verifiedArea.draw(canvas);
-                verifiedCheck.draw(canvas);
+                if (drawMawBanned) {
+                    Drawable bannedDrawable = MawControlBadges.bannedDrawable(dp(14));
+                    setDrawableBounds(bannedDrawable, nameMuteLeft - dp(1), y);
+                    bannedDrawable.draw(canvas);
+                } else {
+                    Drawable verifiedArea = drawOfficialVerified ? MawOfficialChannel.officialBadgeArea() : Theme.dialogs_verifiedDrawable;
+                    Drawable verifiedCheck = drawOfficialVerified ? MawOfficialChannel.officialBadgeCheck() : Theme.dialogs_verifiedCheckDrawable;
+                    if (verifiedArea == null) verifiedArea = Theme.dialogs_verifiedDrawable;
+                    if (verifiedCheck == null) verifiedCheck = Theme.dialogs_verifiedCheckDrawable;
+                    setDrawableBounds(verifiedArea, nameMuteLeft - dp(1), y);
+                    setDrawableBounds(verifiedCheck, nameMuteLeft - dp(1), y);
+                    verifiedArea.draw(canvas);
+                    verifiedCheck.draw(canvas);
+                }
             } else if (drawPremium || drawBadge) {
                 int y = dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 12.5f : 15.5f);
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
@@ -5984,7 +6008,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
         }
         if (drawVerified) {
-            sb.append(getString(R.string.AccDescrVerified));
+            sb.append(drawMawBanned ? "Забанен" : getString(R.string.AccDescrVerified));
             sb.append(". ");
         }
         if (dialogMuted) {

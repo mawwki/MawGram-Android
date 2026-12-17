@@ -18,6 +18,7 @@ object MawControlPrefs {
     private const val KEY_CLIENT_KEY_PREFIX = "client_key_"
     private const val KEY_DEVICE_TOKEN_PREFIX = "device_token_"
     private const val KEY_LAST_BAN_ID_PREFIX = "last_ban_id_"
+    private const val KEY_BADGE_PREFIX = "badge_"
 
     private fun get(): android.content.SharedPreferences? {
         val ctx: Context = ApplicationLoader.applicationContext ?: return null
@@ -62,5 +63,13 @@ object MawControlPrefs {
 
     fun setLastBanId(account: Int, id: Long) {
         get()?.edit()?.putLong(KEY_LAST_BAN_ID_PREFIX + account, id)?.apply()
+    }
+
+    /** Cached public badges (gift tier + banned flag) of a Telegram user id. */
+    fun badgeJson(userId: Long): String =
+        get()?.getString(KEY_BADGE_PREFIX + userId, "")?.trim().orEmpty()
+
+    fun setBadgeJson(userId: Long, json: String) {
+        get()?.edit()?.putString(KEY_BADGE_PREFIX + userId, json)?.apply()
     }
 }
