@@ -987,6 +987,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     public void setTitleIcons(Drawable leftIcon, Drawable mutedIcon) {
         this.mutedIcon = mutedIcon;
         titleTextView.setLeftDrawable(leftIcon);
+        final long roleUserId = parentFragment != null && parentFragment.getCurrentUser() != null
+            && MawOfficialChannel.hasRoleIcon(parentFragment.getCurrentUser().id) ? parentFragment.getCurrentUser().id : 0L;
+        titleTextView.setLeftDrawableOnClick(roleUserId != 0L
+            ? v -> MawOfficialChannel.showRoleBulletin(parentFragment, roleUserId) : null);
         if (!rightDrawableIsScamOrVerified && !rightDrawableIsScam) {
             if (mutedIcon != null) {
                 rightDrawable2ContentDescription = getString(R.string.NotificationsMuted);
@@ -1019,6 +1023,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     public void setTitle(CharSequence value, boolean scam, boolean fake, boolean verified, boolean premium, BadgeDTO badge, TLRPC.EmojiStatus emojiStatus, boolean animated, boolean official) {
         titleTextView.setRightDrawableOnClick(null);
         titleTextView.setRightDrawable2OnClick(null);
+        titleTextView.setLeftDrawableOnClick(null);
         if (value != null) {
             value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);
         }
@@ -1134,9 +1139,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         titleTextView.setRightDrawable2(drawable2);
         if (official && officialDrawable != null) {
             if (drawable1 == officialDrawable) {
-                titleTextView.setRightDrawableOnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && parentFragment.getCurrentChat() == null && parentFragment.getCurrentUser() != null));
+                titleTextView.setRightDrawableOnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && MawOfficialChannel.isOfficial(parentFragment.getCurrentUser())));
             } else if (drawable2 == officialDrawable) {
-                titleTextView.setRightDrawable2OnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && parentFragment.getCurrentChat() == null && parentFragment.getCurrentUser() != null));
+                titleTextView.setRightDrawable2OnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && MawOfficialChannel.isOfficial(parentFragment.getCurrentUser())));
             }
         }
         checkActionBar(animated);

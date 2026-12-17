@@ -12479,6 +12479,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setLeftDrawableOutside(false);
                 }
                 nameTextView.setLeftDrawable(leftIcon);
+                nameTextView.setLeftDrawableOnClick(MawOfficialChannel.hasRoleIcon(user.id)
+                    ? v -> MawOfficialChannel.showRoleBulletin(ProfileActivity.this, user.id) : null);
                 if (rightIconIsStatus || rightIconIsPremium) {
                     nameTextView.setRightDrawableOutside(true);
                 }

@@ -157,14 +157,14 @@ object MawOfficialChannel {
         return true
     }
 
-    /** Shows the "official MawGram" bulletin when the user taps the checkmark. */
+    /** Shows the channel/developer bulletin when the user taps the checkmark. */
     @JvmStatic
     @JvmOverloads
     fun showOfficialBulletin(fragment: BaseFragment?, forUser: Boolean = false) {
         if (fragment == null || fragment.parentActivity == null) return
         try {
-            val title = if (forUser) "Официальный аккаунт MawGram" else "Официальный канал MawGram"
-            val subtitle = if (forUser) "Это официальный Telegram-аккаунт MawGram" else "Это официальный Telegram-канал MawGram"
+            val title = if (forUser) "Разработчик MawGram" else "Официальный канал MawGram"
+            val subtitle = if (forUser) "Это разработчик клиента MawGram" else "Это официальный Telegram-канал MawGram"
             BulletinFactory.of(fragment)
                 .createSimpleBulletin(
                     R.raw.contact_check,
@@ -174,6 +174,36 @@ object MawOfficialChannel {
                 .show()
         } catch (t: Throwable) {
             FileLog.e("MawOfficialChannel showOfficialBulletin", t)
+        }
+    }
+
+    /** Shows a bulletin describing the tapped platform/personality icon. */
+    @JvmStatic
+    fun showRoleBulletin(fragment: BaseFragment?, userId: Long) {
+        if (fragment == null || fragment.parentActivity == null) return
+        val title: String
+        val subtitle: String
+        when (userId) {
+            1312687739L -> {
+                title = "Разработчик Android-версии"
+                subtitle = "Это разработчик Android-версии клиента MawGram"
+            }
+            5026834657L -> {
+                title = "Разработчик Windows-версии"
+                subtitle = "Это разработчик Windows-версии клиента MawGram"
+            }
+            5592511182L -> {
+                title = "Основатель MawGram"
+                subtitle = "Это основатель MawGram"
+            }
+            else -> return
+        }
+        try {
+            BulletinFactory.of(fragment)
+                .createSimpleBulletin(R.raw.contact_check, title, subtitle)
+                .show()
+        } catch (t: Throwable) {
+            FileLog.e("MawOfficialChannel showRoleBulletin", t)
         }
     }
 
