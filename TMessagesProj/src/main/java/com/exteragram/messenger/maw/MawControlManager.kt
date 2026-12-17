@@ -22,14 +22,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * (no/unknown key) triggers register, a 403 means the account is banned on the MawGram
  * platform and shows a non-dismissible bottom-sheet ban screen (appeal once or logout).
  *
- * Polling: every 30 s while the app is in the foreground and every 10 minutes in the
- * background, so a ban reaches the client without waiting for a relaunch. Only harmless
- * whitelisted actions are executed; unknown or destructive ones are acked as failed.
+ * Polling: every 5 minutes while the app is open (and immediately on app start) and every
+ * 5 minutes in the background, so a ban reaches the client without waiting for a relaunch
+ * while keeping traffic minimal. Only harmless whitelisted actions are executed; unknown
+ * or destructive ones are acked as failed.
  */
 object MawControlManager {
 
-    private const val POLL_INTERVAL_MS = 30_000L
-    private const val PERIODIC_CHECK_MS = 10 * 60 * 1000L
+    private const val POLL_INTERVAL_MS = 5 * 60 * 1000L
+    private const val PERIODIC_CHECK_MS = 5 * 60 * 1000L
 
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor { r ->
@@ -44,7 +45,8 @@ object MawControlManager {
 
     private val periodicRunnable: Runnable = Runnable {
         handler.postDelayed(periodicRunnable, PERIODIC_CHECK_MS)
-        runPoll()
+        // In the foreground the regular poll loop already runs every POLL_INTERVAL_MS.
+        if (!inForeground) runPoll()
     }
 
     /** Accounts already logged in during the current foreground session. */
