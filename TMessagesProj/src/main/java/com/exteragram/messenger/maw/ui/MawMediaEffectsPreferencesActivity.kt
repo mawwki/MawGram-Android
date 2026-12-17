@@ -4,9 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -190,14 +193,12 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
             setPadding(dp(14f), dp(4f), dp(14f), dp(4f))
         }
 
-        fun makeActionBtn(label: String, primary: Boolean, onClick: () -> Unit): TextView {
-            return TextView(ctx).apply {
-                text = label
+        fun makeActionBtn(iconRes: Int, label: String, primary: Boolean, onClick: () -> Unit): LinearLayout {
+            val fg = if (primary) Color.WHITE else Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+            return LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (primary) Color.WHITE else Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
-                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
                 background = GradientDrawable().apply {
                     cornerRadius = dpf2(14f)
                     if (primary) {
@@ -207,6 +208,21 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
                         setStroke(1, MawGlass.glassBorderColor(dark, false))
                     }
                 }
+                val icon = ImageView(ctx).apply {
+                    setImageResource(iconRes)
+                    colorFilter = PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN)
+                }
+                val tv = TextView(ctx).apply {
+                    text = label
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(fg)
+                    setPadding(dp(8f), 0, 0, 0)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                addView(icon, LayoutHelper.createLinear(18, 18))
+                addView(tv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
                 setOnClickListener {
                     MawBassSounds.play(MawBassSounds.Sound.CLICK)
                     onClick()
@@ -214,7 +230,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
             }
         }
 
-        val pickFileBtn = makeActionBtn("📁 Своё видео (файл)", true) {
+        val pickFileBtn = makeActionBtn(R.drawable.maw_ic_folder_open, "Своё видео (файл)", true) {
             try {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -234,7 +250,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
             }
         }
 
-        val urlBtn = makeActionBtn("🔗 По ссылке (URL)", false) {
+        val urlBtn = makeActionBtn(R.drawable.maw_ic_link, "По ссылке (URL)", false) {
             showVideoUrlDialog(ctx)
         }
 
