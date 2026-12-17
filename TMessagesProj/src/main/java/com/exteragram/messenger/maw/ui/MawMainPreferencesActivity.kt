@@ -471,11 +471,14 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     "Пометка удалённых сообщений",
                     "deleted_mark",
                     arrayOf("Без пометки", "deleted", "🗑", "×"),
-                    { MawGlass.notifyStyleChanged() }
+                    onChange = { MawGlass.notifyStyleChanged() },
+                    display = arrayOf("Без пометки", "deleted", "Корзина", "×")
                 )
                 addSectionTitle(col, "Эффекты ввода и панель быстрых чатов")
-                addGroupedActions(col, listOf(
-                    "✨ Настроить анимацию печати и живые обои" to { presentFragment(MawMediaEffectsPreferencesActivity()) }
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_sparkles, "Настроить анимацию печати и живые обои") {
+                        presentFragment(MawMediaEffectsPreferencesActivity())
+                    }
                 ))
                 addGroupedToggles(col, listOf(
                     Triple("Нижняя панель быстрых чатов", "maw_quick_bar_enabled", null),
@@ -554,8 +557,10 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     Triple("Keyword Radar (уведомление по ключевым словам)", "exd_keyword_radar", null),
                     Triple("Радар на своё имя и @username", "exd_radar_name", null)
                 ))
-                addGroupedActions(col, listOf(
-                    "🔎 Настроить слова Keyword Radar" to { showRadarWordsDialog(context) }
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_radar, "Настроить слова Keyword Radar") {
+                        showRadarWordsDialog(context)
+                    }
                 ))
             }
 
@@ -572,16 +577,20 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                     }),
                     Triple("Отдавать память системе в фоне", "fast_start_trim", null)
                 ))
-                addGroupedActions(col, listOf(
-                    "ℹ️ ${fastStartStatus(context)}" to {
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_info, fastStartStatus(context)) {
                         Toast.makeText(context, fastStartDetail(context), Toast.LENGTH_LONG).show()
                     },
-                    "🔋 Разрешить работу без оптимизации батареи" to { requestBatteryExemption(context) }
+                    MawSettingsUi.Action(R.drawable.maw_ic_battery_charging, "Разрешить работу без оптимизации батареи") {
+                        requestBatteryExemption(context)
+                    }
                 ))
 
                 addSectionTitle(col, "Подключение и прокси")
-                addGroupedActions(col, listOf(
-                    "🌐 Настройки прокси (MTProto / SOCKS5 / WebProxy)" to { presentFragment(ProxyListActivity()) }
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_globe, "Настройки прокси (MTProto / SOCKS5 / WebProxy)") {
+                        presentFragment(ProxyListActivity())
+                    }
                 ))
                 addSectionTitle(col, "Скорость загрузки и отдачи")
                 addGroupedToggles(col, listOf(
@@ -593,11 +602,19 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
 
             CAT_UPDATES -> {
                 addSectionTitle(col, "Обновления MawGram (GitHub)")
-                addGroupedActions(col, listOf(
-                    "⬆️ Проверить обновления (${MawUpdater.currentTag()})" to { parentActivity?.let { MawUpdater.showUpdateDialog(it) } },
-                    "🎨 Магазин пресетов оформления" to { presentFragment(MawPresetsStoreActivity()) },
-                    "🔁 Проверить сейчас (авто-обновление)" to { MawUpdater.runAutoCheck(fromUser = true) },
-                    "💬 Поддержка MawGram — написать @${MawSettingsSync.BOT_USERNAME}" to { openMawSupportBot(this) }
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_refresh_cw, "Проверить обновления (${MawUpdater.currentTag()})") {
+                        parentActivity?.let { MawUpdater.showUpdateDialog(it) }
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_palette, "Магазин пресетов оформления") {
+                        presentFragment(MawPresetsStoreActivity())
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_download, "Проверить сейчас (авто-обновление)") {
+                        MawUpdater.runAutoCheck(fromUser = true)
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_message_circle, "Поддержка MawGram — написать @${MawSettingsSync.BOT_USERNAME}") {
+                        openMawSupportBot(this)
+                    }
                 ))
                 addGroupedToggles(col, listOf(
                     Triple("Авто-обновление с GitHub", "auto_update", { on ->
@@ -608,8 +625,8 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                 ))
                 val skipped = MawUpdater.skippedTag()
                 if (skipped.isNotEmpty()) {
-                    addGroupedActions(col, listOf(
-                        "↩️ Снова предлагать версию $skipped" to {
+                    MawSettingsUi.addActions(col, listOf(
+                        MawSettingsUi.Action(R.drawable.maw_ic_rotate_ccw, "Снова предлагать версию $skipped") {
                             MawUpdater.clearSkippedTag()
                             MawUpdater.scheduleAutoCheck(1000L)
                             Toast.makeText(context, "Версия $skipped снова будет предлагаться", Toast.LENGTH_SHORT).show()
@@ -618,9 +635,11 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                 }
 
                 addSectionTitle(col, "Сохранение конфигов")
-                addGroupedActions(col, listOf(
-                    "💾 Сохранение конфигов: копии, экспорт и импорт" to { presentFragment(MawConfigBackupActivity()) },
-                    "🗂 Создать резервную копию сейчас" to {
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_save, "Сохранение конфигов: копии, экспорт и импорт") {
+                        presentFragment(MawConfigBackupActivity())
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_archive, "Создать резервную копию сейчас") {
                         val file = MawConfigBackup.createBackup()
                         Toast.makeText(
                             context,
@@ -628,7 +647,7 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                             Toast.LENGTH_LONG
                         ).show()
                     },
-                    "↩️ Восстановить последнюю копию" to {
+                    MawSettingsUi.Action(R.drawable.maw_ic_rotate_ccw, "Восстановить последнюю копию") {
                         val latest = MawConfigBackup.latestBackup()
                         if (latest == null) {
                             Toast.makeText(context, "Резервных копий ещё нет", Toast.LENGTH_SHORT).show()
@@ -654,36 +673,40 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                 addGroupedToggles(col, listOf(
                     Triple("Включать API-ключи при экспорте", "exd_sync_keys", null)
                 ))
-                addGroupedActions(col, listOf(
-                    "📤 Экспорт настроек в буфер (совместим с ПК)" to {
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_share_2, "Экспорт настроек в буфер (совместим с ПК)") {
                         val encoded = MawSettingsSync.exportSyncEnvelopeBase64()
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("MawGram Settings", encoded))
                         Toast.makeText(context, "Пакет qz_base64_v1 скопирован!", Toast.LENGTH_LONG).show()
                     },
-                    "📥 Импорт настроек из ПК или JSON" to { showSyncImportDialog(context) }
+                    MawSettingsUi.Action(R.drawable.maw_ic_clipboard_paste, "Импорт настроек из ПК или JSON") {
+                        showSyncImportDialog(context)
+                    }
                 ))
             }
 
             else -> {
                 addSectionTitle(col, "Шапка чатов и Мастер настройки")
-                addGroupedActions(col, listOf(
-                    "🧩 Настроить кнопки в шапке чатов" to { MawHeaderButtonsView.showEditorDialog(context) },
-                    "✨ Запустить 3D Мастер настройки (7 шагов)" to {
-                        val act = parentActivity ?: return@to
-                        val decor = act.window?.decorView as? ViewGroup ?: return@to
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_puzzle, "Настроить кнопки в шапке чатов") {
+                        MawHeaderButtonsView.showEditorDialog(context)
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_sparkles, "Запустить 3D Мастер настройки (7 шагов)") {
+                        val act = parentActivity ?: return@Action
+                        val decor = act.window?.decorView as? ViewGroup ?: return@Action
                         decor.addView(MawOnboardingOverlay(act), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
                     }
                 ))
 
                 addSectionTitle(col, "LiteGram — скрыть лишние пункты")
-                addGroupedActions(col, listOf(
-                    "🧹 Скрыть всё про деньги и промо (1 клик)" to {
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_eye_off, "Скрыть всё про деньги и промо (1 клик)") {
                         MawLiteGram.hideAllMoneyAndPromo()
                         MawGlass.notifyStyleChanged()
                         Toast.makeText(context, "Кошелёк, Звёзды, Подарки, Premium и Business скрыты", Toast.LENGTH_SHORT).show()
                     },
-                    "↩️ Показать все кнопки обратно" to {
+                    MawSettingsUi.Action(R.drawable.maw_ic_rotate_ccw, "Показать все кнопки обратно") {
                         MawLiteGram.showAllBack()
                         MawGlass.notifyStyleChanged()
                         Toast.makeText(context, "Все пункты возвращены", Toast.LENGTH_SHORT).show()
@@ -702,9 +725,11 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
                 ))
 
                 addSectionTitle(col, "Поддержка MawGram")
-                addGroupedActions(col, listOf(
-                    "💬 Написать в поддержку — @${MawSettingsSync.BOT_USERNAME}" to { openMawSupportBot(this) },
-                    "🐙 GitHub репозиторий" to {
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_message_circle, "Написать в поддержку — @${MawSettingsSync.BOT_USERNAME}") {
+                        openMawSupportBot(this)
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_code, "GitHub репозиторий") {
                         try {
                             org.telegram.messenger.browser.Browser.openUrl(parentActivity, "https://github.com/mawwki/MawGram-Android")
                         } catch (_: Throwable) {
@@ -719,60 +744,24 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
     }
 
     private fun addSectionTitle(parent: LinearLayout, title: String) {
-        parent.addView(TextView(parent.context).apply {
-            text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader))
-            setPadding(dp(12f), dp(14f), dp(12f), dp(6f))
-        })
-    }
-
-    private fun addGroupedActions(parent: LinearLayout, items: List<Pair<String, () -> Unit>>) {
-        val ctx = parent.context
-        items.forEachIndexed { idx, (label, action) ->
-            val pos = when {
-                items.size == 1 -> MawGlassCards.POS_SINGLE
-                idx == 0 -> MawGlassCards.POS_TOP
-                idx == items.lastIndex -> MawGlassCards.POS_BOTTOM
-                else -> MawGlassCards.POS_MIDDLE
-            }
-            val tv = TextView(ctx).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
-                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
-                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-                background = MawGlassCards.groupedDrawable(pos)
-                setOnClickListener {
-                    MawBassSounds.play(MawBassSounds.Sound.CLICK)
-                    action()
-                }
-            }
-            val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
-            lp.topMargin = if (idx == 0) 0 else dp(2f)
-            parent.addView(tv, lp)
-        }
+        parent.addView(MawSettingsUi.sectionTitle(parent.context, title))
     }
 
     private fun addGroupedToggles(parent: LinearLayout, items: List<Triple<String, String, ((Boolean) -> Unit)?>>) {
         val ctx = parent.context
-        items.forEachIndexed { idx, (label, key, cb) ->
-            val pos = when {
-                items.size == 1 -> MawGlassCards.POS_SINGLE
-                idx == 0 -> MawGlassCards.POS_TOP
-                idx == items.lastIndex -> MawGlassCards.POS_BOTTOM
-                else -> MawGlassCards.POS_MIDDLE
-            }
+        items.forEach { (label, key, cb) ->
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16f), dp(11f), dp(14f), dp(11f))
-                background = MawGlassCards.groupedDrawable(pos)
+                setPadding(dp(16f), dp(12f), dp(14f), dp(12f))
+                background = MawGlassCards.groupedDrawable(MawGlassCards.POS_SINGLE)
             }
             val tv = TextView(ctx).apply {
                 text = label
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
                 setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+                setLineSpacing(dp(1f).toFloat(), 1.1f)
+                setPadding(0, 0, dp(10f), 0)
             }
             val sw = MawMd3ToggleView(ctx).apply {
                 setChecked(MawConfig.boolValue(key), false)
@@ -784,9 +773,7 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
             row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
             row.addView(sw, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
             row.setOnClickListener { sw.toggle(true) }
-            val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
-            lp.topMargin = if (idx == 0) dp(4f) else dp(2f)
-            parent.addView(row, lp)
+            MawSettingsUi.addCard(parent, row)
         }
     }
 
@@ -857,9 +844,11 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
         label: String,
         key: String,
         options: Array<String>,
-        onChange: (() -> Unit)? = null
+        onChange: (() -> Unit)? = null,
+        display: Array<String>? = null
     ) {
         val ctx = parent.context
+        val labels = display ?: options
         val tv = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
@@ -868,7 +857,7 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
         }
         fun render() {
             val idx = MawConfig.intValue(key).coerceIn(0, options.lastIndex)
-            tv.text = "$label: ${options[idx]}"
+            tv.text = "$label: ${labels.getOrElse(idx) { options[idx] }}"
         }
         render()
         tv.setOnClickListener {
@@ -878,9 +867,7 @@ class MawCategoryPreferencesActivity(private val category: Int) : BaseFragment()
             render()
             onChange?.invoke()
         }
-        val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
-        lp.topMargin = dp(2f)
-        parent.addView(tv, lp)
+        MawSettingsUi.addCard(parent, tv)
     }
 
     private fun showRadarWordsDialog(context: Context) {
