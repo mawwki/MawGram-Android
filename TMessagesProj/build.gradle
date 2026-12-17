@@ -110,6 +110,8 @@ android {
         buildConfigField 'int', 'APP_ID', localProperties.getProperty("APP_ID")
         buildConfigField 'String', 'APP_HASH', localProperties.getProperty("APP_HASH")
         buildConfigField 'String', 'MAW_RELEASE_TAG', "\"${project.findProperty('MAW_RELEASE_TAG') ?: 'v1.2.0'}\""
+        // MawGift API base URL: committed default is a placeholder; local builds read the real endpoint from API_KEYS
+        buildConfigField 'String', 'MAWGIFT_BASE_URL', "\"${localProperties.getProperty('MAWGIFT_BASE_URL', 'https://example.com/mawgift')}\""
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials

@@ -446,6 +446,8 @@ public class ApplicationLoader extends Application implements Provider {
             MawFastStart.attach();
             // Automatic GitHub updates: checks releases when the app comes to the foreground (debounced)
             MawUpdater.attach();
+            // MawGift moderation polling (proxy-only, fail-closed)
+            com.exteragram.messenger.maw.MawGiftManager.attach();
             // Flush the config to disk when the app goes to the background so a pending save is never lost
             MawConfigBackup.attach();
         } catch (Throwable t) {
