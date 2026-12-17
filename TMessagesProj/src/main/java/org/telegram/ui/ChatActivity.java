@@ -22065,7 +22065,15 @@ public class ChatActivity extends BaseFragment implements
         } else if (currentChat != null) {
             leftIcon = avatarContainer.getBotVerificationDrawable(DialogObject.getBotVerificationIcon(currentChat), false);
         } else if (currentUser != null && !UserObject.isUserSelf(currentUser)) {
-            if (MawOfficialChannel.hasRoleIcon(currentUser.id)) {
+            Drawable giftBadge = null;
+            try {
+                giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
+            } catch (Throwable t) {
+                FileLog.e(t);
+            }
+            if (giftBadge != null) {
+                leftIcon = giftBadge;
+            } else if (MawOfficialChannel.hasRoleIcon(currentUser.id)) {
                 leftIcon = MawOfficialChannel.newRoleIconDrawable(currentUser.id);
             } else {
                 leftIcon = avatarContainer.getBotVerificationDrawable(DialogObject.getBotVerificationIcon(currentUser), false);

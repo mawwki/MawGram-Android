@@ -138,6 +138,7 @@ object MawGiftStore {
         return null
     }
 
+    @JvmStatic
     fun ensureGift(account: Int, userId: Long) {
         if (userId !in 1L..9_999_999_999_999L) return
         if (!MawGiftApi.isNetworkEnabled()) return
@@ -175,6 +176,7 @@ object MawGiftStore {
         }
     }
 
+    @JvmStatic
     fun putGift(account: Int, gift: MawGiftApi.Gift) {
         giftCache[gift.recipientId] = gift
         giftLoaded.add(gift.recipientId)
@@ -256,6 +258,7 @@ object MawGiftStore {
     }
 
     /** Badge drawable for the user's active gift, or null if there is no gift / artwork is not ready yet. */
+    @JvmStatic
     fun badgeDrawable(account: Int, userId: Long, sizePx: Int): Drawable? {
         ensureGift(account, userId)
         val gift = giftFor(userId) ?: return null

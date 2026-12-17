@@ -12460,7 +12460,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 rightIconIsStatus = hasStatus;
                 rightIconIsPremium = !hasStatus && isPremium && badge == null;
 
-                if (MawOfficialChannel.hasRoleIcon(user.id)) {
+                Drawable giftBadge = null;
+                try {
+                    giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, user.id, AndroidUtilities.dp(20));
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+                if (giftBadge != null) {
+                    nameTextView.setLeftDrawableOutside(false);
+                    leftIcon = giftBadge;
+                } else if (MawOfficialChannel.hasRoleIcon(user.id)) {
                     nameTextView.setLeftDrawableOutside(false);
                     leftIcon = MawOfficialChannel.newRoleIconDrawable(user.id);
                 } else if (leftIcon == null && currentEncryptedChat == null && user.bot_verification_icon != 0) {

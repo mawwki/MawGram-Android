@@ -9,6 +9,7 @@
 package org.telegram.ui.Cells;
 
 import com.exteragram.messenger.maw.MawAvatarShapes;
+import com.exteragram.messenger.maw.MawGiftStore;
 import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawOfficialChannel;
 import com.exteragram.messenger.maw.MawStreamer;
@@ -702,6 +703,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private boolean drawVerified;
     private boolean drawOfficialVerified;
     private boolean drawMawRoleIcon;
+    private boolean drawMawGiftBadge;
     private Drawable mawRoleIconDrawable;
     private boolean drawBotVerified;
     private boolean drawBadge;
@@ -818,6 +820,30 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             customMessage = message;
             buildLayout();
             requestLayout();
+        }
+    }
+
+    private void updateMawRoleIcon(boolean allowed) {
+        drawMawRoleIcon = false;
+        drawMawGiftBadge = false;
+        mawRoleIconDrawable = null;
+        if (!allowed || user == null || UserObject.isUserSelf(user)) {
+            return;
+        }
+        try {
+            Drawable giftBadge = MawGiftStore.badgeDrawable(currentAccount, user.id, dp(20));
+            if (giftBadge != null) {
+                drawMawRoleIcon = true;
+                drawMawGiftBadge = true;
+                mawRoleIconDrawable = giftBadge;
+                return;
+            }
+        } catch (Throwable t) {
+            FileLog.e(t);
+        }
+        if (MawOfficialChannel.hasRoleIcon(user.id)) {
+            drawMawRoleIcon = true;
+            mawRoleIconDrawable = MawOfficialChannel.newRoleIconDrawable(user.id);
         }
     }
 
@@ -1385,6 +1411,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         drawVerified = false;
         drawOfficialVerified = false;
         drawMawRoleIcon = false;
+        drawMawGiftBadge = false;
         mawRoleIconDrawable = null;
         drawBotVerified = false;
         drawBadge = false;
@@ -1617,8 +1644,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             drawVerified = !forbidVerified && (user.verified || MawOfficialChannel.isOfficial(user));
                             drawOfficialVerified = drawVerified && MawOfficialChannel.isOfficial(user);
                             drawBotVerified = !forbidVerified && !UserObject.isUserSelf(user) && user.bot_verification_icon != 0;
-                            drawMawRoleIcon = !UserObject.isUserSelf(user) && MawOfficialChannel.hasRoleIcon(user.id);
-                            mawRoleIconDrawable = drawMawRoleIcon ? MawOfficialChannel.newRoleIconDrawable(user.id) : null;
+                            updateMawRoleIcon(true);
                         }
                         var badge = BadgesController.INSTANCE.getBadge(user);
                         var secondaryBadge = BadgesController.INSTANCE.getSecondaryBadge(user);
@@ -3525,6 +3551,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         boolean requestLayout = false;
         boolean rebuildLayout = false;
         boolean invalidate = false;
+        boolean mawBadgeChanged = false;
         boolean oldIsForumCell = isForumCell();
         drawAvatarSelector = false;
         ttlPeriod = 0;
@@ -3659,6 +3686,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     if (user != null) {
                         user = MessagesController.getInstance(currentAccount).getUser(user.id);
                         if (user != null) {
+                            boolean wasMawGiftBadge = drawMawGiftBadge;
+                            updateMawRoleIcon(currentDialogFolderId == 0 && !isTopic && !user.scam && !user.fake);
+                            mawBadgeChanged = wasMawGiftBadge != drawMawGiftBadge;
                             nameLayoutEllipsizeByGradient = true;
                             var badge = BadgesController.INSTANCE.getBadge(user);
                             var secondaryBadge = BadgesController.INSTANCE.getSecondaryBadge(user);
@@ -3819,6 +3849,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
 
                 if (!continueUpdate) {
+                    if (mawBadgeChanged) {
+                        buildLayout();
+                        requestLayout = true;
+                        invalidate = true;
+                    }
                     if (invalidate) {
                         invalidate();
                     }
