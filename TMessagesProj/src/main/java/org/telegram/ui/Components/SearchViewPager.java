@@ -8,9 +8,14 @@ import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.AnimatedVectorDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -68,7 +73,6 @@ import org.telegram.ui.Components.blur3.capture.IBlur3Capture;
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.FilteredSearchView;
-import org.telegram.ui.GradientClip;
 import org.telegram.ui.PremiumPreviewFragment;
 import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.ui.ReportBottomSheet;
@@ -282,38 +286,20 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         fragmentView = (SizeNotifierFrameLayout) fragment.getFragmentView();
 
         searchListView = new RecyclerListView(context) {
-            private final GradientClip mawEdgeFade = new GradientClip();
-            private final RectF mawEdgeFadeRect = new RectF();
+            // MawGram: long, non-linear dissolve of the result panel at its bottom edge (like the main menu bottom fade)
+            private final Paint mawBottomFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private Shader mawBottomFadeShader;
+            private int mawBottomFadeTop = -1;
+            private int mawBottomFadeHeight = -1;
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
-                // MawGram: soft dissolve of the tinted result rows where the list meets the wallpaper
                 final int mawW = getWidth();
                 final int mawH = getHeight();
-                final int mawPadTop = getPaddingTop();
                 final int mawPadBottom = getPaddingBottom();
-                final int mawFadeInTop = AndroidUtilities.dp(12);
-                final int mawFadeBottom = AndroidUtilities.dp(12);
-                int mawContentTop = mawPadTop;
+                final int mawFadeBottom = AndroidUtilities.dp(48);
                 int mawContentBottom = mawH - mawPadBottom;
                 if (searchLayoutManager != null && dialogsSearchAdapter != null) {
-                    // top of the tinted panel = top of the first visible tinted item (the tabs strip item is transparent)
-                    int firstTintedPos = Integer.MAX_VALUE;
-                    View firstTintedChild = null;
-                    for (int i = 0; i < getChildCount(); i++) {
-                        View child = getChildAt(i);
-                        int pos = getChildAdapterPosition(child);
-                        if (pos == RecyclerView.NO_POSITION || pos >= firstTintedPos) continue;
-                        if (dialogsSearchAdapter.getItemViewType(pos) == DialogsSearchAdapter.VIEW_TYPE_CATEGORY_LIST) continue;
-                        int bottom = (int) (child.getBottom() + child.getTranslationY());
-                        if (bottom <= mawPadTop) continue;
-                        firstTintedPos = pos;
-                        firstTintedChild = child;
-                    }
-                    if (firstTintedChild != null) {
-                        int top = (int) (firstTintedChild.getTop() + firstTintedChild.getTranslationY());
-                        mawContentTop = Math.max(mawPadTop, top);
-                    }
                     final int itemCount = dialogsSearchAdapter.getItemCount();
                     final int lastPos = searchLayoutManager.findLastVisibleItemPosition();
                     if (itemCount > 0 && lastPos == itemCount - 1) {
@@ -327,10 +313,10 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     }
                 }
                 final boolean mawFade = MawGlass.currentStyleMode() != MawGlass.STYLE_TELEGRAM
-                        && mawW > 0
-                        && mawContentBottom - mawContentTop > mawFadeInTop + mawFadeBottom + AndroidUtilities.dp(16);
+                        && mawW > 0 && mawH > 0 && mawContentBottom > mawFadeBottom;
                 if (mawFade) {
-                    canvas.saveLayerAlpha(0, mawContentTop, mawW, mawContentBottom, 0xFF, Canvas.ALL_SAVE_FLAG);
+                    // full-view layer bounds so content can never be clipped away by the fade
+                    canvas.saveLayerAlpha(0, 0, mawW, mawH, 0xFF, Canvas.ALL_SAVE_FLAG);
                 }
                 if (dialogsSearchAdapter != null && itemAnimator != null && searchLayoutManager != null && dialogsSearchAdapter.showMoreAnimation) {
                     canvas.save();
@@ -355,12 +341,22 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     canvas.restore();
                 }
                 if (mawFade) {
-                    // the top edge of the panel (first row / section header) dissolves into the wallpaper
-                    mawEdgeFadeRect.set(0, mawContentTop, mawW, mawContentTop + mawFadeInTop);
-                    mawEdgeFade.draw(canvas, mawEdgeFadeRect, GradientClip.TOP, 1f);
-                    // the bottom edge of the list content dissolves into the wallpaper
-                    mawEdgeFadeRect.set(0, mawContentBottom - mawFadeBottom, mawW, mawContentBottom);
-                    mawEdgeFade.draw(canvas, mawEdgeFadeRect, GradientClip.BOTTOM, 1f);
+                    final int fadeTop = mawContentBottom - mawFadeBottom;
+                    if (mawBottomFadeShader == null || mawBottomFadeTop != fadeTop || mawBottomFadeHeight != mawFadeBottom) {
+                        mawBottomFadeTop = fadeTop;
+                        mawBottomFadeHeight = mawFadeBottom;
+                        // removal alpha (DST_OUT): content stays almost opaque for the first half of the zone, then drops off quickly
+                        final float[] stops = { 0f, 0.50f, 0.65f, 0.75f, 0.84f, 0.92f, 0.97f, 1f };
+                        final float[] contentAlpha = { 1f, 0.93f, 0.83f, 0.62f, 0.40f, 0.18f, 0.05f, 0f };
+                        final int[] colors = new int[stops.length];
+                        for (int i = 0; i < colors.length; i++) {
+                            colors[i] = Color.argb(Math.round(255 * (1f - contentAlpha[i])), 0, 0, 0);
+                        }
+                        mawBottomFadeShader = new LinearGradient(0, fadeTop, 0, mawContentBottom, colors, stops, Shader.TileMode.CLAMP);
+                        mawBottomFadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+                    }
+                    mawBottomFadePaint.setShader(mawBottomFadeShader);
+                    canvas.drawRect(0, fadeTop, mawW, mawContentBottom, mawBottomFadePaint);
                     canvas.restore();
                 }
             }
