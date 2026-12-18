@@ -128,27 +128,10 @@ android {
         buildConfigField 'String', 'MAWGIFT_TOKEN', mawDevNoGift ? '""' : '"' + localProperties.getProperty('MAWGIFT_TOKEN', '') + '"'
         // MawGram Control is a second independent API. Committed defaults are placeholders/empty;
         // real values are read from the ignored API_KEYS for local and release builds only.
+        // It connects directly: no proxy is configured or used for the second API.
         buildConfigField 'String', 'MAWCONTROL_BASE_URL', "\"${localProperties.getProperty('MAWCONTROL_BASE_URL', 'https://example.com/mawgram-control')}\""
         buildConfigField 'String', 'MAWCONTROL_CLIENT_KEY', '"' + localProperties.getProperty('MAWCONTROL_CLIENT_KEY', '') + '"'
         buildConfigField 'boolean', 'MAWCONTROL_CONSENT', localProperties.getProperty('MAWCONTROL_CONSENT', 'false')
-        // Optional second-server proxy. When empty, the fixed MawGift proxy is reused.
-        // In the dev build (first API disabled) the second API falls back to the first-API
-        // proxy transport from API_KEYS, since MAWGIFT_PROXY_* is blanked out.
-        def mawCtlType = localProperties.getProperty('MAWCONTROL_PROXY_TYPE', '').trim()
-        if (mawDevNoGift && mawCtlType.isEmpty()) mawCtlType = localProperties.getProperty('MAWGIFT_PROXY_TYPE', 'HTTP').trim()
-        def mawCtlHost = localProperties.getProperty('MAWCONTROL_PROXY_HOST', '').trim()
-        if (mawDevNoGift && mawCtlHost.isEmpty()) mawCtlHost = localProperties.getProperty('MAWGIFT_PROXY_HOST', '').trim()
-        def mawCtlPort = localProperties.getProperty('MAWCONTROL_PROXY_PORT', '0').trim()
-        if (mawDevNoGift && !(mawCtlPort.isInteger() && mawCtlPort.toInteger() in 1..65535)) mawCtlPort = localProperties.getProperty('MAWGIFT_PROXY_PORT', '0').trim()
-        def mawCtlUser = localProperties.getProperty('MAWCONTROL_PROXY_USER', '').trim()
-        if (mawDevNoGift && mawCtlUser.isEmpty()) mawCtlUser = localProperties.getProperty('MAWGIFT_PROXY_USER', '').trim()
-        def mawCtlPass = localProperties.getProperty('MAWCONTROL_PROXY_PASS', '')
-        if (mawDevNoGift && mawCtlPass.isEmpty()) mawCtlPass = localProperties.getProperty('MAWGIFT_PROXY_PASS', '')
-        buildConfigField 'String', 'MAWCONTROL_PROXY_TYPE', '"' + mawCtlType + '"'
-        buildConfigField 'String', 'MAWCONTROL_PROXY_HOST', '"' + mawCtlHost + '"'
-        buildConfigField 'int', 'MAWCONTROL_PROXY_PORT', (mawCtlPort.isInteger() ? mawCtlPort : '0')
-        buildConfigField 'String', 'MAWCONTROL_PROXY_USER', '"' + mawCtlUser + '"'
-        buildConfigField 'String', 'MAWCONTROL_PROXY_PASS', '"' + mawCtlPass + '"'
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials

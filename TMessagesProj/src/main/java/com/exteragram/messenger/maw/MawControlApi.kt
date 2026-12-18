@@ -4,13 +4,11 @@ import org.json.JSONObject
 import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
 import okhttp3.ConnectionPool
-import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
-import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 import java.util.Locale
@@ -24,10 +22,10 @@ import java.util.concurrent.TimeUnit
  * X-Client-Key on /v1/auth/login and every other call. 401 from login means "no/unknown
  * key" (client registers); 403 means the account is banned on the MawGram platform.
  *
- * Same security model as [MawGiftApi]: every response is untrusted data, no redirects,
- * no direct connection fallback, strict field whitelist and bounded strings. Nothing from
- * the network is ever executed: the client only renders text or performs its own fixed
- * local refresh routines.
+ * Security model: every response is untrusted data, no redirects, strict field whitelist
+ * and bounded strings. The second API connects directly (no proxy); only the first API
+ * (MawGift) is proxy-only. Nothing from the network is ever executed: the client only
+ * renders text or performs its own fixed local refresh routines.
  */
 object MawControlApi {
 
@@ -162,40 +160,13 @@ object MawControlApi {
         return h == "example.com" || h.endsWith(".example.com") || h == "example.org" || h == "example.net"
     }
 
-    private fun proxyHost(): String {
-        val own = BuildConfig.MAWCONTROL_PROXY_HOST.trim()
-        return own.ifEmpty { MawGiftPrefs.proxyHost() }
-    }
-
-    private fun proxyPort(): Int {
-        val own = BuildConfig.MAWCONTROL_PROXY_PORT
-        return if (own in 1..65535) own else MawGiftPrefs.proxyPort()
-    }
-
-    private fun proxyType(): Int {
-        val own = BuildConfig.MAWCONTROL_PROXY_TYPE.trim().uppercase(Locale.US)
-        if (own == "SOCKS5" || own == "SOCKS") return MawGiftPrefs.PROXY_TYPE_SOCKS5
-        if (own == "HTTP" || own == "HTTPS") return MawGiftPrefs.PROXY_TYPE_HTTP
-        return MawGiftPrefs.proxyType()
-    }
-
-    private fun proxyUser(): String {
-        val own = BuildConfig.MAWCONTROL_PROXY_USER
-        return own.ifEmpty { MawGiftPrefs.proxyUser() }
-    }
-
-    private fun proxyPass(): String {
-        val own = BuildConfig.MAWCONTROL_PROXY_PASS
-        return own.ifEmpty { MawGiftPrefs.proxyPass() }
-    }
-
-    /** True only with an explicit build-time consent, a proxy and a non-placeholder HTTPS host. */
+    /**
+     * True only with an explicit build-time consent and a non-placeholder HTTPS host.
+     * The second API connects directly (no proxy); only the first API (MawGift) is proxy-only.
+     */
     @JvmStatic
     fun isNetworkEnabled(): Boolean {
         if (!BuildConfig.MAWCONTROL_CONSENT) return false
-        val host = proxyHost()
-        if (host.isEmpty() || host.contains(' ') || host.contains('/')) return false
-        if (proxyPort() !in 1..65535) return false
         val apiHost = baseHost() ?: return false
         return !isPlaceholderHost(apiHost)
     }
@@ -215,27 +186,17 @@ object MawControlApi {
 
     // One shared OkHttpClient keeps the connection pool (keep-alive) and TLS session cache,
     // so periodic status polls do not pay for a full TLS handshake every time.
+    // The second API is always called directly: Proxy.NO_PROXY ignores any system proxy too.
     private val clientLock = Any()
     private var cachedClient: OkHttpClient? = null
-    private var cachedClientSignature: String = ""
 
     private fun buildClient(): OkHttpClient? {
         if (!isNetworkEnabled()) return null
         return try {
-            val type = if (proxyType() == MawGiftPrefs.PROXY_TYPE_SOCKS5) Proxy.Type.SOCKS else Proxy.Type.HTTP
-            val host = proxyHost()
-            val port = proxyPort()
-            val user = proxyUser()
-            val pass = proxyPass()
-            val signature = "$type|$host|$port|$user|${pass.hashCode()}|${baseHost()}"
             synchronized(clientLock) {
-                val existing = cachedClient
-                if (existing != null && cachedClientSignature == signature) {
-                    return existing
-                }
-                val proxy = Proxy(type, InetSocketAddress(host, port))
-                val builder = OkHttpClient.Builder()
-                    .proxy(proxy)
+                cachedClient?.let { return it }
+                val client = OkHttpClient.Builder()
+                    .proxy(Proxy.NO_PROXY)
                     .followRedirects(false)
                     .followSslRedirects(false)
                     .retryOnConnectionFailure(true)
@@ -244,24 +205,12 @@ object MawControlApi {
                     .readTimeout(20, TimeUnit.SECONDS)
                     .writeTimeout(20, TimeUnit.SECONDS)
                     .callTimeout(35, TimeUnit.SECONDS)
-                if (type == Proxy.Type.HTTP && user.isNotEmpty()) {
-                    builder.proxyAuthenticator { _, response ->
-                        if (response.request.header("Proxy-Authorization") != null) {
-                            null
-                        } else {
-                            response.request.newBuilder()
-                                .header("Proxy-Authorization", Credentials.basic(user, pass))
-                                .build()
-                        }
-                    }
-                }
-                val client = builder.build()
+                    .build()
                 cachedClient = client
-                cachedClientSignature = signature
                 client
             }
         } catch (t: Throwable) {
-            FileLog.e("MawControlApi: cannot build proxy client", t)
+            FileLog.e("MawControlApi: cannot build client", t)
             null
         }
     }
@@ -726,7 +675,7 @@ object MawControlApi {
     }
 
     /**
-     * Downloads a whitelisted catalog asset (PNG/GIF/WebP/JPEG) through the same proxy-only client.
+     * Downloads a whitelisted catalog asset (PNG/GIF/WebP/JPEG) through the same direct client.
      * No credentials are sent for static assets; redirects are never followed; size is bounded.
      */
     fun fetchAsset(urlOrPath: String, maxBytes: Int = MAX_ASSET_BYTES): ByteArray? {

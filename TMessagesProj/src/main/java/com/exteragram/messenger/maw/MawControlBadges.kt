@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Any user's badges are looked up by Telegram user id via
  * GET /v1/client/badges/{account_id}; responses are strictly validated
  * (tier whitelist, bounded text) and cached in private prefs. Networking goes
- * only through [MawControlApi] (proxy-only, fail-closed).
+ * only through [MawControlApi] (direct connection, fail-closed).
  *
  * The gift catalog (name, accent colours, art/animation URLs) is also served by the
  * second API and cached in private prefs; catalog art bytes are fetched on demand and
