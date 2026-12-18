@@ -647,13 +647,17 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     private static final int SLOT_SHADOW_BACKGROUND = 101;
 
-    // keeps a gray CombinedDrawable(ColorDrawable, greydivider) background following the theme
+    // keeps a CombinedDrawable(ColorDrawable, greydivider) background following the theme
     private static void bindShadowBackground(View view, Drawable shadowDrawable) {
+        bindShadowBackground(view, shadowDrawable, Theme.key_windowBackgroundGray);
+    }
+
+    private static void bindShadowBackground(View view, Drawable shadowDrawable, int backgroundColorKey) {
         try {
             if (shadowDrawable != null) {
                 ThemeBind.drawableColorFilter(view, shadowDrawable, Theme.key_windowBackgroundGrayShadow, PorterDuff.Mode.MULTIPLY);
             }
-            ThemeBind.custom(view, SLOT_SHADOW_BACKGROUND, Theme.key_windowBackgroundGray, null, DialogsAdapter::getShadowBackgroundColor, DialogsAdapter::setShadowBackgroundColor);
+            ThemeBind.custom(view, SLOT_SHADOW_BACKGROUND, backgroundColorKey, null, DialogsAdapter::getShadowBackgroundColor, DialogsAdapter::setShadowBackgroundColor);
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -870,10 +874,10 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     }
                 };
                 Drawable drawable = Theme.getThemedDrawableByKey(mContext, R.drawable.greydivider, Theme.key_windowBackgroundGrayShadow);
-                CombinedDrawable combinedDrawable = new CombinedDrawable(new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundGray)), drawable);
+                CombinedDrawable combinedDrawable = new CombinedDrawable(new ColorDrawable(Theme.getColor(Theme.key_maw_hintSurface)), drawable);
                 combinedDrawable.setFullsize(true);
                 view.setBackgroundDrawable(combinedDrawable);
-                bindShadowBackground(view, drawable);
+                bindShadowBackground(view, drawable, Theme.key_maw_hintSurface);
                 break;
             }
             case VIEW_TYPE_FOLDER_UPDATE_HINT:

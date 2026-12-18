@@ -78,6 +78,8 @@ import com.exteragram.messenger.AvatarCornerType;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.api.dto.BadgeDTO;
 import com.exteragram.messenger.badges.BadgesController;
+import com.exteragram.messenger.maw.MawControlBadges;
+import com.exteragram.messenger.maw.MawOfficialChannel;
 
 public class ProfileSearchCell extends BaseCell implements NotificationCenter.NotificationCenterDelegate, Theme.Colorable {
 
@@ -131,6 +133,11 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
 
     private boolean drawCheck;
     private boolean drawPremium;
+    private boolean drawOfficialVerified;
+    private boolean drawOfficialAfterStatus;
+    private boolean drawMawBanned;
+    private boolean drawMawRoleIcon;
+    private Drawable mawRoleIconDrawable;
 
     private boolean showPremiumBlocked;
     private final AnimatedFloat premiumBlockedT = new AnimatedFloat(this, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -426,6 +433,49 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         sublabelOffsetY = y;
     }
 
+    /**
+     * MawGram badges in search results: official checkmark (for official accounts/channel), role icon or gift badge
+     * before the name, and the red prohibition mark for banned accounts — same rules as the chat list cells.
+     */
+    private void updateMawBadges() {
+        drawOfficialVerified = false;
+        drawMawBanned = false;
+        drawMawRoleIcon = false;
+        mawRoleIconDrawable = null;
+        if (savedMessages) {
+            return;
+        }
+        if (user != null) {
+            if (!UserObject.isUserSelf(user)) {
+                try {
+                    drawMawBanned = MawControlBadges.isBanned(user.id);
+                    // gift badge and role icon as one row: the gift never replaces or overlaps the role logo
+                    mawRoleIconDrawable = MawOfficialChannel.badgeRowDrawable(currentAccount, user.id, dp(20));
+                    drawMawRoleIcon = mawRoleIconDrawable != null;
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+            }
+            boolean baseVerified = user.verified || MawOfficialChannel.isOfficial(user);
+            drawOfficialVerified = baseVerified && !drawMawBanned && MawOfficialChannel.isOfficial(user);
+            drawCheck = baseVerified || drawMawBanned;
+        } else if (chat != null) {
+            boolean baseVerified = chat.verified;
+            if (chat.monoforum) {
+                TLRPC.Chat mfChat = MessagesController.getInstance(currentAccount).getChat(chat.linked_monoforum_id);
+                if (mfChat != null) {
+                    baseVerified = mfChat.verified;
+                }
+            }
+            boolean official = MawOfficialChannel.isOfficial(chat);
+            if (official) {
+                baseVerified = true;
+            }
+            drawOfficialVerified = baseVerified && official;
+            drawCheck = baseVerified;
+        }
+    }
+
     public void buildLayout() {
         CharSequence nameString = null;
         TextPaint currentNamePaint;
@@ -433,6 +483,11 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         drawNameLock = false;
         drawCheck = false;
         drawPremium = false;
+        drawOfficialVerified = false;
+        drawOfficialAfterStatus = false;
+        drawMawBanned = false;
+        drawMawRoleIcon = false;
+        mawRoleIconDrawable = null;
 
         if (encryptedChat != null) {
             drawNameLock = true;
@@ -448,18 +503,12 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             updateStatus(false, null, null, null, false);
         } else if (chat != null) {
             dialog_id = -chat.id;
-            drawCheck = chat.verified;
-            if (chat.monoforum) {
-                TLRPC.Chat mfChat = MessagesController.getInstance(currentAccount).getChat(chat.linked_monoforum_id);
-                if (mfChat != null) {
-                    drawCheck = mfChat.verified;
-                }
-            }
             if (!LocaleController.isRTL) {
                 nameLeft = dp(AndroidUtilities.leftBaseline);
             } else {
                 nameLeft = dp(11);
             }
+            updateMawBadges();
             updateStatus(drawCheck, BadgesController.INSTANCE.getBadge(chat), null, chat, false);
         } else if (user != null) {
             dialog_id = user.id;
@@ -469,8 +518,8 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
                 nameLeft = dp(11);
             }
             nameLockTop = dp(21);
-            drawCheck = user.verified;
             drawPremium = !savedMessages && MessagesController.getInstance(currentAccount).isPremiumUser(user);
+            updateMawBadges();
             updateStatus(drawCheck, BadgesController.INSTANCE.getBadge(user), user, null, false);
         } else if (contact != null) {
             dialog_id = 0;
@@ -490,6 +539,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
                     }
                 });
             }
+            updateStatus(false, null, null, null, false);
         }
         if (!LocaleController.isRTL) {
             statusLeft = dp(AndroidUtilities.leftBaseline);
@@ -634,6 +684,18 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
                 // nameLeft += statusDrawable.getIntrinsicWidth();
             } else {
                 nameWidth -= statusDrawable.getIntrinsicWidth();
+            }
+        }
+        if (drawOfficialAfterStatus) {
+            Drawable area = MawOfficialChannel.officialBadgeArea();
+            nameWidth -= (area != null ? area.getIntrinsicWidth() : dp(20)) + dp(2);
+        }
+        if (drawMawRoleIcon && mawRoleIconDrawable != null) {
+            int w = mawRoleIconDrawable.getIntrinsicWidth();
+            if (LocaleController.isRTL) {
+                nameWidth -= w;
+            } else {
+                nameLeft += w;
             }
         }
 
@@ -796,15 +858,33 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
 
     public void updateStatus(boolean verified, BadgeDTO badge, TLRPC.User user, TLRPC.Chat chat, boolean animated) {
         statusDrawable.center = LocaleController.isRTL;
+        drawOfficialAfterStatus = false;
 
-        if (allowEmojiStatus && user != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
+        if (drawMawBanned) {
+            statusDrawable.set(MawControlBadges.bannedDrawable(dp(20)), animated);
+            statusDrawable.setColor(null);
+        } else if (allowEmojiStatus && user != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
             statusDrawable.set(DialogObject.getEmojiStatusDocumentId(user.emoji_status), animated);
             statusDrawable.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+            // official account with an emoji status: keep the official checkmark next to the status
+            drawOfficialAfterStatus = drawOfficialVerified;
         } else if (allowEmojiStatus && chat != null && !savedMessages && DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
             statusDrawable.set(DialogObject.getEmojiStatusDocumentId(chat.emoji_status), animated);
             statusDrawable.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+            // official channel with an emoji status: keep the official checkmark next to the status
+            drawOfficialAfterStatus = drawOfficialVerified;
         } else if (allowEmojiStatus && verified) {
-            statusDrawable.set(new CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable, 0, 0), animated);
+            if (drawOfficialVerified) {
+                Drawable area = MawOfficialChannel.officialBadgeArea();
+                Drawable check = MawOfficialChannel.officialBadgeCheck();
+                if (area != null && check != null) {
+                    statusDrawable.set(new CombinedDrawable(area, check, 0, 0), animated);
+                } else {
+                    statusDrawable.set(new CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable, 0, 0), animated);
+                }
+            } else {
+                statusDrawable.set(new CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable, 0, 0), animated);
+            }
             statusDrawable.setColor(null);
         } else if (badge != null && !savedMessages) {
             statusDrawable.set(badge.getDocumentId(), animated);
@@ -907,7 +987,8 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
                 }
             }
             if (!continueUpdate && (mask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0 && (user != null || chat != null)) {
-                updateStatus(user != null ? user.verified : chat.verified, BadgesController.INSTANCE.getBadge(user != null ? user : chat), user, chat, true);
+                updateMawBadges();
+                updateStatus(drawCheck, BadgesController.INSTANCE.getBadge(user != null ? user : chat), user, chat, true);
             }
             if (!continueUpdate && ((mask & MessagesController.UPDATE_MASK_NAME) != 0 && user != null) || (mask & MessagesController.UPDATE_MASK_CHAT_NAME) != 0 && chat != null) {
                 String newName;
@@ -987,6 +1068,19 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
 
         if (nameLayout != null) {
             int x;
+            if (drawMawRoleIcon && mawRoleIconDrawable != null) {
+                final int iconW = mawRoleIconDrawable.getIntrinsicWidth();
+                final int iconH = mawRoleIconDrawable.getIntrinsicHeight();
+                final int iconX;
+                if (LocaleController.isRTL) {
+                    iconX = (int) (nameLeft + nameLayout.getLineRight(0) + dp(6));
+                } else {
+                    iconX = nameLeft - dp(3) - iconW;
+                }
+                final int iconY = nameTop + (nameLayout.getHeight() - iconH) / 2;
+                mawRoleIconDrawable.setBounds(iconX, iconY, iconX + iconW, iconY + iconH);
+                mawRoleIconDrawable.draw(canvas);
+            }
             if (LocaleController.isRTL) {
                 x = (int) (nameLeft + nameLayout.getLineRight(0) + dp(6));
             } else {
@@ -1017,6 +1111,20 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             }
             setDrawableBounds(statusDrawable, x, nameTop + (nameLayout.getHeight() - statusDrawable.getIntrinsicHeight()) / 2f);
             statusDrawable.draw(canvas);
+            if (drawOfficialAfterStatus) {
+                Drawable area = MawOfficialChannel.officialBadgeArea();
+                Drawable check = MawOfficialChannel.officialBadgeCheck();
+                if (area != null && check != null) {
+                    int cw = area.getIntrinsicWidth();
+                    int ch = area.getIntrinsicHeight();
+                    int cx = LocaleController.isRTL ? x - dp(2) - cw : x + statusDrawable.getIntrinsicWidth() + dp(2);
+                    int cy = (int) (nameTop + (nameLayout.getHeight() - ch) / 2f);
+                    area.setBounds(cx, cy, cx + cw, cy + ch);
+                    check.setBounds(cx, cy, cx + cw, cy + ch);
+                    area.draw(canvas);
+                    check.draw(canvas);
+                }
+            }
         }
 
         if (ad != null && adText != null && adBackgroundPaint != null) {
@@ -1158,7 +1266,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             builder.append(nameLayout.getText());
         }
         if (drawCheck) {
-            builder.append(", ").append(getString(R.string.AccDescrVerified)).append("\n");
+            builder.append(", ").append(drawMawBanned ? "Забанен" : getString(R.string.AccDescrVerified)).append("\n");
         }
         if (statusLayout != null) {
             if (builder.length() > 0) {

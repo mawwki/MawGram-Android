@@ -7,6 +7,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.Drawable
 import androidx.core.content.ContextCompat
+import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.R
@@ -75,6 +76,25 @@ object MawOfficialChannel {
         val d = ContextCompat.getDrawable(ctx, res)?.mutate() ?: return null
         d.setColorFilter(PorterDuffColorFilter(BADGE_COLOR, PorterDuff.Mode.SRC_IN))
         return d
+    }
+
+    /**
+     * Badges drawn before a user's name as one horizontal row: the MawGift badge (if any) on the left and the
+     * role/platform icon (Android/Windows/crown) on the right. The gift never replaces or overlaps the role icon.
+     * Returns the single badge when only one of them is available, or null when there are none.
+     */
+    @JvmStatic
+    fun badgeRowDrawable(account: Int, userId: Long, sizePx: Int): Drawable? {
+        var gift: Drawable? = null
+        try {
+            gift = MawGiftStore.badgeDrawable(account, userId, sizePx)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+        }
+        val role = if (hasRoleIcon(userId)) newRoleIconDrawable(userId) else null
+        if (gift == null) return role
+        if (role == null) return gift
+        return MawBadgeRowDrawable(gift, role, AndroidUtilities.dp(2f))
     }
 
     /** Tinted starburst background of the official checkmark (#AD9A9E). Shared across views, UI thread only. */

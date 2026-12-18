@@ -150,6 +150,11 @@ object MawThemeOverlay {
 
         map.put(Theme.key_windowBackgroundWhiteLinkSelection, MawGlass.withAlpha(pal.primary, 48))
 
+        // Accent-tinted surface for the "start a new chat" hint under the chat list (same accent plate as the dialogs chrome;
+        // in the dark theme it is kept deep enough for the grey hint text to stay readable)
+        val hintSurface = if (dark) MawGlass.blendColors(accent, Color.rgb(18, 18, 23), 0.74) else MawGlass.blendColors(accent, Color.WHITE, 0.58)
+        map.put(Theme.key_maw_hintSurface, hintSurface)
+
         when (mode) {
             MawGlass.STYLE_MD3E -> {
                 map.put(Theme.key_windowBackgroundGray, pal.surface)
@@ -172,6 +177,10 @@ object MawThemeOverlay {
                 map.put(Theme.key_actionBarDefaultTitle, fg)
                 map.put(Theme.key_actionBarDefaultIcon, fg)
                 map.put(Theme.key_windowBackgroundWhiteBlackText, fg)
+
+                // Search results: rows barely tinted with the accent, section headers a step deeper
+                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(pal.surfaceContainerLow, accent, 0.12) else MawGlass.blendColors(pal.surfaceContainerLow, accent, 0.05))
+                map.put(Theme.key_graySection, MawGlass.blendColors(pal.surfaceContainerHigh, accent, 0.10))
             }
 
             MawGlass.STYLE_BASE_MD3 -> {
@@ -201,6 +210,9 @@ object MawThemeOverlay {
                 map.put(Theme.key_chat_outBubbleGradient1, outB)
                 map.put(Theme.key_chat_outBubbleGradient2, outB)
                 map.put(Theme.key_chat_outBubbleGradient3, outB)
+
+                map.put(Theme.key_maw_searchRow, MawGlass.blendColors(baseSurf, accent, 0.05))
+                map.put(Theme.key_graySection, MawGlass.blendColors(graySurf, accent, 0.08))
             }
 
             MawGlass.STYLE_GLASS_MD3E -> {
@@ -270,6 +282,10 @@ object MawThemeOverlay {
                     map.put(Theme.key_chat_inBubbleShadow, bdr)
                     map.put(Theme.key_chat_outBubbleShadow, bdr)
                 }
+
+                // Search results: rows barely tinted with the accent, section headers a step deeper
+                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(Color.rgb(28, 28, 35), accent, 0.14) else MawGlass.blendColors(Color.WHITE, accent, 0.09))
+                map.put(Theme.key_graySection, MawGlass.blendColors(pal.surfaceContainerHigh, accent, 0.10))
             }
         }
         return map

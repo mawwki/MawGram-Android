@@ -925,6 +925,9 @@ public class ThemeColors {
         defaultColors[key_telegram_color] = TELEGRAM_COLOR;
         defaultColors[key_telegram_color_text] = TELEGRAM_COLOR_TEXT;
 
+        defaultColors[key_maw_hintSurface] = 0xfff0f0f0;
+        defaultColors[key_maw_searchRow] = 0xffffffff;
+
         return defaultColors;
     }
 
@@ -991,6 +994,8 @@ public class ThemeColors {
         colorKeysMap.put(key_wallet_comment, "wallet_comment");
         colorKeysMap.put(key_wallet_out_commentBorder, "wallet_out_commentBorder");
         colorKeysMap.put(key_wallet_inputCurrency, "wallet_inputCurrency");
+        colorKeysMap.put(key_maw_hintSurface, "mawHintSurface");
+        colorKeysMap.put(key_maw_searchRow, "mawSearchRow");
         colorKeysMap.put(key_windowBackgroundWhiteGrayIcon, "windowBackgroundWhiteGrayIcon");
         colorKeysMap.put(key_windowBackgroundWhiteBlueText, "windowBackgroundWhiteBlueText");
         colorKeysMap.put(key_windowBackgroundWhiteBlueText2, "windowBackgroundWhiteBlueText2");

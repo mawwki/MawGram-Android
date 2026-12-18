@@ -22065,16 +22065,15 @@ public class ChatActivity extends BaseFragment implements
         } else if (currentChat != null) {
             leftIcon = avatarContainer.getBotVerificationDrawable(DialogObject.getBotVerificationIcon(currentChat), false);
         } else if (currentUser != null && !UserObject.isUserSelf(currentUser)) {
-            Drawable giftBadge = null;
+            Drawable badgeRow = null;
             try {
-                giftBadge = com.exteragram.messenger.maw.MawGiftStore.badgeDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
+                // gift badge and role icon as one row: the gift never replaces or overlaps the role logo
+                badgeRow = MawOfficialChannel.badgeRowDrawable(currentAccount, currentUser.id, AndroidUtilities.dp(20));
             } catch (Throwable t) {
                 FileLog.e(t);
             }
-            if (giftBadge != null) {
-                leftIcon = giftBadge;
-            } else if (MawOfficialChannel.hasRoleIcon(currentUser.id)) {
-                leftIcon = MawOfficialChannel.newRoleIconDrawable(currentUser.id);
+            if (badgeRow != null) {
+                leftIcon = badgeRow;
             } else {
                 leftIcon = avatarContainer.getBotVerificationDrawable(DialogObject.getBotVerificationIcon(currentUser), false);
             }

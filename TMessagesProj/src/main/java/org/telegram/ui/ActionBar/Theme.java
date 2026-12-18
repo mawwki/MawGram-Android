@@ -3518,6 +3518,11 @@ public class Theme {
     public static final int key_wallet_out_commentBorder = colorsCount++;
     public static final int key_wallet_inputCurrency = colorsCount++;
 
+    // MawGram: accent-tinted surface for the "start a new chat" hint cell under the chat list
+    public static final int key_maw_hintSurface = colorsCount++;
+    // MawGram: subtle accent-tinted surface for search result rows (falls back to windowBackgroundWhite)
+    public static final int key_maw_searchRow = colorsCount++;
+
     public static final String key_drawable_botInline = "drawableBotInline";
     public static final String key_drawable_botLink = "drawableBotLink";
     public static final String key_drawable_botWebView = "drawableBotWebView";
@@ -3631,6 +3636,8 @@ public class Theme {
         fallbackKeys.put(key_location_sendLiveLocationIcon, key_location_sendLocationIcon);
         fallbackKeys.put(key_changephoneinfo_image2, key_featuredStickers_addButton);
         fallbackKeys.put(key_graySectionText, key_windowBackgroundWhiteGrayText2);
+        fallbackKeys.put(key_maw_hintSurface, key_windowBackgroundGray);
+        fallbackKeys.put(key_maw_searchRow, key_windowBackgroundWhite);
         fallbackKeys.put(key_chat_inMediaIcon, key_chat_inBubble);
         fallbackKeys.put(key_chat_compact_background, key_windowBackgroundWhite);
         fallbackKeys.put(key_chat_outMediaIcon, key_chat_outBubble);
