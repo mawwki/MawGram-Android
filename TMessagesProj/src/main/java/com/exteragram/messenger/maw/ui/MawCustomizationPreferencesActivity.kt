@@ -70,6 +70,12 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
         }
         addInfo(figures, "Форма фигур", "выбирается в разделе Оформление → Фон")
         addInfo(figures, "Без фигур", "остаётся чистый фон или твой градиент")
+        val shapes = MawGlassPreferencesActivity.BackgroundShapeStrip(context) { idx ->
+            MawConfig.setInt("maw_bg_shape", idx)
+            refresh()
+        }
+        figures.addView(shapes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 82, 0f, 2f, 0f, 4f))
+        shapes.post { shapes.centerOnSelected() }
         addCard(col, figures)
 
         addSection(col, "Градиент фона")

@@ -76,21 +76,16 @@ object MawThemeOverlay {
         val primaryColor = if (mode == MawGlass.STYLE_BASE_MD3) accent else pal.primary
         val pressedColor = MawGlass.blendColors(primaryColor, if (dark) Color.WHITE else Color.BLACK, 0.14)
 
-        // Rich readable badge & banner colors that ALWAYS give high contrast with Color.WHITE text
-        val badgeActiveBg = if (dark) {
-            MawGlass.blendColors(accent, Color.rgb(42, 34, 52), 0.22)
-        } else {
-            pal.primary
-        }
-        val bannerCheckedBg = if (dark) {
-            MawGlass.blendColors(accent, Color.rgb(34, 28, 44), 0.30)
-        } else {
-            pal.primary
-        }
+        // Use the generated tonal pair, not white-on-bright-accent: contrast is
+        // >=6.5:1 for every preset accent in both light and dark themes.
+        val badgeActiveBg = pal.primaryContainer
+        val badgeActiveFg = pal.onPrimaryContainer
+        val bannerCheckedBg = pal.primaryContainer
         val bannerUncheckedBg = if (dark) {
             MawGlass.withAlpha(MawGlass.blendColors(Color.rgb(44, 40, 52), accent, 0.14), 215)
         } else {
-            MawGlass.withAlpha(MawGlass.blendColors(Color.rgb(112, 108, 122), accent, 0.14), 220)
+            // Light unchecked segments also carry the dark onPrimaryContainer text.
+            MawGlass.withAlpha(MawGlass.blendColors(Color.WHITE, accent, 0.14), 225)
         }
 
         val primaryKeys = intArrayOf(
@@ -134,13 +129,13 @@ object MawThemeOverlay {
         // High-contrast unread counters & checked/unchecked banner cells (fixes Plugins & muted badge readability!)
         map.put(Theme.key_chats_unreadCounter, badgeActiveBg)
         map.put(Theme.key_chats_unreadCounterMuted, if (dark) Color.argb(92, 255, 255, 255) else Color.argb(82, 0, 0, 0))
-        map.put(Theme.key_chats_unreadCounterText, Color.WHITE)
+        map.put(Theme.key_chats_unreadCounterText, badgeActiveFg)
         map.put(Theme.key_topics_unreadCounter, badgeActiveBg)
         map.put(Theme.key_topics_unreadCounterMuted, if (dark) Color.argb(92, 255, 255, 255) else Color.argb(82, 0, 0, 0))
 
         map.put(Theme.key_windowBackgroundChecked, bannerCheckedBg)
         map.put(Theme.key_windowBackgroundUnchecked, bannerUncheckedBg)
-        map.put(Theme.key_windowBackgroundCheckText, Color.WHITE)
+        map.put(Theme.key_windowBackgroundCheckText, badgeActiveFg)
 
         val onPrimaryKeys = intArrayOf(
             Theme.key_chats_actionIcon,

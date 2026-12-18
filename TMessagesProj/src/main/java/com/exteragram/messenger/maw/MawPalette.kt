@@ -134,14 +134,20 @@ object MawPalette {
                 outlineVariant = fromQtHslF(h, surfSat * 1.10f, 0.34f, 0.40f)
             )
         } else {
+            val lightPrimary = fromQtHslF(h, (primarySat * 1.12f).coerceIn(0.22f, 0.76f), 0.44f)
+            val lightOnPrimary = if (contrastRatio(lightPrimary, Color.WHITE) >= 4.5f) {
+                Color.WHITE
+            } else {
+                fromQtHslF(h, primarySat * 0.55f, 0.14f)
+            }
             Md3Palette(
                 surface = fromQtHslF(h, (surfSat * 1.10f).coerceIn(0.08f, 0.32f), 0.965f),
                 surfaceContainerLow = fromQtHslF(h, (surfSat * 1.18f).coerceIn(0.10f, 0.36f), 0.94f),
                 surfaceContainer = fromQtHslF(h, (surfSat * 1.24f).coerceIn(0.12f, 0.40f), 0.912f),
                 surfaceContainerHigh = fromQtHslF(h, (surfSat * 1.30f).coerceIn(0.14f, 0.44f), 0.88f),
                 surfaceContainerHighest = fromQtHslF(h, (surfSat * 1.36f).coerceIn(0.16f, 0.48f), 0.845f),
-                primary = fromQtHslF(h, (primarySat * 1.12f).coerceIn(0.22f, 0.76f), 0.44f),
-                onPrimary = Color.WHITE,
+                primary = lightPrimary,
+                onPrimary = lightOnPrimary,
                 primaryContainer = fromQtHslF(h, (s * 0.85f + 0.10f).coerceIn(0.16f, 0.58f), 0.87f),
                 onPrimaryContainer = fromQtHslF(h, primarySat * 0.75f, 0.16f),
                 secondary = fromQtHslF(h2, primarySat * 0.60f, 0.46f),
@@ -166,6 +172,21 @@ object MawPalette {
     private fun wrapHue(hue: Float): Float {
         val v = hue % 1f
         return if (v < 0f) v + 1f else v
+    }
+
+    /** WCAG relative luminance used to pick a readable onPrimary for bright accents. */
+    private fun relativeLuminance(color: Int): Float {
+        fun channel(value: Int): Float {
+            val c = value / 255f
+            return if (c <= 0.04045f) c / 12.92f else Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+        }
+        return 0.2126f * channel(Color.red(color)) + 0.7152f * channel(Color.green(color)) + 0.0722f * channel(Color.blue(color))
+    }
+
+    private fun contrastRatio(a: Int, b: Int): Float {
+        val la = relativeLuminance(a)
+        val lb = relativeLuminance(b)
+        return (max(la, lb) + 0.05f) / (min(la, lb) + 0.05f)
     }
 
     /**

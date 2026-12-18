@@ -792,7 +792,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
     // content sideways: a plain View with its own scroll offset (and its own drag handling) instead of a
     // HorizontalScrollView. It reports itself as a horizontal scroller (canScrollHorizontally) so the app's
     // swipe-back gesture leaves drags that start on the strip alone.
-    private class BackgroundShapeStrip(
+    class BackgroundShapeStrip(
         context: Context,
         private val onSelect: (Int) -> Unit
     ) : View(context) {
