@@ -25,7 +25,7 @@ object MawGiftStore {
     private const val GIFT_RETRY_MS = 60_000L
     private const val ASSET_RETRY_MS = 60_000L
     private const val ASSET_CHECK_MS = 10 * 60 * 1000L
-    private const val TIERS_TTL_MS = 60 * 60 * 1000L
+    private const val TIERS_TTL_MS = 10 * 60 * 1000L
     private const val ASSET_DIR = "mawgift_assets"
 
     private val executor = Executors.newSingleThreadExecutor { r ->
