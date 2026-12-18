@@ -257,7 +257,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
     private val pingSlotTmp = FloatArray(2)
 
     private val configListener = MawConfig.ChangeListener { key ->
-        if (key.startsWith("cats_")) {
+        if (key.startsWith("cats_") || key == "maw_anim_enabled" || key == "maw_anim_intensity") {
             post { reloadConfig() }
         }
     }
@@ -1831,6 +1831,6 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         @Volatile private var sharedSpritesLoading = false
 
         @JvmStatic
-        fun isEnabledConfig(): Boolean = MawConfig.boolValue("cats_enabled")
+        fun isEnabledConfig(): Boolean = MawConfig.boolValue("cats_enabled") && MawMotion.enabled()
     }
 }

@@ -38,18 +38,22 @@ object MawThemeOverlay {
     private fun ensureTables() {
         val ver = MawGlass.styleVersion()
         if (cachedVersion == ver) return
-        val mode = MawGlass.currentStyleMode()
-        cachedMode = mode
-        if (mode == MawGlass.STYLE_TELEGRAM) {
-            lightTable = SparseIntArray(0)
-            darkTable = SparseIntArray(0)
+        // Only rebuilds take the lock; the hot resolve path stays lock-free.
+        synchronized(this) {
+            if (cachedVersion == ver) return
+            val mode = MawGlass.currentStyleMode()
+            cachedMode = mode
+            if (mode == MawGlass.STYLE_TELEGRAM) {
+                lightTable = SparseIntArray(0)
+                darkTable = SparseIntArray(0)
+                cachedVersion = ver
+                return
+            }
+            val accent = MawGlass.accentColor()
+            lightTable = buildTable(mode, accent, false)
+            darkTable = buildTable(mode, accent, true)
             cachedVersion = ver
-            return
         }
-        val accent = MawGlass.accentColor()
-        lightTable = buildTable(mode, accent, false)
-        darkTable = buildTable(mode, accent, true)
-        cachedVersion = ver
     }
 
     private fun buildTable(mode: Int, accent: Int, dark: Boolean): SparseIntArray {

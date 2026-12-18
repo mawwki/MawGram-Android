@@ -1,28 +1,24 @@
 package com.exteragram.messenger.maw.ui
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.text.InputType
+import android.net.Uri
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.maw.MawGiftApi
-import com.exteragram.messenger.maw.MawGiftManager
 import com.exteragram.messenger.maw.MawGiftPrefs
 import com.exteragram.messenger.maw.MawGlass
-import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.R
-import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.ActionBar
-import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.LayoutHelper
@@ -30,14 +26,12 @@ import org.telegram.ui.Components.LayoutHelper
 /**
  * Read-only status for the single official MawGift API.
  *
- * Address, proxy and issuer token come only from the build configuration (ignored API_KEYS).
- * A regular user cannot edit them. Issuer actions are shown only when the server expressly
- * allows them via /api/v1/capabilities/{user_id} and the build contains a token.
+ * Address and proxy come only from the build configuration. No issuer token is
+ * embedded in the APK anymore: issuing gifts and moderation happen exclusively
+ * in the web panel, opened in the system browser, where the admin signs in with
+ * their own account. This screen only displays public/read-only status.
  */
 class MawGiftPreferencesActivity : BaseFragment() {
-
-    private var actionsContainer: LinearLayout? = null
-    private var issuerChecked = false
 
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
@@ -74,16 +68,11 @@ class MawGiftPreferencesActivity : BaseFragment() {
         addSection(col, "Официальный API")
         val infoCard = createCard(context)
         addInfoRow(infoCard, "Контракт", "MawGift API v1.0")
-        addInfoRow(infoCard, "Адрес, прокси, токен", "заданы сборкой, пользователю недоступны")
+        addInfoRow(infoCard, "Адрес и прокси", "заданы сборкой, пользователю недоступны")
         addInfoRow(
             infoCard,
             "Прокси",
             if (MawGiftPrefs.isProxyConfigured()) "постоянный, из сборки" else "не задан — API отключён"
-        )
-        addInfoRow(
-            infoCard,
-            "Токен издателя",
-            if (MawGiftPrefs.token().isEmpty()) "не задан в сборке" else "задан в сборке"
         )
         addInfoRow(
             infoCard,
@@ -104,55 +93,38 @@ class MawGiftPreferencesActivity : BaseFragment() {
         )
         addCard(col, safetyCard)
 
-        addSection(col, "Права издателя")
+        addSection(col, "Управление подарками")
         val actions = createCard(context)
-        addInfoRow(actions, "Права", "проверяются сервером через capabilities")
-        actionsContainer = actions
+        addInfoRow(actions, "Токен в APK", "не хранится — только веб-логин")
+        addActionRow(actions, "Открыть веб-панель MawGift", { "вход по логину и паролю" }) {
+            openWebPanel(context)
+        }
         addCard(col, actions)
 
+        addSection(col, "Как это работает")
+        val helpCard = createCard(context)
+        addInfoRow(helpCard, "Выдача подарка", "войдите в веб-панель и выберите получателя")
+        addInfoRow(helpCard, "Модерация", "бан и разбан выполняются в веб-панели")
+        addInfoRow(helpCard, "Почему так", "токен больше не попадает в APK и его нельзя извлечь из приложения")
+        addCard(col, helpCard)
+
         fragmentView = rootFrame
-        checkIssuerRights(context)
         return rootFrame
     }
 
-    private fun checkIssuerRights(context: Context) {
-        if (issuerChecked) return
-        issuerChecked = true
-        val issuerId = currentIssuerId()
-        if (issuerId <= 0L) {
-            addInfoRow(actionsContainer ?: return, "Аккаунт", "не авторизован")
+    private fun openWebPanel(context: Context) {
+        val url = MawGiftApi.webPanelUrl()
+        if (url.isNullOrEmpty()) {
+            Toast.makeText(context, "Веб-панель не настроена в этой сборке", Toast.LENGTH_SHORT).show()
             return
         }
-        MawGiftManager.checkCapabilities(issuerId) { caps, error ->
-            val container = actionsContainer ?: return@checkCapabilities
-            if (fragmentView == null) return@checkCapabilities
-            container.removeAllViews()
-            if (caps == null) {
-                addInfoRow(container, "Права", error ?: "не удалось проверить")
-                return@checkCapabilities
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val tokenReady = MawGiftPrefs.token().isNotEmpty()
-            if (!tokenReady) {
-                addInfoRow(container, "Права", "в сборке нет токена издателя")
-                return@checkCapabilities
-            }
-            if (!caps.canIssue && !caps.canRevoke) {
-                addInfoRow(container, "Права", "только чтение; выдача и модерация недоступны")
-                return@checkCapabilities
-            }
-            if (caps.canIssue) {
-                addActionRow(container, "Выдать подарок пользователю", { "по ID получателя" }) {
-                    showIssueDialog(context)
-                }
-            }
-            if (caps.canIssue || caps.canRevoke) {
-                addActionRow(container, "Забанить в клиенте MawGram", { "по ID пользователя" }) {
-                    showModerationDialog(context, ban = true)
-                }
-                addActionRow(container, "Разбанить в клиенте MawGram", { "по ID пользователя" }) {
-                    showModerationDialog(context, ban = false)
-                }
-            }
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+            Toast.makeText(context, "Не удалось открыть браузер", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -215,127 +187,5 @@ class MawGiftPreferencesActivity : BaseFragment() {
         row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
         row.addView(valTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
         parent.addView(row)
-    }
-
-    private fun currentIssuerId(): Long {
-        return try {
-            val cfg = UserConfig.getInstance(currentAccount)
-            if (cfg != null && cfg.isClientActivated) cfg.clientUserId else 0L
-        } catch (_: Throwable) {
-            0L
-        }
-    }
-
-    private fun showIssueDialog(ctx: Context) {
-        val issuerId = currentIssuerId()
-        if (issuerId <= 0L) {
-            Toast.makeText(ctx, "Аккаунт не авторизован", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (MawGiftPrefs.token().isEmpty()) {
-            Toast.makeText(ctx, "В сборке нет токена издателя", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(6f), dp(20f), 0)
-        }
-        fun field(hint: String): EditText = EditText(ctx).apply {
-            this.hint = hint
-            isSingleLine = true
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            setHintTextColor(Theme.getColor(Theme.key_dialogTextHint))
-        }
-        val idEdit = field("ID получателя")
-        idEdit.inputType = InputType.TYPE_CLASS_NUMBER
-        val tierEdit = field("Тир: silver / gold / diamond")
-        tierEdit.setText("gold")
-        val msgEdit = field("Сообщение (до 200 символов)")
-        box.addView(idEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 4f, 0f, 4f))
-        box.addView(tierEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 4f, 0f, 4f))
-        box.addView(msgEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 4f, 0f, 4f))
-        AlertDialog.Builder(ctx)
-            .setTitle("Выдать подарок")
-            .setView(box)
-            .setPositiveButton("Выдать") { _, _ ->
-                val recipientId = idEdit.text?.toString()?.trim()?.toLongOrNull() ?: 0L
-                val tier = tierEdit.text?.toString()?.trim()?.lowercase().orEmpty()
-                val message = msgEdit.text?.toString()?.trim().orEmpty()
-                if (recipientId !in 1L..9_999_999_999_999L) {
-                    Toast.makeText(ctx, "Некорректный ID получателя", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                if (tier != "silver" && tier != "gold" && tier != "diamond") {
-                    Toast.makeText(ctx, "Тир должен быть silver, gold или diamond", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                if (message.length > MawGiftApi.MAX_MESSAGE_LENGTH) {
-                    Toast.makeText(ctx, "Сообщение длиннее 200 символов", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                MawGiftManager.issueGift(issuerId, recipientId, tier, message) { ok, info ->
-                    val act = parentActivity ?: ctx
-                    val text = when {
-                        ok && info.isNullOrEmpty() -> "Подарок выдан"
-                        ok -> info
-                        else -> "Ошибка выдачи: ${info ?: "неизвестно"}"
-                    }
-                    Toast.makeText(act, text, Toast.LENGTH_LONG).show()
-                }
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
-    }
-
-    private fun showModerationDialog(ctx: Context, ban: Boolean) {
-        val issuerId = currentIssuerId()
-        if (issuerId <= 0L) {
-            Toast.makeText(ctx, "Аккаунт не авторизован", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (MawGiftPrefs.token().isEmpty()) {
-            Toast.makeText(ctx, "В сборке нет токена издателя", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(6f), dp(20f), 0)
-        }
-        fun field(hint: String): EditText = EditText(ctx).apply {
-            this.hint = hint
-            isSingleLine = true
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            setHintTextColor(Theme.getColor(Theme.key_dialogTextHint))
-        }
-        val idEdit = field("ID пользователя").apply { inputType = InputType.TYPE_CLASS_NUMBER }
-        val reasonEdit = field("Причина (до 200 символов)")
-        box.addView(idEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 4f, 0f, 4f))
-        if (ban) box.addView(reasonEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 4f, 0f, 4f))
-        AlertDialog.Builder(ctx)
-            .setTitle(if (ban) "Забанить в клиенте MawGram" else "Разбанить в клиенте MawGram")
-            .setView(box)
-            .setPositiveButton(if (ban) "Забанить" else "Разбанить") { _, _ ->
-                val userId = idEdit.text?.toString()?.trim()?.toLongOrNull() ?: 0L
-                val reason = reasonEdit.text?.toString()?.trim().orEmpty()
-                if (userId !in 1L..9_999_999_999_999L) {
-                    Toast.makeText(ctx, "Некорректный ID пользователя", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                if (reason.length > MawGiftApi.MAX_MESSAGE_LENGTH) {
-                    Toast.makeText(ctx, "Причина длиннее 200 символов", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                MawGiftManager.moderate(issuerId, userId, ban, reason) { ok, err ->
-                    val act = parentActivity ?: ctx
-                    Toast.makeText(
-                        act,
-                        if (ok) (if (ban) "Пользователь забанен в клиенте" else "Пользователь разбанен")
-                        else "Ошибка: ${err ?: "неизвестно"}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
     }
 }

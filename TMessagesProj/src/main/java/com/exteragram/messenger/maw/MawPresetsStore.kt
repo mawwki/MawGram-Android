@@ -54,6 +54,7 @@ object MawPresetsStore {
     private val ALLOWED_BOOL_KEYS = setOf(
         "maw_glass", "md3", "maw_base_md3", "maw_frameless", "maw_glass_border",
         "maw_glass_unified_bg", "maw_bg_accent_tint", "maw_avatar_rotate", "maw_motion_blur",
+        "maw_bg_figures_enabled", "maw_bg_gradient_enabled",
         "md3_switches", "md3_switches_muted", "md3_sliders", "material_design",
         "md3_google_sans", "md3_grouped", "md3_icons", "md3_rounded_selection",
         "md3_floating_field", "md3_drawer_corners", "md3_expressive",
@@ -74,6 +75,7 @@ object MawPresetsStore {
         "maw_anim_intensity" to 0..2,
         "maw_avatar_shape" to 0..8,
         "maw_bg_shape" to 0..9,
+        "maw_bg_gradient_angle" to 0..360,
         "maw_live_wallpaper" to 0..21,
         "maw_anim_fps" to 30..240,
         "maw_typing_style" to 0..5,
@@ -118,6 +120,10 @@ object MawPresetsStore {
                     safe.put(k, n.coerceIn(range.first, range.last))
                 }
                 k == "maw_accent_color" -> {
+                    val s = v.toString().trim()
+                    if (HEX_COLOR_RE.matches(s)) safe.put(k, s.uppercase())
+                }
+                k == "maw_bg_gradient_start" || k == "maw_bg_gradient_end" -> {
                     val s = v.toString().trim()
                     if (HEX_COLOR_RE.matches(s)) safe.put(k, s.uppercase())
                 }

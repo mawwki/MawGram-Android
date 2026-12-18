@@ -115,7 +115,8 @@ android {
         buildConfigField 'String', 'APP_HASH', localProperties.getProperty("APP_HASH")
         buildConfigField 'String', 'MAW_RELEASE_TAG', "\"${project.findProperty('MAW_RELEASE_TAG') ?: 'v1.2.0'}\""
         // MawGift API is a single fixed service. Committed defaults are placeholders/empty;
-        // local builds read the real endpoint, proxy and issuer token from ignored API_KEYS.
+        // local builds read the real endpoint and proxy from ignored API_KEYS.
+        // Issuer credentials are NOT embedded: issuing/moderation use the web login panel only.
         // With -PmawDevNoGift=true the first API is fully disabled: placeholder endpoint,
         // empty proxy and MAWGIFT_DISABLED=true (no requests, cached data ignored).
         buildConfigField 'boolean', 'MAWGIFT_DISABLED', mawDevNoGift ? 'true' : 'false'
@@ -125,7 +126,6 @@ android {
         buildConfigField 'int', 'MAWGIFT_PROXY_PORT', mawDevNoGift ? '0' : localProperties.getProperty('MAWGIFT_PROXY_PORT', '0')
         buildConfigField 'String', 'MAWGIFT_PROXY_USER', mawDevNoGift ? '""' : '"' + localProperties.getProperty('MAWGIFT_PROXY_USER', '') + '"'
         buildConfigField 'String', 'MAWGIFT_PROXY_PASS', mawDevNoGift ? '""' : '"' + localProperties.getProperty('MAWGIFT_PROXY_PASS', '') + '"'
-        buildConfigField 'String', 'MAWGIFT_TOKEN', mawDevNoGift ? '""' : '"' + localProperties.getProperty('MAWGIFT_TOKEN', '') + '"'
         // MawGram Control is a second independent API. Committed defaults are placeholders/empty;
         // real values are read from the ignored API_KEYS for local and release builds only.
         // It connects directly: no proxy is configured or used for the second API.

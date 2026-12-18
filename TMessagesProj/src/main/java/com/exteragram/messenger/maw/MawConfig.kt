@@ -299,6 +299,11 @@ object MawConfig {
         "maw_avatar_shape" to 1,
         "maw_bg_shape" to 0,
         "maw_bg_accent_tint" to true,
+        "maw_bg_figures_enabled" to true,
+        "maw_bg_gradient_enabled" to false,
+        "maw_bg_gradient_start" to "#6C5CE7",
+        "maw_bg_gradient_end" to "#00BCD4",
+        "maw_bg_gradient_angle" to 135,
         "maw_onboarding_done" to false,
         "maw_live_wallpaper" to 0,
         "maw_anim_fps" to 60,
@@ -402,8 +407,11 @@ object MawConfig {
         if (loaded) return
         synchronized(lock) {
             if (loaded) return
-            loaded = true
-            val file = configFile() ?: return
+            val file = configFile()
+            if (file == null) {
+                loaded = true
+                return
+            }
             if (file.exists()) {
                 try {
                     val raw = file.readText(Charsets.UTF_8)
@@ -424,6 +432,9 @@ object MawConfig {
                     }
                 }
             }
+            // Publish only after the map is fully populated. Setting this before
+            // the read let a concurrent reader observe an empty map as "loaded".
+            loaded = true
         }
     }
 

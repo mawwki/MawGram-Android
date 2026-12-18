@@ -45,8 +45,6 @@ object MawGiftPrefs {
 
     fun proxyPass(): String = BuildConfig.MAWGIFT_PROXY_PASS
 
-    fun token(): String = BuildConfig.MAWGIFT_TOKEN.trim()
-
     /** Fail-closed: without a valid build-time proxy the API is completely disabled. */
     fun isProxyConfigured(): Boolean {
         val host = proxyHost()

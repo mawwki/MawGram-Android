@@ -78,6 +78,13 @@ object MawGlass {
     @Volatile private var fastBgShape = 0
     /** Recolour the Telegram wallpaper toward the accent colour (see tintWallpaperToAccent). */
     @Volatile private var fastBgAccentTint = true
+    @Volatile private var fastBgFiguresEnabled = true
+    @Volatile private var fastBgGradientEnabled = false
+    @Volatile private var fastBgGradientStart = Color.rgb(108, 92, 231)
+    @Volatile private var fastBgGradientEnd = Color.rgb(0, 188, 212)
+    @Volatile private var fastBgGradientAngle = 135
+    private var cachedBackdropGradient: LinearGradient? = null
+    private var cachedBackdropGradientKey: Long = 0L
     @Volatile private var fastExpressive = true
     @Volatile private var fastFrameless = true
     @Volatile private var fastCacheInit = false
@@ -145,6 +152,7 @@ object MawGlass {
     }
 
     @JvmStatic
+    @Synchronized
     fun refreshFastCache() {
         fastGlass = MawConfig.boolValue("maw_glass")
         fastMd3 = MawConfig.boolValue("md3")
@@ -159,6 +167,11 @@ object MawGlass {
         fastAvatarRotate = MawConfig.boolValue("maw_avatar_rotate")
         fastBgShape = MawConfig.intValue("maw_bg_shape").coerceIn(0, 9)
         fastBgAccentTint = MawConfig.boolValue("maw_bg_accent_tint")
+        fastBgFiguresEnabled = MawConfig.boolValue("maw_bg_figures_enabled")
+        fastBgGradientEnabled = MawConfig.boolValue("maw_bg_gradient_enabled")
+        fastBgGradientAngle = MawConfig.intValue("maw_bg_gradient_angle").coerceIn(0, 360)
+        fastBgGradientStart = parseBackgroundColor(MawConfig.stringValue("maw_bg_gradient_start"), Color.rgb(108, 92, 231))
+        fastBgGradientEnd = parseBackgroundColor(MawConfig.stringValue("maw_bg_gradient_end"), Color.rgb(0, 188, 212))
         fastExpressive = MawConfig.boolValue("md3_expressive")
         fastFrameless = MawConfig.boolValue("maw_frameless")
 
@@ -174,6 +187,7 @@ object MawGlass {
         }
 
         fastCacheInit = true
+        cachedBackdropGradient = null
         versionCounter.incrementAndGet()
         MawThemeOverlay.invalidateCache()
     }
@@ -257,12 +271,20 @@ object MawGlass {
     /** -1 for the mixed set, 0..8 for a concrete [MawAvatarShapes] shape. */
     @JvmStatic fun bgShapeIndex(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgShape - 1 }
     @JvmStatic fun bgAccentTint(): Boolean { if (!fastCacheInit) refreshFastCache(); return fastBgAccentTint }
+    @JvmStatic fun bgFiguresEnabled(): Boolean { if (!fastCacheInit) refreshFastCache(); return fastBgFiguresEnabled }
+    @JvmStatic fun bgGradientEnabled(): Boolean { if (!fastCacheInit) refreshFastCache(); return fastBgGradientEnabled }
+    @JvmStatic fun bgGradientStart(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgGradientStart }
+    @JvmStatic fun bgGradientEnd(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgGradientEnd }
+    @JvmStatic fun bgGradientAngle(): Int { if (!fastCacheInit) refreshFastCache(); return fastBgGradientAngle }
     /** Whether the backdrop figures are drawn at all in the current style (MD3E or the unified glass backdrop). */
-    @JvmStatic fun backdropFiguresEnabled(): Boolean = md3ExpressiveMode() || unifiedBackground()
+    @JvmStatic fun backdropFiguresEnabled(): Boolean {
+        if (!fastCacheInit) refreshFastCache()
+        return fastBgFiguresEnabled && (md3ExpressiveMode() || unifiedBackground())
+    }
     /** Whether the backdrop figures are currently animating (and the views painting them must keep invalidating). */
     @JvmStatic fun figuresAnimated(): Boolean {
         if (!fastCacheInit) refreshFastCache()
-        return (md3ExpressiveMode() || unifiedBackground()) && fastExpressive && MawMotion.enabled()
+        return fastBgFiguresEnabled && (md3ExpressiveMode() || unifiedBackground()) && fastExpressive && MawMotion.enabled()
     }
     @JvmStatic fun isDarkTheme(): Boolean = Theme.isCurrentThemeDark()
 
@@ -308,13 +330,23 @@ object MawGlass {
         }
     }
 
+    private fun parseBackgroundColor(value: String?, fallback: Int): Int {
+        val hex = value?.trim().orEmpty()
+        if (hex.isEmpty()) return fallback
+        return try {
+            Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")
+        } catch (_: IllegalArgumentException) {
+            fallback
+        }
+    }
+
     @JvmStatic
     fun blendColors(a: Int, b: Int, tIn: Double): Int {
         val t = tIn.coerceIn(0.0, 1.0)
-        val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt().coerceIn(0, 255)
-        val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt().coerceIn(0, 255)
-        val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt().coerceIn(0, 255)
-        val al = (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * t).toInt().coerceIn(0, 255)
+        val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * t).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * t).roundToInt().coerceIn(0, 255)
+        val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).roundToInt().coerceIn(0, 255)
+        val al = (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * t).roundToInt().coerceIn(0, 255)
         return Color.argb(al, r, g, bl)
     }
 
@@ -557,6 +589,36 @@ object MawGlass {
         return bmp
     }
 
+    private fun drawCustomBackdropGradient(canvas: Canvas, width: Float, height: Float) {
+        val start = fastBgGradientStart
+        val end = fastBgGradientEnd
+        val angle = fastBgGradientAngle
+        val key = (((width.toRawBits().toLong() * 31L + height.toRawBits()) * 31L + start) * 31L + end) * 31L + angle
+        var shader = cachedBackdropGradient
+        if (shader == null || cachedBackdropGradientKey != key) {
+            val radians = Math.toRadians(angle.toDouble())
+            val dx = kotlin.math.cos(radians).toFloat()
+            val dy = kotlin.math.sin(radians).toFloat()
+            val half = ((abs(width * dx) + abs(height * dy)) * 0.5f).coerceAtLeast(1f)
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            shader = LinearGradient(
+                cx - dx * half, cy - dy * half,
+                cx + dx * half, cy + dy * half,
+                start, end, Shader.TileMode.CLAMP
+            )
+            cachedBackdropGradient = shader
+            cachedBackdropGradientKey = key
+        }
+        val previous = fillPaint.shader
+        val previousAlpha = fillPaint.alpha
+        fillPaint.shader = shader
+        fillPaint.alpha = 255
+        canvas.drawRect(0f, 0f, width, height, fillPaint)
+        fillPaint.shader = previous
+        fillPaint.alpha = previousAlpha
+    }
+
     @JvmStatic
     @JvmOverloads
     fun paintMd3eAnimatedShapes(
@@ -569,6 +631,8 @@ object MawGlass {
         tintMix: Float = 0f
     ) {
         if (width <= 1f || height <= 1f) return
+        if (fastBgGradientEnabled) drawCustomBackdropGradient(canvas, width, height)
+        if (!fastBgFiguresEnabled) return
         val pal = MawPalette.compute(accent, dark)
         val minDim = min(width, height)
         val expressive = fastExpressive && MawMotion.enabled()

@@ -11,7 +11,6 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
@@ -101,13 +100,6 @@ object MawGiftApi {
     data class CapabilitiesResponse(val code: Int, val capabilities: Capabilities?, val error: String?) {
         val ok: Boolean get() = code in 200..299
     }
-    data class IssueResponse(
-        val code: Int,
-        val gift: Gift?,
-        val errorCode: String?,
-        val errorMessage: String?,
-        val existingGift: Gift? = null
-    )
     data class AssetResponse(val code: Int, val bytes: ByteArray?, val etag: String?, val contentType: String?, val error: String?) {
         val ok: Boolean get() = code in 200..299
     }
@@ -121,6 +113,13 @@ object MawGiftApi {
         if (!u.protocol.equals("https", ignoreCase = true)) null else u.host?.lowercase(Locale.US)
     } catch (_: Throwable) {
         null
+    }
+
+    /** Account-login web panel; admin secrets stay in the browser, never in the APK. */
+    fun webPanelUrl(): String? {
+        val host = baseHost() ?: return null
+        if (isPlaceholderHost(host)) return null
+        return baseUrl().trimEnd('/') + "/"
     }
 
     /** The committed placeholder (example.com) never receives traffic. */
@@ -471,82 +470,6 @@ object MawGiftApi {
             CapabilitiesResponse(resp.code, caps, null)
         } catch (_: Throwable) {
             CapabilitiesResponse(resp.code, null, "bad_json")
-        }
-    }
-
-    fun issueGift(issuerId: Long, recipientId: Long, tier: String, message: String): IssueResponse {
-        if (issuerId !in 1L..9_999_999_999_999L || recipientId !in 1L..9_999_999_999_999L) {
-            return IssueResponse(-3, null, "bad_id", "bad_id")
-        }
-        if (tier !in TIERS) return IssueResponse(-3, null, "validation_error", "bad_tier")
-        val msg = message.trim()
-        if (msg.length > MAX_MESSAGE_LENGTH) return IssueResponse(-3, null, "validation_error", "message_too_long")
-        val token = MawGiftPrefs.token()
-        if (token.isEmpty()) return IssueResponse(-4, null, "no_token", "no_token")
-        val url = apiUrl("/api/v1/gifts/issue") ?: return IssueResponse(-2, null, "disabled", "disabled")
-        val payload = JSONObject().apply {
-            put("issuer_id", issuerId)
-            put("recipient_id", recipientId)
-            put("tier", tier)
-            if (msg.isNotEmpty()) put("message", msg)
-        }.toString()
-        // The same request body must reuse the same key on every retry (API contract v1).
-        val idempotencyKey = UUID.nameUUIDFromBytes(payload.toByteArray(Charsets.UTF_8)).toString()
-        val headers = HashMap<String, String>()
-        headers["X-MawGift-Token"] = token
-        headers["Idempotency-Key"] = idempotencyKey
-        val resp = execute("POST", url, payload, headers)
-        if (!resp.ok) {
-            val code = parseErrorCode(resp.body)
-            val existing = if (code == "gift_already_exists") {
-                try {
-                    val err = JSONObject(resp.body ?: "").optJSONObject("error")
-                    parseGiftObject(err?.optJSONObject("details")?.optJSONObject("gift"))
-                } catch (_: Throwable) {
-                    null
-                }
-            } else null
-            return IssueResponse(resp.code, null, code, parseErrorMessage(resp.body), existing)
-        }
-        return try {
-            val obj = JSONObject(resp.body ?: "")
-            if (!obj.optBoolean("ok", false)) return IssueResponse(resp.code, null, parseErrorCode(resp.body), parseErrorMessage(resp.body))
-            val gift = parseGiftObject(obj.optJSONObject("gift"))
-            IssueResponse(resp.code, gift, if (gift == null) "bad_payload" else null, null)
-        } catch (_: Throwable) {
-            IssueResponse(resp.code, null, "bad_json", "bad_json")
-        }
-    }
-
-    fun moderate(issuerId: Long, userId: Long, ban: Boolean, reason: String): ModerationResponse {
-        if (issuerId !in 1L..9_999_999_999_999L || userId !in 1L..9_999_999_999_999L) {
-            return ModerationResponse(-3, null, null, "bad_id")
-        }
-        val token = MawGiftPrefs.token()
-        if (token.isEmpty()) return ModerationResponse(-4, null, null, "no_token")
-        val action = if (ban) "ban" else "unban"
-        val url = apiUrl("/api/v1/moderation/$userId/$action") ?: return ModerationResponse(-2, null, null, "disabled")
-        val rawReason = reason.trim()
-        if (rawReason.length > MAX_MESSAGE_LENGTH) {
-            return ModerationResponse(-3, null, null, "validation_error")
-        }
-        val cleanReason = sanitizeText(rawReason, MAX_MESSAGE_LENGTH)
-        val payload = JSONObject().apply {
-            put("issuer_id", issuerId)
-            if (ban && cleanReason.isNotEmpty()) put("reason", cleanReason)
-        }.toString()
-        val headers = HashMap<String, String>()
-        headers["X-MawGift-Token"] = token
-        val resp = execute("POST", url, payload, headers)
-        if (!resp.ok) return ModerationResponse(resp.code, null, null, parseErrorCode(resp.body))
-        return try {
-            val obj = JSONObject(resp.body ?: "")
-            if (!obj.optBoolean("ok", false)) return ModerationResponse(resp.code, null, null, parseErrorCode(resp.body))
-            val mod = parseModeration(obj.optJSONObject("moderation"), userId)
-                ?: return ModerationResponse(resp.code, null, null, "bad_payload")
-            ModerationResponse(resp.code, mod.copy(changed = obj.optBoolean("changed", false)), null, null)
-        } catch (_: Throwable) {
-            ModerationResponse(resp.code, null, null, "bad_json")
         }
     }
 

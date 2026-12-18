@@ -50,10 +50,13 @@ object MawPalette {
 
     private val cache = arrayOf(CacheSlot(), CacheSlot())
 
-    @Volatile private var fastLightSeed: Int = 0
-    @Volatile private var fastLightPal: Md3Palette? = null
-    @Volatile private var fastDarkSeed: Int = 0
-    @Volatile private var fastDarkPal: Md3Palette? = null
+    private data class FastPalette(val seed: Int, val palette: Md3Palette)
+
+    // Seed + palette must be published as one immutable reference. Separate
+    // volatile fields could mix the old palette with the new seed during a
+    // theme/accent switch and briefly paint the wrong tonal colours.
+    @Volatile private var fastLight: FastPalette? = null
+    @Volatile private var fastDark: FastPalette? = null
 
     @JvmStatic
     fun setAccent(color: Int) {
@@ -73,8 +76,8 @@ object MawPalette {
 
     @JvmStatic
     fun invalidateCache() {
-        fastLightPal = null
-        fastDarkPal = null
+        fastLight = null
+        fastDark = null
         synchronized(cache) {
             cache[0].valid = false
             cache[1].valid = false
@@ -87,19 +90,14 @@ object MawPalette {
     @JvmStatic
     fun compute(seed: Int, dark: Boolean): Md3Palette {
         val validSeed = if (Color.alpha(seed) == 0) DEFAULT_SEED else seed
-        if (dark) {
-            val p = fastDarkPal
-            if (p != null && fastDarkSeed == validSeed) return p
-        } else {
-            val p = fastLightPal
-            if (p != null && fastLightSeed == validSeed) return p
-        }
+        val fast = if (dark) fastDark else fastLight
+        if (fast != null && fast.seed == validSeed) return fast.palette
         val slotIdx = if (dark) 1 else 0
         synchronized(cache) {
             val slot = cache[slotIdx]
             if (slot.valid && slot.rgba == validSeed && slot.palette != null) {
                 val p = slot.palette!!
-                if (dark) { fastDarkSeed = validSeed; fastDarkPal = p } else { fastLightSeed = validSeed; fastLightPal = p }
+                if (dark) fastDark = FastPalette(validSeed, p) else fastLight = FastPalette(validSeed, p)
                 return p
             }
         }
@@ -161,6 +159,7 @@ object MawPalette {
             slot.palette = pal
             slot.valid = true
         }
+        if (dark) fastDark = FastPalette(validSeed, pal) else fastLight = FastPalette(validSeed, pal)
         return pal
     }
 

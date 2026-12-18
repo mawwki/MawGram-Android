@@ -38,6 +38,7 @@ object MawConfigBackup {
     private const val FILE_PREFIX = "mawgram_backup_"
     private const val FILE_SUFFIX = ".json"
     const val MAX_BACKUPS = 10
+    const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
 
     @Volatile private var attached = false
 
@@ -75,7 +76,7 @@ object MawConfigBackup {
      * Builds the snapshot envelope for the current config + presets.
      * Device-local keys (ws_proxy*, fast_start*, maw_installed_tag, exd_sync_* ...) are excluded for the same reason
      * [MawSettingsSync] excludes them from PC sync: they describe this device/runtime, not user preferences.
-     * Secrets are included: this is a local backup the user keeps on their own device.
+     * Secrets are deliberately excluded: a snapshot can be shared to any app.
      */
     @JvmStatic
     fun exportEnvelope(): JSONObject {
@@ -84,7 +85,7 @@ object MawConfigBackup {
         root.put("version", VERSION)
         root.put("created", System.currentTimeMillis())
         root.put("app", BuildConfig.VERSION_NAME)
-        root.put("settings", MawSettingsSync.currentFilteredSettings(true))
+        root.put("settings", MawSettingsSync.currentFilteredSettings(false))
         root.put("presets", MawSettingsSync.readPresets())
         return root
     }
@@ -133,6 +134,7 @@ object MawConfigBackup {
     @JvmStatic
     fun restore(file: File): Boolean {
         if (!file.exists()) return false
+        if (file.length() > MAX_IMPORT_BYTES) return false
         return try {
             // A restore is a replacement, not a merge: keys that did not exist when the snapshot was taken
             // must fall back to their defaults.
@@ -160,12 +162,15 @@ object MawConfigBackup {
     fun importText(text: String, replace: Boolean = false): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
+        if (trimmed.length > MAX_IMPORT_BYTES * 2) return false
         val jsonText = if (trimmed.startsWith("{")) {
             trimmed
         } else {
             val decoded = MawSettingsSync.decodeQzBase64V1(trimmed) ?: return false
+            if (decoded.size > MAX_IMPORT_BYTES) return false
             String(decoded, Charsets.UTF_8)
         }
+        if (jsonText.length > MAX_IMPORT_BYTES) return false
         return try {
             val root = JSONObject(jsonText)
             val settings = root.optJSONObject("settings") ?: root
@@ -195,7 +200,17 @@ object MawConfigBackup {
     fun importFromUri(context: Context, uri: Uri): Boolean {
         return try {
             val text = context.contentResolver.openInputStream(uri)?.use { input ->
-                input.readBytes().toString(Charsets.UTF_8)
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_IMPORT_BYTES) return@use null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray().toString(Charsets.UTF_8)
             } ?: return false
             importText(text)
         } catch (e: Throwable) {

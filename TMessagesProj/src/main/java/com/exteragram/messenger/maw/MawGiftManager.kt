@@ -21,6 +21,7 @@ object MawGiftManager {
 
     private val handler = Handler(Looper.getMainLooper())
     private val polling = AtomicBoolean(false)
+    private val foreground = AtomicBoolean(false)
     private var attached = false
 
     private val pollRunnable = Runnable { runPoll() }
@@ -33,10 +34,12 @@ object MawGiftManager {
             val detector = ForegroundDetector.getInstance() ?: return
             detector.addListener(object : ForegroundDetector.Listener {
                 override fun onBecameForeground() {
+                    foreground.set(true)
                     schedule(800L)
                 }
 
                 override fun onBecameBackground() {
+                    foreground.set(false)
                     stop()
                 }
             })
@@ -55,6 +58,7 @@ object MawGiftManager {
     }
 
     private fun runPoll() {
+        if (!foreground.get()) return
         if (!MawGiftApi.isNetworkEnabled()) {
             schedule(POLL_INTERVAL_MS)
             return
@@ -95,7 +99,11 @@ object MawGiftManager {
                 FileLog.e("MawGiftManager poll failed", t)
             } finally {
                 polling.set(false)
-                AndroidUtilities.runOnUIThread { schedule(POLL_INTERVAL_MS) }
+                AndroidUtilities.runOnUIThread {
+                    // An in-flight request may finish after the app went to background.
+                    // Never resurrect the foreground poll chain in that state.
+                    if (foreground.get()) schedule(POLL_INTERVAL_MS)
+                }
             }
         }
     }
@@ -118,53 +126,4 @@ object MawGiftManager {
         }
     }
 
-    @JvmStatic
-    fun issueGift(
-        issuerId: Long,
-        recipientId: Long,
-        tier: String,
-        message: String,
-        callback: (Boolean, String?) -> Unit
-    ) {
-        MawGiftStore.submit {
-            val resp = MawGiftApi.issueGift(issuerId, recipientId, tier, message)
-            if (resp.existingGift != null) {
-                MawGiftStore.putGift(UserConfig.selectedAccount, resp.existingGift!!)
-                AndroidUtilities.runOnUIThread { callback(true, "Подарок уже выдан пользователю") }
-            } else if ((resp.code == 200 || resp.code == 201) && resp.gift != null) {
-                MawGiftStore.putGift(UserConfig.selectedAccount, resp.gift!!)
-                AndroidUtilities.runOnUIThread { callback(true, null) }
-            } else {
-                val err = resp.errorCode ?: resp.errorMessage ?: "http_${resp.code}"
-                AndroidUtilities.runOnUIThread { callback(false, err) }
-            }
-        }
-    }
-
-    @JvmStatic
-    fun moderate(
-        issuerId: Long,
-        userId: Long,
-        ban: Boolean,
-        reason: String,
-        callback: (Boolean, String?) -> Unit
-    ) {
-        MawGiftStore.submit {
-            val resp = MawGiftApi.moderate(issuerId, userId, ban, reason)
-            if (resp.ok && resp.moderation != null) {
-                AndroidUtilities.runOnUIThread { callback(true, null) }
-            } else {
-                val err = resp.error ?: "http_${resp.code}"
-                AndroidUtilities.runOnUIThread { callback(false, err) }
-            }
-        }
-    }
-
-    @JvmStatic
-    fun checkCapabilities(userId: Long, callback: (MawGiftApi.Capabilities?, String?) -> Unit) {
-        MawGiftStore.submit {
-            val resp = MawGiftApi.fetchCapabilities(userId)
-            AndroidUtilities.runOnUIThread { callback(resp.capabilities, resp.error) }
-        }
-    }
 }

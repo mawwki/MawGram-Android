@@ -162,6 +162,12 @@ class MawMainPreferencesActivity : BaseFragment() {
                 "оформление стиль glass md3e акцент цвет обои анимации fps аватар"
             ) { presentFragment(MawGlassPreferencesActivity()) },
             TileDef(
+                R.drawable.maw_ic_palette,
+                "Кастомайз",
+                "Фигуры фона, свои градиенты и цвета",
+                "кастом кастомайз фон фигуры градиент цвета customize background gradient"
+            ) { presentFragment(MawCustomizationPreferencesActivity()) },
+            TileDef(
                 R.drawable.msg_discussion,
                 "Сообщения",
                 "Ввод, AyuGram, удалённые, история",
