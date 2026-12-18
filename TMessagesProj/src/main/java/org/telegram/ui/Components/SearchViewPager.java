@@ -17,8 +17,10 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.AnimatedVectorDrawable;
+import android.graphics.RecordingCanvas;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -74,6 +76,7 @@ import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.FilteredSearchView;
 import org.telegram.ui.PremiumPreviewFragment;
+import com.exteragram.messenger.maw.MawEdgeProgressiveBlur;
 import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.ui.ReportBottomSheet;
 import org.telegram.ui.SearchAdsInfoBottomSheet;
@@ -286,18 +289,66 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         fragmentView = (SizeNotifierFrameLayout) fragment.getFragmentView();
 
         searchListView = new RecyclerListView(context) {
-            // MawGram: long, non-linear dissolve of the result panel at its bottom edge (like the main menu bottom fade)
-            private final Paint mawBottomFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private Shader mawBottomFadeShader;
-            private int mawBottomFadeTop = -1;
-            private int mawBottomFadeHeight = -1;
+            // MawGram: progressive, animated blur at the bottom edge of the result panel (plus a short dissolve at the very edge)
+            private final Paint mawEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private Shader mawEdgeShader;
+            private int mawEdgeShaderTop = -1;
+            private int mawEdgeShaderHeight = -1;
+            private MawEdgeProgressiveBlur mawEdgeBlur;
+
+            private void drawMawContent(Canvas c) {
+                if (dialogsSearchAdapter != null && itemAnimator != null && searchLayoutManager != null && dialogsSearchAdapter.showMoreAnimation) {
+                    c.save();
+                    invalidate();
+                    final int lastItemIndex = dialogsSearchAdapter.getItemCount() - 1;
+                    for (int i = 0; i < getChildCount(); ++i) {
+                        View child = getChildAt(i);
+                        if (getChildAdapterPosition(child) == lastItemIndex) {
+                            c.clipRect(0, 0, getWidth(), child.getBottom() + child.getTranslationY());
+                            break;
+                        }
+                    }
+                }
+                super.dispatchDraw(c);
+                if (dialogsSearchAdapter != null && itemAnimator != null && searchLayoutManager != null && dialogsSearchAdapter.showMoreAnimation) {
+                    c.restore();
+                }
+                if (dialogsSearchAdapter != null && dialogsSearchAdapter.showMoreHeader != null) {
+                    c.save();
+                    c.translate(dialogsSearchAdapter.showMoreHeader.getLeft(), dialogsSearchAdapter.showMoreHeader.getTop() + dialogsSearchAdapter.showMoreHeader.getTranslationY());
+                    dialogsSearchAdapter.showMoreHeader.draw(c);
+                    c.restore();
+                }
+            }
+
+            private void drawMawDissolve(Canvas c, int w, int contentBottom, int edgeH) {
+                if (edgeH <= 0) {
+                    return;
+                }
+                final int fadeTop = contentBottom - edgeH;
+                if (mawEdgeShader == null || mawEdgeShaderTop != fadeTop || mawEdgeShaderHeight != edgeH) {
+                    mawEdgeShaderTop = fadeTop;
+                    mawEdgeShaderHeight = edgeH;
+                    // non-uniform removal: gentle at first, then drops off quickly at the very edge
+                    final float[] stops = { 0f, 0.40f, 0.70f, 0.90f, 1f };
+                    final float[] contentAlpha = { 1f, 0.86f, 0.58f, 0.24f, 0f };
+                    final int[] colors = new int[stops.length];
+                    for (int i = 0; i < colors.length; i++) {
+                        colors[i] = Color.argb(Math.round(255 * (1f - contentAlpha[i])), 0, 0, 0);
+                    }
+                    mawEdgeShader = new LinearGradient(0, fadeTop, 0, contentBottom, colors, stops, Shader.TileMode.CLAMP);
+                    mawEdgePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+                }
+                mawEdgePaint.setShader(mawEdgeShader);
+                c.drawRect(0, fadeTop, w, contentBottom, mawEdgePaint);
+            }
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 final int mawW = getWidth();
                 final int mawH = getHeight();
                 final int mawPadBottom = getPaddingBottom();
-                final int mawFadeBottom = AndroidUtilities.dp(48);
+                final int mawBlurZone = AndroidUtilities.dp(60);
                 int mawContentBottom = mawH - mawPadBottom;
                 if (searchLayoutManager != null && dialogsSearchAdapter != null) {
                     final int itemCount = dialogsSearchAdapter.getItemCount();
@@ -312,52 +363,46 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                         }
                     }
                 }
-                final boolean mawFade = MawGlass.currentStyleMode() != MawGlass.STYLE_TELEGRAM
-                        && mawW > 0 && mawH > 0 && mawContentBottom > mawFadeBottom;
-                if (mawFade) {
-                    // full-view layer bounds so content can never be clipped away by the fade
-                    canvas.saveLayerAlpha(0, 0, mawW, mawH, 0xFF, Canvas.ALL_SAVE_FLAG);
+                final boolean mawEdge = MawGlass.currentStyleMode() != MawGlass.STYLE_TELEGRAM
+                        && mawW > 0 && mawH > 0 && mawContentBottom > AndroidUtilities.dp(24);
+                if (!mawEdge) {
+                    drawMawContent(canvas);
+                    return;
                 }
-                if (dialogsSearchAdapter != null && itemAnimator != null && searchLayoutManager != null && dialogsSearchAdapter.showMoreAnimation) {
-                    canvas.save();
-                    invalidate();
-                    final int lastItemIndex = dialogsSearchAdapter.getItemCount() - 1;
-                    for (int i = 0; i < getChildCount(); ++i) {
-                        View child = getChildAt(i);
-                        if (getChildAdapterPosition(child) == lastItemIndex) {
-                            canvas.clipRect(0, 0, getWidth(), child.getBottom() + child.getTranslationY());
-                            break;
-                        }
+                final int mawZoneH = Math.min(mawBlurZone, mawContentBottom);
+                final int mawZoneTop = mawContentBottom - mawZoneH;
+                // slow breathing animation (~3.2s cycle): blur strength, blur reach and edge dissolve depth
+                final float mawPhase = (SystemClock.uptimeMillis() % 3200L) / 3200f * 6.2831853f;
+                final float mawBreathe = (float) Math.sin(mawPhase);
+                final float mawSigmaScale = 1f + 0.30f * mawBreathe;
+                final float mawBandShift = 0.045f * (float) Math.sin(mawPhase - 0.8f);
+                final int mawEdgeH = AndroidUtilities.dp(12 + Math.round(3f * mawBreathe));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (mawEdgeBlur == null) {
+                        mawEdgeBlur = new MawEdgeProgressiveBlur();
                     }
-                }
-                super.dispatchDraw(canvas);
-                if (dialogsSearchAdapter != null && itemAnimator != null && searchLayoutManager != null && dialogsSearchAdapter.showMoreAnimation) {
-                    canvas.restore();
-                }
-                if (dialogsSearchAdapter != null && dialogsSearchAdapter.showMoreHeader != null) {
+                    mawEdgeBlur.setAnimation(mawSigmaScale, mawBandShift);
+                    final RecordingCanvas rc = mawEdgeBlur.beginSourceRecording(mawW, mawZoneH, mawZoneTop);
+                    drawMawContent(rc);
+                    mawEdgeBlur.endSourceRecording();
+                    // sharp content above the blur strip
                     canvas.save();
-                    canvas.translate(dialogsSearchAdapter.showMoreHeader.getLeft(), dialogsSearchAdapter.showMoreHeader.getTop() + dialogsSearchAdapter.showMoreHeader.getTranslationY());
-                    dialogsSearchAdapter.showMoreHeader.draw(canvas);
+                    canvas.clipRect(0, 0, mawW, mawZoneTop);
+                    drawMawContent(canvas);
                     canvas.restore();
-                }
-                if (mawFade) {
-                    final int fadeTop = mawContentBottom - mawFadeBottom;
-                    if (mawBottomFadeShader == null || mawBottomFadeTop != fadeTop || mawBottomFadeHeight != mawFadeBottom) {
-                        mawBottomFadeTop = fadeTop;
-                        mawBottomFadeHeight = mawFadeBottom;
-                        // removal alpha (DST_OUT): content stays almost opaque for the first half of the zone, then drops off quickly
-                        final float[] stops = { 0f, 0.50f, 0.65f, 0.75f, 0.84f, 0.92f, 0.97f, 1f };
-                        final float[] contentAlpha = { 1f, 0.93f, 0.83f, 0.62f, 0.40f, 0.18f, 0.05f, 0f };
-                        final int[] colors = new int[stops.length];
-                        for (int i = 0; i < colors.length; i++) {
-                            colors[i] = Color.argb(Math.round(255 * (1f - contentAlpha[i])), 0, 0, 0);
-                        }
-                        mawBottomFadeShader = new LinearGradient(0, fadeTop, 0, mawContentBottom, colors, stops, Shader.TileMode.CLAMP);
-                        mawBottomFadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+                    // strip: sharp -> progressively blurred towards the edge, then a short dissolve at the very edge
+                    final int save = canvas.saveLayerAlpha(0, mawZoneTop, mawW, mawContentBottom, 0xFF, Canvas.ALL_SAVE_FLAG);
+                    mawEdgeBlur.draw(canvas, mawZoneTop);
+                    drawMawDissolve(canvas, mawW, mawContentBottom, mawEdgeH);
+                    canvas.restoreToCount(save);
+                    if (isAttachedToWindow()) {
+                        postInvalidateDelayed(45);
                     }
-                    mawBottomFadePaint.setShader(mawBottomFadeShader);
-                    canvas.drawRect(0, fadeTop, mawW, mawContentBottom, mawBottomFadePaint);
-                    canvas.restore();
+                } else {
+                    final int save = canvas.saveLayerAlpha(0, 0, mawW, mawH, 0xFF, Canvas.ALL_SAVE_FLAG);
+                    drawMawContent(canvas);
+                    drawMawDissolve(canvas, mawW, mawContentBottom, Math.min(mawContentBottom, AndroidUtilities.dp(36)));
+                    canvas.restoreToCount(save);
                 }
             }
         };
