@@ -178,8 +178,8 @@ object MawThemeOverlay {
                 map.put(Theme.key_actionBarDefaultIcon, fg)
                 map.put(Theme.key_windowBackgroundWhiteBlackText, fg)
 
-                // Search results: rows barely tinted with the accent, section headers a step deeper
-                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(pal.surfaceContainerLow, accent, 0.12) else MawGlass.blendColors(pal.surfaceContainerLow, accent, 0.05))
+                // Search results: rows in a light accent tint (a bit lighter than the accent plate), headers a step deeper
+                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(pal.surfaceContainerLow, accent, 0.12) else MawGlass.blendColors(accent, Color.WHITE, 0.72))
                 map.put(Theme.key_graySection, MawGlass.blendColors(pal.surfaceContainerHigh, accent, 0.10))
             }
 
@@ -211,7 +211,7 @@ object MawThemeOverlay {
                 map.put(Theme.key_chat_outBubbleGradient2, outB)
                 map.put(Theme.key_chat_outBubbleGradient3, outB)
 
-                map.put(Theme.key_maw_searchRow, MawGlass.blendColors(baseSurf, accent, 0.05))
+                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(baseSurf, accent, 0.05) else MawGlass.blendColors(accent, Color.WHITE, 0.72))
                 map.put(Theme.key_graySection, MawGlass.blendColors(graySurf, accent, 0.08))
             }
 
@@ -283,8 +283,8 @@ object MawThemeOverlay {
                     map.put(Theme.key_chat_outBubbleShadow, bdr)
                 }
 
-                // Search results: rows barely tinted with the accent, section headers a step deeper
-                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(Color.rgb(28, 28, 35), accent, 0.14) else MawGlass.blendColors(Color.WHITE, accent, 0.09))
+                // Search results: rows in a light accent tint (a bit lighter than the accent plate), headers a step deeper
+                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(Color.rgb(28, 28, 35), accent, 0.14) else MawGlass.blendColors(accent, Color.WHITE, 0.72))
                 map.put(Theme.key_graySection, MawGlass.blendColors(pal.surfaceContainerHigh, accent, 0.10))
             }
         }
