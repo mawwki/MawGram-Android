@@ -36,6 +36,7 @@ object MawControlBadges {
     private const val MEDIA_RETRY_MS = 60_000L
     private const val CATALOG_RETRY_MS = 60_000L
     private const val CATALOG_TTL_MS = 6 * 60 * 60 * 1000L
+    private const val MEDIA_TTL_MS = 6 * 60 * 60 * 1000L
     private val TIERS = setOf("silver", "gold", "diamond")
 
     private val executor = Executors.newSingleThreadExecutor { r ->
@@ -67,6 +68,10 @@ object MawControlBadges {
     private val catalogLoading = AtomicBoolean(false)
     private val artCache = ConcurrentHashMap<String, ByteArray>()
     private val animCache = ConcurrentHashMap<String, ByteArray>()
+    private val artSource = ConcurrentHashMap<String, String>()
+    private val animSource = ConcurrentHashMap<String, String>()
+    private val artCheckedAt = ConcurrentHashMap<String, Long>()
+    private val animCheckedAt = ConcurrentHashMap<String, Long>()
     private val artLoading = ConcurrentHashMap.newKeySet<String>()
     private val animLoading = ConcurrentHashMap.newKeySet<String>()
     private val mediaAttemptAt = ConcurrentHashMap<String, Long>()
@@ -242,12 +247,22 @@ object MawControlBadges {
         if (!MawControlApi.isNetworkEnabled()) return
         val entry = catalogEntry(t) ?: return
         val now = System.currentTimeMillis()
-        if (entry.imageUrl.isNotEmpty() && !artCache.containsKey(t)) {
-            scheduleMedia("a:$t", entry.imageUrl, artCache, artLoading, now)
+        if (entry.imageUrl.isNotEmpty()) {
+            val cached = artCache.containsKey(t)
+            val urlChanged = artSource[t] != null && artSource[t] != entry.imageUrl
+            val stale = (artCheckedAt[t] ?: 0L).let { it != 0L && now - it > MEDIA_TTL_MS }
+            if (!cached || urlChanged || stale) {
+                scheduleMedia("a:$t", entry.imageUrl, artCache, artSource, artCheckedAt, artLoading, now, force = urlChanged)
+            }
         }
         val animUrl = entry.animationUrl
-        if (animUrl != null && animUrl.isNotEmpty() && !animCache.containsKey(t)) {
-            scheduleMedia("m:$t", animUrl, animCache, animLoading, now)
+        if (animUrl != null && animUrl.isNotEmpty()) {
+            val cached = animCache.containsKey(t)
+            val urlChanged = animSource[t] != null && animSource[t] != animUrl
+            val stale = (animCheckedAt[t] ?: 0L).let { it != 0L && now - it > MEDIA_TTL_MS }
+            if (!cached || urlChanged || stale) {
+                scheduleMedia("m:$t", animUrl, animCache, animSource, animCheckedAt, animLoading, now, force = urlChanged)
+            }
         }
     }
 
@@ -255,12 +270,15 @@ object MawControlBadges {
         key: String,
         url: String,
         cache: ConcurrentHashMap<String, ByteArray>,
+        source: ConcurrentHashMap<String, String>,
+        checkedAt: ConcurrentHashMap<String, Long>,
         loadingSet: MutableSet<String>,
-        now: Long
+        now: Long,
+        force: Boolean
     ) {
         val tier = key.substring(2)
         val last = mediaAttemptAt[key] ?: 0L
-        if (last != 0L && now - last < MEDIA_RETRY_MS) return
+        if (!force && last != 0L && now - last < MEDIA_RETRY_MS) return
         if (!loadingSet.add(key)) return
         mediaAttemptAt[key] = now
         executor.execute {
@@ -268,6 +286,8 @@ object MawControlBadges {
                 val bytes = MawControlApi.fetchAsset(url)
                 if (bytes != null && bytes.isNotEmpty()) {
                     cache[tier] = bytes
+                    source[tier] = url
+                    checkedAt[tier] = System.currentTimeMillis()
                     mediaAttemptAt.remove(key)
                     bumpMediaAndNotify()
                 }

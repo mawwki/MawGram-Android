@@ -20,9 +20,12 @@ object MawGiftPrefs {
     const val PROXY_TYPE_SOCKS5 = 1
 
     private const val KEY_TIERS_JSON = "tiers_json"
+    private const val KEY_TIERS_FETCHED_AT = "tiers_fetched_at"
     private const val KEY_LAST_MOD_REV_PREFIX = "mod_last_rev_"
     private const val KEY_GIFT_PREFIX = "gift_"
     private const val KEY_ASSET_ETAG_PREFIX = "asset_etag_"
+    private const val KEY_ASSET_URL_PREFIX = "asset_url_"
+    private const val KEY_ASSET_CHECKED_AT_PREFIX = "asset_checked_"
 
     fun get(): SharedPreferences? {
         val ctx: Context = ApplicationLoader.applicationContext ?: return null
@@ -57,6 +60,12 @@ object MawGiftPrefs {
         get()?.edit()?.putString(KEY_TIERS_JSON, json)?.apply()
     }
 
+    fun tiersFetchedAt(): Long = get()?.getLong(KEY_TIERS_FETCHED_AT, 0L) ?: 0L
+
+    fun setTiersFetchedAt(ms: Long) {
+        get()?.edit()?.putLong(KEY_TIERS_FETCHED_AT, ms)?.apply()
+    }
+
     fun lastModerationRevision(userId: Long): Int =
         get()?.getInt(KEY_LAST_MOD_REV_PREFIX + userId, -1) ?: -1
 
@@ -74,5 +83,18 @@ object MawGiftPrefs {
 
     fun setAssetEtag(key: String, etag: String) {
         get()?.edit()?.putString(KEY_ASSET_ETAG_PREFIX + key, etag)?.apply()
+    }
+
+    /** Source URL the cached asset for [key] was downloaded from (detects server URL changes). */
+    fun assetUrl(key: String): String = get()?.getString(KEY_ASSET_URL_PREFIX + key, "")?.trim().orEmpty()
+
+    fun setAssetUrl(key: String, url: String) {
+        get()?.edit()?.putString(KEY_ASSET_URL_PREFIX + key, url)?.apply()
+    }
+
+    fun assetCheckedAt(key: String): Long = get()?.getLong(KEY_ASSET_CHECKED_AT_PREFIX + key, 0L) ?: 0L
+
+    fun setAssetCheckedAt(key: String, ms: Long) {
+        get()?.edit()?.putLong(KEY_ASSET_CHECKED_AT_PREFIX + key, ms)?.apply()
     }
 }

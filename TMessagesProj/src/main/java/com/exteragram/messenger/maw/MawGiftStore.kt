@@ -24,6 +24,8 @@ object MawGiftStore {
 
     private const val GIFT_RETRY_MS = 60_000L
     private const val ASSET_RETRY_MS = 60_000L
+    private const val ASSET_CHECK_MS = 10 * 60 * 1000L
+    private const val TIERS_TTL_MS = 60 * 60 * 1000L
     private const val ASSET_DIR = "mawgift_assets"
 
     private val executor = Executors.newSingleThreadExecutor { r ->
@@ -109,12 +111,18 @@ object MawGiftStore {
                 }
                 root.put("tiers", arr2)
                 MawGiftPrefs.setTiersJson(root.toString())
+                MawGiftPrefs.setTiersFetchedAt(System.currentTimeMillis())
             } catch (t: Throwable) {
                 FileLog.e("MawGiftStore: cannot persist tiers", t)
             }
             return resp.tiers
         }
         return cachedTiers()
+    }
+
+    private fun tiersStale(): Boolean {
+        val fetchedAt = MawGiftPrefs.tiersFetchedAt()
+        return fetchedAt <= 0L || System.currentTimeMillis() - fetchedAt > TIERS_TTL_MS
     }
 
     // --- Gifts ---
@@ -152,10 +160,16 @@ object MawGiftStore {
         }
         executor.execute {
             try {
-                if (cachedTiers().isEmpty()) loadTiersBlocking()
+                if (cachedTiers().isEmpty() || tiersStale()) loadTiersBlocking()
                 val etag = giftEtag[userId]
                 val resp = MawGiftApi.fetchGift(userId, etag)
-                if (resp.code == 304) return@execute
+                if (resp.code == 304) {
+                    // Gift itself is unchanged, but the tier artwork may have been replaced
+                    // on the server: revalidate the cached image with If-None-Match.
+                    val cachedTier = giftFor(userId)?.tier
+                    if (cachedTier != null && loadAssetBlocking(cachedTier)) notifyUi(account)
+                    return@execute
+                }
                 if (resp.ok) {
                     if (!resp.etag.isNullOrEmpty()) giftEtag[userId] = resp.etag!!
                     val g = resp.gift
@@ -220,24 +234,59 @@ object MawGiftStore {
         return cachedTiers().firstOrNull { it.id == tierId }?.assetUrl.orEmpty()
     }
 
-    private fun loadAssetBlocking(tierId: String) {
-        if (bitmaps.containsKey(tierId)) return
-        if (loadBitmapFromDisk(tierId) != null) return
+    private fun loadAssetBlocking(tierId: String, force: Boolean = false): Boolean {
         val url = assetUrlForTier(tierId)
-        if (url.isEmpty()) return
-        if (!MawGiftApi.isNetworkEnabled()) return
+        if (url.isEmpty()) return false
+        val cachedUrl = MawGiftPrefs.assetUrl(tierId)
+        var urlChanged = false
+        if (cachedUrl.isNotEmpty() && cachedUrl != url) {
+            // The server moved this tier's artwork to another URL: drop the cached image.
+            urlChanged = true
+            bitmaps.remove(tierId)
+            try {
+                assetFile(tierId)?.delete()
+            } catch (_: Throwable) {
+            }
+            MawGiftPrefs.setAssetEtag(tierId, "")
+            MawGiftPrefs.setAssetCheckedAt(tierId, 0L)
+            MawGiftPrefs.setAssetUrl(tierId, url)
+        } else if (cachedUrl.isEmpty()) {
+            MawGiftPrefs.setAssetUrl(tierId, url)
+        }
         val now = System.currentTimeMillis()
+        if (!force) {
+            if (bitmaps.containsKey(tierId)) return false
+            if (loadBitmapFromDisk(tierId) != null) {
+                // The image is on disk: revalidate with If-None-Match once in a while so a
+                // replacement picture served by the API is picked up without reinstalling.
+                val checked = MawGiftPrefs.assetCheckedAt(tierId)
+                if (checked == 0L) {
+                    // First run after the update: remember the existing disk copy, revalidate later.
+                    MawGiftPrefs.setAssetCheckedAt(tierId, now)
+                    return false
+                }
+                if (now - checked < ASSET_CHECK_MS) return false
+            }
+        } else {
+            bitmaps.remove(tierId)
+        }
+        if (!MawGiftApi.isNetworkEnabled()) return false
         val last = assetAttemptAt[tierId] ?: 0L
-        if (now - last < ASSET_RETRY_MS) return
+        if (!force && !urlChanged && last != 0L && now - last < ASSET_RETRY_MS) return false
         assetAttemptAt[tierId] = now
-        if (!assetLoading.add(tierId)) return
+        if (!assetLoading.add(tierId)) return false
         try {
             val etag = MawGiftPrefs.assetEtag(tierId)
             val resp = MawGiftApi.fetchAssetBytes(url, etag)
+            if (resp.code == 304) {
+                MawGiftPrefs.setAssetCheckedAt(tierId, now)
+                return false
+            }
             if (resp.code == 200 && resp.bytes != null) {
-                val bmp = MawGiftApi.decodeBoundedBitmap(resp.bytes, 128) ?: return
+                val bmp = MawGiftApi.decodeBoundedBitmap(resp.bytes, 128) ?: return false
                 bitmaps[tierId] = bmp
                 if (!resp.etag.isNullOrEmpty()) MawGiftPrefs.setAssetEtag(tierId, resp.etag!!)
+                MawGiftPrefs.setAssetCheckedAt(tierId, now)
                 try {
                     val f = assetFile(tierId)
                     if (f != null) {
@@ -250,11 +299,13 @@ object MawGiftStore {
                     }
                 } catch (_: Throwable) {
                 }
+                return true
             }
         } catch (_: Throwable) {
         } finally {
             assetLoading.remove(tierId)
         }
+        return false
     }
 
     /** Badge drawable for the user's active gift, or null if there is no gift / artwork is not ready yet. */
