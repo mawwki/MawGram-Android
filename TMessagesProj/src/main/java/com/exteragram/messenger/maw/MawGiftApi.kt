@@ -133,6 +133,7 @@ object MawGiftApi {
     /** True only when a valid proxy is configured and the base URL is a real HTTPS endpoint. */
     @JvmStatic
     fun isNetworkEnabled(): Boolean {
+        if (BuildConfig.MAWGIFT_DISABLED) return false
         if (!MawGiftPrefs.isProxyConfigured()) return false
         val host = baseHost() ?: return false
         return !isPlaceholderHost(host)

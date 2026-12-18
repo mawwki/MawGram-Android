@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
@@ -128,6 +129,7 @@ object MawGiftStore {
     // --- Gifts ---
 
     fun giftFor(userId: Long): MawGiftApi.Gift? {
+        if (BuildConfig.MAWGIFT_DISABLED) return null
         giftCache[userId]?.let { return it }
         if (giftLoaded.contains(userId)) return null
         val json = MawGiftPrefs.giftJson(userId)
