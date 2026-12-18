@@ -68,7 +68,9 @@ import org.telegram.ui.Components.blur3.capture.IBlur3Capture;
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.FilteredSearchView;
+import org.telegram.ui.GradientClip;
 import org.telegram.ui.PremiumPreviewFragment;
+import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.ui.ReportBottomSheet;
 import org.telegram.ui.SearchAdsInfoBottomSheet;
 import com.exteragram.messenger.utils.chats.ForwardContext;
@@ -280,8 +282,56 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         fragmentView = (SizeNotifierFrameLayout) fragment.getFragmentView();
 
         searchListView = new RecyclerListView(context) {
+            private final GradientClip mawEdgeFade = new GradientClip();
+            private final RectF mawEdgeFadeRect = new RectF();
+
             @Override
             protected void dispatchDraw(Canvas canvas) {
+                // MawGram: soft dissolve of the tinted result rows where the list meets the wallpaper
+                final int mawW = getWidth();
+                final int mawH = getHeight();
+                final int mawPadTop = getPaddingTop();
+                final int mawPadBottom = getPaddingBottom();
+                final int mawFadeInTop = AndroidUtilities.dp(12);
+                final int mawFadeBottom = AndroidUtilities.dp(12);
+                int mawContentTop = mawPadTop;
+                int mawContentBottom = mawH - mawPadBottom;
+                if (searchLayoutManager != null && dialogsSearchAdapter != null) {
+                    // top of the tinted panel = top of the first visible tinted item (the tabs strip item is transparent)
+                    int firstTintedPos = Integer.MAX_VALUE;
+                    View firstTintedChild = null;
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View child = getChildAt(i);
+                        int pos = getChildAdapterPosition(child);
+                        if (pos == RecyclerView.NO_POSITION || pos >= firstTintedPos) continue;
+                        if (dialogsSearchAdapter.getItemViewType(pos) == DialogsSearchAdapter.VIEW_TYPE_CATEGORY_LIST) continue;
+                        int bottom = (int) (child.getBottom() + child.getTranslationY());
+                        if (bottom <= mawPadTop) continue;
+                        firstTintedPos = pos;
+                        firstTintedChild = child;
+                    }
+                    if (firstTintedChild != null) {
+                        int top = (int) (firstTintedChild.getTop() + firstTintedChild.getTranslationY());
+                        mawContentTop = Math.max(mawPadTop, top);
+                    }
+                    final int itemCount = dialogsSearchAdapter.getItemCount();
+                    final int lastPos = searchLayoutManager.findLastVisibleItemPosition();
+                    if (itemCount > 0 && lastPos == itemCount - 1) {
+                        View lastChild = searchLayoutManager.findViewByPosition(lastPos);
+                        if (lastChild != null) {
+                            int cb = (int) (lastChild.getBottom() + lastChild.getTranslationY());
+                            if (cb < mawContentBottom) {
+                                mawContentBottom = cb;
+                            }
+                        }
+                    }
+                }
+                final boolean mawFade = MawGlass.currentStyleMode() != MawGlass.STYLE_TELEGRAM
+                        && mawW > 0
+                        && mawContentBottom - mawContentTop > mawFadeInTop + mawFadeBottom + AndroidUtilities.dp(16);
+                if (mawFade) {
+                    canvas.saveLayerAlpha(0, mawContentTop, mawW, mawContentBottom, 0xFF, Canvas.ALL_SAVE_FLAG);
+                }
                 if (dialogsSearchAdapter != null && itemAnimator != null && searchLayoutManager != null && dialogsSearchAdapter.showMoreAnimation) {
                     canvas.save();
                     invalidate();
@@ -302,6 +352,15 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     canvas.save();
                     canvas.translate(dialogsSearchAdapter.showMoreHeader.getLeft(), dialogsSearchAdapter.showMoreHeader.getTop() + dialogsSearchAdapter.showMoreHeader.getTranslationY());
                     dialogsSearchAdapter.showMoreHeader.draw(canvas);
+                    canvas.restore();
+                }
+                if (mawFade) {
+                    // the top edge of the panel (first row / section header) dissolves into the wallpaper
+                    mawEdgeFadeRect.set(0, mawContentTop, mawW, mawContentTop + mawFadeInTop);
+                    mawEdgeFade.draw(canvas, mawEdgeFadeRect, GradientClip.TOP, 1f);
+                    // the bottom edge of the list content dissolves into the wallpaper
+                    mawEdgeFadeRect.set(0, mawContentBottom - mawFadeBottom, mawW, mawContentBottom);
+                    mawEdgeFade.draw(canvas, mawEdgeFadeRect, GradientClip.BOTTOM, 1f);
                     canvas.restore();
                 }
             }
