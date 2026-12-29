@@ -200,9 +200,9 @@ public final class ChatHeaderUiHelper {
         return topPanelHeight + getTopPanelActionBarGapOffset(visibility);
     }
 
-    public static float getTopPanelTranslationY(float baseTranslationY, float topicTabsSideSize, float hashtagTabsShownT) {
+    public static float getTopPanelTranslationY(float baseTranslationY) {
         int actionBarOffset = isMaterial3ChatHeaderStyle() ? -MATERIAL3_TOP_PANEL_ACTION_BAR_OVERLAP_DP : -TOP_PANEL_ACTION_BAR_OVERLAP_DP;
-        return baseTranslationY + dp(actionBarOffset) - topicTabsSideSize * hashtagTabsShownT;
+        return baseTranslationY + dp(actionBarOffset);
     }
 
     public static int getChatTopFadeHeight(boolean material3Style) {

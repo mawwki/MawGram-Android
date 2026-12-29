@@ -2982,6 +2982,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public boolean setPlaylist(ArrayList<MessageObject> messageObjects, MessageObject current, long mergeDialogId, boolean loadMusic, PlaylistGlobalSearchParams params, long topicId) {
+        SmartCacheCleaner.invalidateScan();
         if (playingMessageObject == current) {
             int newIdx = playlist.indexOf(current);
             if (newIdx >= 0) {
@@ -3308,6 +3309,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public void setVoiceMessagesPlaylist(ArrayList<MessageObject> playlist, boolean unread) {
+        SmartCacheCleaner.invalidateScan();
         voiceMessagesPlaylist = playlist != null ? new ArrayList<>(playlist) : null;
         if (voiceMessagesPlaylist != null) {
             voiceMessagesPlaylistUnread = unread;
@@ -3833,6 +3835,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public boolean playMessage(final MessageObject messageObject, boolean silent) {
+        SmartCacheCleaner.invalidateScan();
         if (messageObject == null) {
             return false;
         }
@@ -4626,6 +4629,15 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     public boolean isVideoDrawingReady() {
         return currentAspectRatioFrameLayout != null && currentAspectRatioFrameLayout.isDrawingReady();
+    }
+
+    static void collectSmartCachePlaylist(SmartCacheMedia.Playback snapshot) {
+        MediaController controller = Instance;
+        if (controller == null) return;
+        snapshot.playing.addAll(controller.playlist);
+        if (controller.currentSavedMusicList != null) snapshot.playing.addAll(controller.currentSavedMusicList.list);
+        if (controller.voiceMessagesPlaylist != null) snapshot.playing.addAll(controller.voiceMessagesPlaylist);
+        snapshot.playing.add(controller.getPlayingMessageObject());
     }
 
     public ArrayList<MessageObject> getPlaylist() {

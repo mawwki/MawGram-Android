@@ -340,13 +340,30 @@ public class ConnectionsManager extends BaseController {
         return pushString;
     }
 
-    public boolean isPushConnectionEnabled() {
-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
-        if (preferences.contains("pushConnection")) {
-            return preferences.getBoolean("pushConnection", true);
-        } else {
-            return MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("backgroundConnection", false);
+    private static volatile boolean pushProviderUnavailable;
+
+    // Called on stageQueue when registration finishes or the provider is unavailable.
+    public static void setPushProviderUnavailable(boolean unavailable) {
+        if (pushProviderUnavailable == unavailable) {
+            return;
         }
+        pushProviderUnavailable = unavailable;
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            if (!UserConfig.getInstance(account).isClientActivated()) {
+                continue;
+            }
+            ConnectionsManager manager = getInstance(account);
+            manager.setPushConnectionEnabled(manager.isPushConnectionEnabled());
+        }
+    }
+
+    public boolean isPushConnectionEnabled() {
+        SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
+        // Use Telegram's own push connection as a temporary fallback. An explicit
+        // choice on this account always wins, even while Google Play is unavailable.
+        boolean defaultEnabled = pushProviderUnavailable ||
+                MessagesController.getMainSettings(currentAccount).getBoolean("backgroundConnection", false);
+        return preferences.getBoolean("pushConnection", defaultEnabled);
     }
 
     public long getCurrentTimeMillis() {
@@ -732,6 +749,9 @@ public class ConnectionsManager extends BaseController {
 
     public void setUserId(long id) {
         native_setUserId(currentAccount, id);
+        if (id != 0) {
+            setPushConnectionEnabled(isPushConnectionEnabled());
+        }
     }
 
     public void checkConnection() {

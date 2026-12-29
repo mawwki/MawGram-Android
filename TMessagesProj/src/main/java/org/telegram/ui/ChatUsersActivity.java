@@ -3214,6 +3214,8 @@ public class ChatUsersActivity extends BaseFragment implements NotificationCente
 
                     ManageChatUserCell userCell = (ManageChatUserCell) holder.itemView;
                     userCell.setTag(position);
+                    userCell.setMemberBanners(currentAccount,
+                            object instanceof TLRPC.ChannelParticipant || object instanceof TLRPC.ChatParticipant);
                     userCell.setData(peerObject, name, username, false);
 
                     break;
@@ -3318,6 +3320,7 @@ public class ChatUsersActivity extends BaseFragment implements NotificationCente
             switch (viewType) {
                 case 0:
                     ManageChatUserCell manageChatUserCell = new ManageChatUserCell(mContext, type == TYPE_BANNED || type == TYPE_KICKED ? 7 : 6, type == TYPE_BANNED || type == TYPE_KICKED ? 6 : 2, selectType == SELECT_TYPE_MEMBERS);
+                    manageChatUserCell.setMemberBanners(currentAccount, type == TYPE_USERS || type == TYPE_ADMIN || type == TYPE_ADMIN_AND_USERS);
                     manageChatUserCell.setDelegate((cell, click) -> {
                         TLObject participant = listViewAdapter.getItem((Integer) cell.getTag());
                         return createMenuForParticipant(participant, !click, cell);
@@ -3502,6 +3505,7 @@ public class ChatUsersActivity extends BaseFragment implements NotificationCente
                         creator = participant instanceof TLRPC.TL_chatParticipantCreator;
                         admin = participant instanceof TLRPC.TL_chatParticipantAdmin;
                     } else {
+                        userCell.setData(null, null, null, false);
                         return;
                     }
                     TLObject object;
@@ -3545,7 +3549,11 @@ public class ChatUsersActivity extends BaseFragment implements NotificationCente
                                 status = null;
                             }
                             userCell.setData(object, null, status, position != lastRow - 1);
+                        } else {
+                            userCell.setData(object, null, null, position != lastRow - 1);
                         }
+                    } else {
+                        userCell.setData(null, null, null, false);
                     }
                     break;
                 case 1:

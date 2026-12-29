@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.replaceArrows;
 import static org.telegram.messenger.AndroidUtilities.replaceSingleTag;
@@ -91,6 +92,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private static final int done_button = 1;
     private SimpleActionBarDoneButton doneButton;
 
+    private MawNativeSettings.Binding settingLinks;
     public UniversalRecyclerView listView;
 
     @Override
@@ -263,6 +265,27 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
 
         super.createView(context);
         this.listView = super.listView;
+        settingLinks = MawNativeSettings.ACCOUNT.attach(this, listView, rows -> {
+            rows.add(firstNameRow, "first-name");
+            rows.add(lastNameRow, "last-name");
+            rows.add(bioRow, "bio");
+            rows.add(numberRow, "phone");
+            rows.add(usernameRow, "username");
+            rows.add(birthdayRow, "birthday");
+            rows.add(channelRow, "channel");
+            rows.add(addAccountRow, "add");
+            rows.add(logoutRow, "logout");
+            for (int i = 0; i < listView.adapter.getItemCount(); i++) {
+                UItem entry = listView.adapter.getItem(i);
+                if (entry == null || !entry.instanceOf(SettingsActivity.SettingCell.Factory.class)) continue;
+                switch (entry.id) {
+                    case BUTTON_AI -> rows.add(i, "automation");
+                    case BUTTON_HOURS -> rows.add(i, "hours");
+                    case BUTTON_LOCATION -> rows.add(i, "location");
+                    case BUTTON_NOW_PLAYING -> rows.add(i, "now-playing");
+                }
+            }
+        });
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
@@ -574,23 +597,24 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         final TLRPC.User user = getUserConfig().getCurrentUser();
         final String value;
         final int copiedText;
-        if (item.id == INFO_PHONE && user != null && !TextUtils.isEmpty(user.phone)) {
+        if (position == numberRow && item.id == INFO_PHONE && user != null && !TextUtils.isEmpty(user.phone)) {
             value = "+" + user.phone;
             copiedText = R.string.PhoneCopied;
-        } else if (item.id == INFO_USERNAME && !TextUtils.isEmpty(UserObject.getPublicUsername(user))) {
+        } else if (position == usernameRow && item.id == INFO_USERNAME && !TextUtils.isEmpty(UserObject.getPublicUsername(user))) {
             value = "@" + UserObject.getPublicUsername(user);
             copiedText = R.string.UsernameCopied;
         } else {
-            return false;
+            return settingLinks.onItemClick(view, position);
         }
-        ItemOptions.makeOptions(this, view)
+        ItemOptions options = ItemOptions.makeOptions(this, view)
                 .setScrimViewBackground(listView.getClipBackground(view))
                 .add(R.drawable.msg_copy, getString(R.string.Copy), () -> {
                     AndroidUtilities.addToClipboard(value);
                     if (AndroidUtilities.shouldShowClipboardToast()) {
                         BulletinFactory.of(this).createCopyBulletin(getString(copiedText)).show();
                     }
-                })
+                });
+        settingLinks.addLinkOption(options, position == numberRow ? "phone" : "username")
                 .setGravity(Gravity.LEFT)
                 .show();
         return true;

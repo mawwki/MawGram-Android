@@ -473,6 +473,7 @@ public class GroupCallUserCell extends FrameLayout implements Theme.Colorable {
         participant = groupCallParticipant;
 
         long id = MessageObject.getPeerId(participant.peer);
+        nameTextView.setMawGift(account.getCurrentAccount(), id, org.telegram.messenger.AndroidUtilities.dp(17));
         long botVerificationIcon = 0;
         if (id > 0) {
             currentUser = accountInstance.getMessagesController().getUser(id);

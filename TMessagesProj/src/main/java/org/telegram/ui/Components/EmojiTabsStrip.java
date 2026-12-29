@@ -869,6 +869,7 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
                 lottieDrawable.start();
             } else {
                 imageView = new BackupImageView(context);
+                imageView.getImageReceiver().setAllowCustomAvatarShape(false);
                 imageView.applyAttach = false;
                 var s = AndroidUtilities.dp(20);
                 imageView.setSize(s, s);
@@ -889,6 +890,7 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
             }
 
             imageView = new BackupImageView(context);
+            imageView.getImageReceiver().setAllowCustomAvatarShape(false);
             imageView.applyAttach = false;
             imageView.setImageDrawable(context.getResources().getDrawable(drawableId).mutate());
             updateColor();
@@ -925,6 +927,7 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
                     super.invalidate(l, t, r, b);
                 }
             };
+            imageView.getImageReceiver().setAllowCustomAvatarShape(false);
             imageView.applyAttach = false;
             animatedEmojiDocument = emojiDocument;
             isAnimatedEmoji = true;
@@ -986,6 +989,7 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
                     super.invalidate(l, t, r, b);
                 }
             };
+            imageView.getImageReceiver().setAllowCustomAvatarShape(false);
             imageView.applyAttach = false;
             animatedEmojiDocumentId = emojiDocumentId;
             isAnimatedEmoji = true;

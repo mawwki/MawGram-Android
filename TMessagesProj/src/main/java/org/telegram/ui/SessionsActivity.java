@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.formatSpannable;
 import static org.telegram.messenger.LocaleController.getString;
@@ -263,6 +264,11 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         itemAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
         itemAnimator.setDelayAnimations(false);
         listView.setItemAnimator(itemAnimator);
+        (currentType == 0 ? MawNativeSettings.DEVICES : MawNativeSettings.WEBSITES).bind(this, listView, rows -> {
+            rows.add(qrCodeRow, "link");
+            rows.add(terminateAllSessionsRow, "terminate");
+            rows.add(ttlRow, "ttl");
+        });
         listView.setOnItemClickListener((view, position) -> {
             if (position == ttlRow) {
                 if (getParentActivity() == null) {

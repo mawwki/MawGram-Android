@@ -19,6 +19,7 @@ import com.exteragram.messenger.maw.*
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.AndroidUtilities.dpf2
 import org.telegram.messenger.R
+import org.telegram.messenger.LocaleController.getString
 import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
@@ -142,7 +143,7 @@ class MawHubPreferencesActivity : BaseFragment() {
         }
         addToggle(liteCard, "Скрыть «Кошелёк» и TON", "maw_lite_hide_wallet") {}
         addToggle(liteCard, "Скрыть «Звёзды Telegram»", "maw_lite_hide_stars") {}
-        addToggle(liteCard, "Скрыть «Подарки»", "maw_lite_hide_gifts") {}
+        addToggle(liteCard, getString(R.string.MawPrefLiteGifts), "maw_lite_hide_gifts") {}
         addToggle(liteCard, "Скрыть «Telegram Premium»", "maw_lite_hide_premium") {}
         addToggle(liteCard, "Скрыть «Telegram Business»", "maw_lite_hide_business") {}
         addToggle(liteCard, "Скрыть «Звонки» в меню", "maw_lite_hide_calls") {}
@@ -188,10 +189,15 @@ class MawHubPreferencesActivity : BaseFragment() {
         )
         addToggle(syncCard, "Включать API-ключи при синхронизации", "exd_sync_keys") {}
         addActionRow(syncCard, "📤 Экспорт настроек (формат PC qz_base64_v1)") {
-            val encoded = MawSettingsSync.exportSyncEnvelopeBase64()
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("MawGram Settings Sync", encoded))
-            Toast.makeText(context, "Синхро-пакет скопирован (совместим с ПК MawGram)!", Toast.LENGTH_LONG).show()
+            backupTask({ MawSettingsSync.exportSyncEnvelopeBase64() }) { encoded ->
+                if (encoded == null) {
+                    Toast.makeText(context, getString(R.string.MawPrefBackupError), Toast.LENGTH_SHORT).show()
+                    return@backupTask
+                }
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("MawGram Settings Sync", encoded))
+                Toast.makeText(context, "Синхро-пакет скопирован (совместим с ПК MawGram)!", Toast.LENGTH_LONG).show()
+            }
         }
         addActionRow(syncCard, "📥 Импорт настроек (из ПК или JSON)") {
             showSyncImportDialog(context)
@@ -230,10 +236,9 @@ class MawHubPreferencesActivity : BaseFragment() {
             .setTitle("Импорт настроек MawGram")
             .setView(edit)
             .setPositiveButton("Импортировать") { _, _ ->
-                if (MawSettingsSync.importSyncEnvelope(edit.text.toString())) {
-                    Toast.makeText(context, "Настройки успешно применены!", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(context, "Ошибка разбора пакета настроек", Toast.LENGTH_SHORT).show()
+                val input = edit.text.toString()
+                importBackup(getString(R.string.MawPrefImportOK), getString(R.string.MawPrefImportError)) {
+                    MawConfigBackup.prepareImport(input, sync = true)
                 }
             }
             .setNegativeButton("Отмена", null)

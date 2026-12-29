@@ -20,6 +20,7 @@ import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
+import com.exteragram.messenger.maw.MawTransition;
 import com.exteragram.messenger.utils.AppUtils;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -74,6 +75,8 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 addView(currentFragmentFullscreenView);
             }
             currentFragment = fragment;
+            fragment.setPreviewDelegate(this::finishPreview);
+            ViewCompat.requestApplyInsets(this);
 
             fragmentDialogId = 0;
             if (currentFragment instanceof TopicsFragment) {
@@ -128,8 +131,6 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 openAnimator.start();
             }
 
-            fragment.setPreviewDelegate(() -> finishPreview());
-            ViewCompat.requestApplyInsets(this);
         }
     }
 
@@ -146,10 +147,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             setReplaceProgress(oldFragment, currentFragment, 1f);
             replaceAnimationInProgress = false;
             replacingFragment = null;
-            oldFragment.onPause();
-            oldFragment.onFragmentDestroy();
-            removeView(oldFragment.getFragmentView());
-            removeView(oldFragment.getActionBar());
+            removeReplacedFragment(oldFragment);
             notificationsLocker.unlock();
             return;
         }
@@ -165,7 +163,8 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 .setStiffness(400f)
                 .setDampingRatio(1f));
 
-        setReplaceProgress(oldFragment, currentFragment, 0f);
+        replaceProgress = 0f;
+        setReplaceProgress(oldFragment, currentFragment, replaceProgress);
         replaceAnimation.addUpdateListener((animation, value, velocity) -> {
             replaceProgress = value / 1000f;
             invalidate();
@@ -179,13 +178,24 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             setReplaceProgress(oldFragment, currentFragment, 1f);
             replaceAnimationInProgress = false;
             replacingFragment = null;
-            oldFragment.onPause();
-            oldFragment.onFragmentDestroy();
-            removeView(oldFragment.getFragmentView());
-            removeView(oldFragment.getActionBar());
+            removeReplacedFragment(oldFragment);
             notificationsLocker.unlock();
         });
         replaceAnimation.start();
+    }
+
+    private void removeReplacedFragment(BaseFragment fragment) {
+        fragment.onPause();
+        fragment.setPreviewDelegate(null);
+        if (fragment.getActionBar() != null) {
+            fragment.getActionBar().listenToBackgroundUpdate(null);
+            removeView(fragment.getActionBar());
+        }
+        if (fragment instanceof BaseFragmentWithFullscreen) {
+            removeView(((BaseFragmentWithFullscreen) fragment).getFullscreenView());
+        }
+        removeView(fragment.getFragmentView());
+        fragment.onFragmentDestroy();
     }
 
     private void setReplaceProgress(BaseFragment oldFragment, BaseFragment currentFragment, float p) {
@@ -203,7 +213,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 oldFragment.getFragmentView().setAlpha(1f - p);
                 oldFragment.getFragmentView().setTranslationX(width * 0.6f * p);
             }
-            oldFragment.setPreviewOpenedProgress(1f - p);
+            oldFragment.setPreviewOpenedProgress(MawTransition.tabAlpha(p, false));
         }
 
         if (currentFragment != null) {
@@ -211,7 +221,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 currentFragment.getFragmentView().setAlpha(1f);
                 currentFragment.getFragmentView().setTranslationX(width * (1f - p));
             }
-            currentFragment.setPreviewReplaceProgress(p);
+            currentFragment.setPreviewReplaceProgress(MawTransition.tabAlpha(p, true));
         }
     }
 
@@ -227,7 +237,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             currentActionBarView.setTranslationX(AndroidUtilities.dp(48) * (1f - openedProgress));
         }
         if (currentFragment != null) {
-            currentFragment.setPreviewOpenedProgress(openedProgress);
+            currentFragment.setPreviewOpenedProgress(MawTransition.tabAlpha(openedProgress, true));
         }
         invalidate();
     }
@@ -540,7 +550,11 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             invalidate();
         }
         super.dispatchDraw(canvas);
-        float alpha = openedProgress * Math.max(currentActionBarView == null || currentActionBarView.getActionMode() == null ? 0 : currentActionBarView.getActionMode().getAlpha(), currentActionBarView == null ? 0 : currentActionBarView.searchFieldVisibleAlpha);
+        // Direct Canvas draws bypass View.alpha. Honour the same fade as the normal header.
+        final float headerAlpha = currentActionBarView != null ? currentActionBarView.getAlpha() : 0f;
+        final float selection = currentActionBarView != null && currentActionBarView.getActionMode() != null
+                ? currentActionBarView.getActionMode().getAlpha() : 0f;
+        final float alpha = headerAlpha * Math.max(selection, currentActionBarView == null ? 0f : currentActionBarView.searchFieldVisibleAlpha);
         if (currentFragment != null && currentActionBarView != null && alpha > 0) {
             if (actionModePaint == null) {
                 actionModePaint = new Paint();
@@ -561,7 +575,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             canvas.restore();
 
             if (currentActionBarView.getActionMode() != null) {
-                if (alpha != openedProgress * currentActionBarView.getActionMode().getAlpha()) {
+                if (alpha != headerAlpha * selection) {
                     currentActionBarView.draw(canvas);
                     canvas.saveLayerAlpha(0, 0, getMeasuredWidth(), currentTop, (int) (255 * currentActionBarView.getActionMode().getAlpha()), Canvas.ALL_SAVE_FLAG);
                     currentActionBarView.getActionMode().draw(canvas);

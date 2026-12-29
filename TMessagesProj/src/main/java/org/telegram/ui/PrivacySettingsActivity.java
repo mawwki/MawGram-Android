@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.formatPluralString;
 import static org.telegram.messenger.LocaleController.getString;
@@ -323,6 +324,38 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
         listView.setItemAnimator(null);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setAdapter(listAdapter);
+        MawNativeSettings.PRIVACY.bind(this, listView, rows -> {
+            rows.add(passwordRow, "password");
+            rows.add(autoDeleteMesages, "auto-delete");
+            rows.add(passcodeRow, "passcode");
+            rows.add(passkeysRow, "passkeys");
+            rows.add(emailLoginRow, "login-email");
+            rows.add(blockedRow, "blocked");
+            rows.add(sessionsRow, "devices");
+            rows.add(phoneNumberRow, "phone");
+            rows.add(lastSeenRow, "last-seen");
+            rows.add(profilePhotoRow, "photos");
+            rows.add(forwardsRow, "forwards");
+            rows.add(callsRow, "calls");
+            rows.add(voicesRow, "voice");
+            rows.add(noncontactsRow, "messages");
+            rows.add(birthdayRow, "birthday");
+            rows.add(giftsRow, "gifts");
+            rows.add(bioRow, "bio");
+            rows.add(musicRow, "music");
+            rows.add(groupsRow, "invites");
+            rows.add(newChatsRow, "archive");
+            rows.add(deleteAccountRow, "self-destruct");
+            rows.add(passportRow, "passport");
+            rows.add(paymentsClearRow, "payments");
+            rows.add(botsBiometryRow, "biometrics");
+            rows.add(webSessionsRow, "websites");
+            rows.add(contactsDeleteRow, "delete-contacts");
+            rows.add(contactsSyncRow, "sync-contacts");
+            rows.add(contactsSuggestRow, "suggest-contacts");
+            rows.add(secretMapRow, "map");
+            rows.add(secretWebpageRow, "secret-previews");
+        });
         listView.setOnItemClickListener((view, position) -> {
             if (!view.isEnabled()) {
                 return;

@@ -64,7 +64,8 @@ public class BlurredBackgroundProviderImpl {
                     final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
                     return solveSrcColor(colorBg, colorTarget, alpha);
                 }
-                // mostly the accent surface, a little of the blurred backdrop shows through like in a glass pill
+                if (MawGlass.md3ExpressiveMode()) return accentSurface;
+                if (MawGlass.enabled()) return Theme.multAlpha(accentSurface, isDark ? 0.69f : 0.76f);
                 return solveSrcColor(accentSurface, accentSurface, isDark ? 0.80f : 0.84f);
             })
             .setShadowColor(0x20000000, 0x04FFFFFF)
@@ -89,6 +90,8 @@ public class BlurredBackgroundProviderImpl {
                     final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
                     return solveSrcColor(colorBg, colorTarget, alpha);
                 }
+                if (MawGlass.md3ExpressiveMode()) return Theme.getColor(Theme.key_maw_searchRow, r);
+                if (MawGlass.enabled()) return Theme.multAlpha(accentSurface, isDark ? 0.60f : 0.72f);
                 final int tint = isDark
                         ? MawGlass.blendColors(accentSurface, Color.WHITE, 0.10)
                         : MawGlass.blendColors(accentSurface, Color.WHITE, 0.55);

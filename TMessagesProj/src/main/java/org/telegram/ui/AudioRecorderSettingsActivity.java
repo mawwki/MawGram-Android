@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
@@ -70,6 +71,10 @@ public class AudioRecorderSettingsActivity extends BaseFragment {
         listView.setLayoutManager(new LinearLayoutManager(context));
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter = new ListAdapter(context));
+        MawNativeSettings.AUDIO.bind(this, listView, rows -> {
+            rows.add(ROW_ENABLED, "recorder");
+            rows.add(ROW_NOISE_SUPPRESSION, "noise-suppression");
+        });
         listView.setOnItemClickListener((view, position) -> onRowClicked(position));
         frameLayout.addView(listView, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,

@@ -1,5 +1,7 @@
 package com.exteragram.messenger.maw.ui
 
+import com.exteragram.messenger.maw.MawSetupLinks
+
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -74,6 +76,7 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
             MawConfig.setInt("maw_bg_shape", idx)
             refresh()
         }
+        MawSetupLinks.bind(shapes, "customize/shapes")
         figures.addView(shapes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 82, 0f, 2f, 0f, 4f))
         shapes.post { shapes.centerOnSelected() }
         addCard(col, figures)
@@ -83,13 +86,13 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
         addSwitch(gradient, "Включить свой градиент", "maw_bg_gradient_enabled") {
             refresh()
         }
-        addActionRow(gradient, "Цвет 1", { MawConfig.stringValue("maw_bg_gradient_start").uppercase() }) {
+        addActionRow(gradient, "Цвет 1", "start", { MawConfig.stringValue("maw_bg_gradient_start").uppercase() }) {
             showColorDialog(context, "maw_bg_gradient_start", MawGlass.bgGradientStart())
         }
-        addActionRow(gradient, "Цвет 2", { MawConfig.stringValue("maw_bg_gradient_end").uppercase() }) {
+        addActionRow(gradient, "Цвет 2", "end", { MawConfig.stringValue("maw_bg_gradient_end").uppercase() }) {
             showColorDialog(context, "maw_bg_gradient_end", MawGlass.bgGradientEnd())
         }
-        addActionRow(gradient, "Пресеты", { "нажми, чтобы выбрать" }) {
+        addActionRow(gradient, "Пресеты", "presets", { "нажми, чтобы выбрать" }) {
             showPresetDialog(context)
         }
         addCard(col, gradient)
@@ -101,6 +104,7 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
             setPadding(dp(16f), dp(12f), dp(16f), dp(4f))
         }
+        MawSetupLinks.bind(angleCard, "customize/angle")
         angleCard.addView(angleTitle)
         val seek = SeekBar(context).apply {
             max = 360
@@ -123,20 +127,21 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
         addCard(col, angleCard)
 
         val actions = createCard(context)
-        addActionRow(actions, "Сбросить градиент", { "вернуть стандартные цвета" }) {
+        addActionRow(actions, "Сбросить градиент", "reset", { "вернуть стандартные цвета" }) {
             MawConfig.setString("maw_bg_gradient_start", "#6C5CE7")
             MawConfig.setString("maw_bg_gradient_end", "#00BCD4")
             MawConfig.setInt("maw_bg_gradient_angle", 135)
             refresh()
             Toast.makeText(context, "Градиент сброшен", Toast.LENGTH_SHORT).show()
         }
-        addActionRow(actions, "Убрать все фигуры", { "чистый фон" }) {
+        addActionRow(actions, "Убрать все фигуры", "clear", { "чистый фон" }) {
             MawConfig.setBool("maw_bg_figures_enabled", false)
             refresh()
             Toast.makeText(context, "Фигуры скрыты", Toast.LENGTH_SHORT).show()
         }
         addCard(col, actions)
 
+        MawSetupLinks.locate(this, glassRoot)
         fragmentView = glassRoot
         return glassRoot
     }
@@ -234,6 +239,7 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
                 onChange()
             }
         }, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
+        MawSetupLinks.bind(row, "customize/$key")
         parent.addView(row)
     }
 
@@ -241,8 +247,9 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
         addRow(parent, title, value, null)
     }
 
-    private fun addActionRow(parent: LinearLayout, title: String, value: () -> String, onClick: () -> Unit) {
+    private fun addActionRow(parent: LinearLayout, title: String, key: String, value: () -> String, onClick: () -> Unit) {
         addRow(parent, title, value(), onClick)
+        MawSetupLinks.bind(parent.getChildAt(parent.childCount - 1), "customize/$key")
     }
 
     private fun addRow(parent: LinearLayout, title: String, value: String, onClick: (() -> Unit)?) {

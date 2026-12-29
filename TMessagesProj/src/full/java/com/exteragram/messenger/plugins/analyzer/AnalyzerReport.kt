@@ -26,6 +26,8 @@ class AnalyzerReport(
     val artifacts: Map<String, Artifact>,
     val elapsedMs: Long,
 ) {
+    internal var subjectHash: String? = null
+        private set
     internal var catalog = AnalysisCatalog.bundled
         private set
 
@@ -127,7 +129,15 @@ class AnalyzerReport(
                 limits = root.optJSONArray("limits").strings(),
                 artifacts = artifacts,
                 elapsedMs = root.optJSONObject("stats")?.optLong("elapsed_ms", 0L) ?: 0L,
-            ).also { it.catalog = catalog }
+            ).also {
+                it.catalog = catalog
+                // A legacy or malformed report can still be displayed, but cannot approve an install.
+                if (root.optInt("schema") == AnalyzerUpdate.REPORT_SCHEMA && root.optJSONObject("analyzer") != null &&
+                    root.optJSONArray("findings") != null && root.optJSONArray("statements") != null &&
+                    root.optJSONArray("limits") != null) {
+                    it.subjectHash = root.optJSONObject("subject")?.optString("sha256")
+                }
+            }
         }
 
         private fun withoutSecondaryDuplicates(statements: List<Statement>, findings: Map<String, Finding>): List<Statement> {

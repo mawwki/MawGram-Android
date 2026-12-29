@@ -220,11 +220,11 @@ public class FileLoader extends BaseController {
     private final ConcurrentHashMap<String, LoadOperationUIObject> loadOperationPathsUI = new ConcurrentHashMap<>(10, 1, 2);
     private final HashMap<String, Long> uploadSizes = new HashMap<>();
 
-    private final HashMap<String, Boolean> loadingVideos = new HashMap<>();
+    private final ConcurrentHashMap<String, Boolean> loadingVideos = new ConcurrentHashMap<>();
 
     private String forceLoadingFile;
 
-    private static SparseArray<File> mediaDirs = null;
+    private static volatile SparseArray<File> mediaDirs = null;
     private FileLoaderDelegate delegate = null;
 
     private int lastReferenceId;
@@ -260,7 +260,17 @@ public class FileLoader extends BaseController {
     }
 
     public static File checkDirectory(int type) {
-        return mediaDirs.get(type);
+        SparseArray<File> dirs = mediaDirs;
+        return dirs == null ? null : dirs.get(type);
+    }
+
+    // Called on the cleaner queue. A .temp or .part transfer is keyed by its final name.
+    boolean isCachePathBusy(String path, String key) {
+        if (uploadOperationPaths.containsKey(path) || uploadOperationPathsEnc.containsKey(path)) return true;
+        for (String name : loadOperationPaths.keySet()) if (key.equals(SmartCachePolicy.stem(name))) return true;
+        for (String name : loadOperationPathsUI.keySet()) if (key.equals(SmartCachePolicy.stem(name))) return true;
+        for (String name : loadingVideos.keySet()) if (key.equals(SmartCachePolicy.stem(name))) return true;
+        return false;
     }
 
     public static File getDirectory(int type) {

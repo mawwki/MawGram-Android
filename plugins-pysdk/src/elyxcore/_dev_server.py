@@ -124,6 +124,10 @@ class ElyxDevServer:
     @staticmethod
     def _handle_elyx_changes(command: Dict[str, Any], on_complete, custom_on_complete=None):
         try:
+            from com.exteragram.messenger.plugins import MawPluginGuard
+            if MawPluginGuard.required():
+                result = {"error": str(MawPluginGuard.unverifiedMessage())}
+                return on_complete(result) if not custom_on_complete else custom_on_complete.run(ElyxDevServer.cmpss(result))
             ElyxEngine, ElyxPlugin = _get_plugin_types()
             plugin_id = command.get("plugin_id")
             if plugin_id not in ElyxPlugin.instances_by_id:

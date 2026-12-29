@@ -4526,6 +4526,10 @@ public class MediaDataController extends BaseController {
             TLRPC.TL_messages_getSearchCounters req = new TLRPC.TL_messages_getSearchCounters();
             if (type == MEDIA_PHOTOVIDEO) {
                 req.filters.add(new TLRPC.TL_inputMessagesFilterPhotoVideo());
+            } else if (type == MEDIA_PHOTOS_ONLY) {
+                req.filters.add(new TLRPC.TL_inputMessagesFilterPhotos());
+            } else if (type == MEDIA_VIDEOS_ONLY) {
+                req.filters.add(new TLRPC.TL_inputMessagesFilterVideo());
             } else if (type == MEDIA_FILE) {
                 req.filters.add(new TLRPC.TL_inputMessagesFilterDocument());
             } else if (type == MEDIA_AUDIO) {
@@ -4563,6 +4567,18 @@ public class MediaDataController extends BaseController {
             });
             getConnectionsManager().bindRequestToGuid(reqId, classGuid);
         }
+    }
+
+    // Photos and videos share a storage category but use distinct search filters.
+    public static boolean matchesMediaType(MessageObject message, int type) {
+        int category = getMediaType(message.messageOwner);
+        if (type == MEDIA_PHOTOS_ONLY) {
+            return category == MEDIA_PHOTOVIDEO && (message.isPhoto() || message.isLivePhoto());
+        }
+        if (type == MEDIA_VIDEOS_ONLY) {
+            return category == MEDIA_PHOTOVIDEO && message.isVideo() && !message.isLivePhoto();
+        }
+        return category == type;
     }
 
     public static int getMediaType(TLRPC.Message message) {
@@ -7567,6 +7583,7 @@ public class MediaDataController extends BaseController {
         int index;
         int start = -1;
         int lastIndex = 0;
+        message[0] = com.exteragram.messenger.maw.MawMargy.snapshot(message[0]);
         boolean isPre = false;
         boolean markdownEnabled = !ExteraConfig.getDisableMarkdown();
         boolean parseMarkdownSyntax = parseMarkdown && markdownEnabled;
@@ -7861,6 +7878,10 @@ public class MediaDataController extends BaseController {
             if (allowStrike) {
                 cs = parsePattern(cs, STRIKE_PATTERN, entities, obj -> new TLRPC.TL_messageEntityStrike());
             }
+        }
+        // MargyGram has its own opt-in. Still respect callers that requested raw text.
+        if (parseMarkdown) {
+            cs = com.exteragram.messenger.maw.MawMargy.encode(cs, entities);
         }
 
         // trim again in case some whitespace inside tags

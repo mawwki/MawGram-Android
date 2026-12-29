@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.AtomicFile
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import org.telegram.messenger.ApplicationLoader
@@ -47,7 +48,7 @@ object MawConfigBackup {
     private fun backupDir(): File? {
         val ctx = ApplicationLoader.applicationContext ?: return null
         val dir = File(ctx.filesDir, DIR_NAME)
-        if (!dir.exists() && !dir.mkdirs()) return null
+        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return null
         return dir
     }
 
@@ -86,7 +87,7 @@ object MawConfigBackup {
         root.put("created", System.currentTimeMillis())
         root.put("app", BuildConfig.VERSION_NAME)
         root.put("settings", MawSettingsSync.currentFilteredSettings(false))
-        root.put("presets", MawSettingsSync.readPresets())
+        root.put("presets", MawSettingsSync.filteredPresets(MawSettingsSync.readPresets(), false))
         return root
     }
 
@@ -101,22 +102,40 @@ object MawConfigBackup {
      * Flushes the config first so the snapshot contains the very latest values.
      */
     @JvmStatic
+    @Synchronized
     fun createBackup(): File? {
         val dir = backupDir() ?: return null
         try {
-            MawConfig.saveNow()
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            if (!MawConfig.saveBlocking()) return null
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
             var file = File(dir, "$FILE_PREFIX$stamp$FILE_SUFFIX")
-            if (file.exists()) {
-                file = File(dir, "${FILE_PREFIX}${stamp}_${System.currentTimeMillis() % 1000}$FILE_SUFFIX")
+            var suffix = 0
+            while (file.exists()) {
+                suffix++
+                file = File(dir, "${FILE_PREFIX}${stamp}_$suffix$FILE_SUFFIX")
             }
-            file.writeText(exportText(pretty = true), Charsets.UTF_8)
+            if (!writeSnapshot(file)) return null
             pruneOld(dir)
             return file
         } catch (e: Throwable) {
             FileLog.e("MawConfigBackup: createBackup failed", e)
             return null
         }
+    }
+
+    private fun writeSnapshot(file: File): Boolean {
+        val bytes = exportText(pretty = true).toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_IMPORT_BYTES) return false
+        val atomic = AtomicFile(file)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(bytes)
+            atomic.finishWrite(stream)
+        } catch (e: Exception) {
+            atomic.failWrite(stream)
+            throw e
+        }
+        return true
     }
 
     private fun pruneOld(dir: File) {
@@ -132,16 +151,15 @@ object MawConfigBackup {
 
     /** Restores a snapshot file. Returns true when the snapshot was applied. */
     @JvmStatic
-    fun restore(file: File): Boolean {
-        if (!file.exists()) return false
-        if (file.length() > MAX_IMPORT_BYTES) return false
+    fun restore(file: File): Boolean = prepareRestore(file)?.applyToDevice() ?: false
+
+    internal fun prepareRestore(file: File): PreparedImport? {
+        if (!file.isFile || file.length() > MAX_IMPORT_BYTES) return null
         return try {
-            // A restore is a replacement, not a merge: keys that did not exist when the snapshot was taken
-            // must fall back to their defaults.
-            importText(file.readText(Charsets.UTF_8), replace = true)
-        } catch (e: Throwable) {
+            prepareImport(file.readText(Charsets.UTF_8), replace = true)
+        } catch (e: Exception) {
             FileLog.e("MawConfigBackup: restore failed", e)
-            false
+            null
         }
     }
 
@@ -159,45 +177,66 @@ object MawConfigBackup {
      */
     @JvmStatic
     @JvmOverloads
-    fun importText(text: String, replace: Boolean = false): Boolean {
+    fun importText(text: String, replace: Boolean = false): Boolean =
+        prepareImport(text, replace)?.applyToDevice() ?: false
+
+    internal class PreparedImport(
+        private val settings: Map<String, Any>, private val replace: Boolean, private val sync: Boolean
+    ) {
+        fun applyToDevice(): Boolean {
+            MawConfig.applySettings(settings, replace)
+            if (sync) MawConfig.setInt("exd_sync_date", (System.currentTimeMillis() / 1000L).toInt())
+            MawConfig.saveAsync()
+            MawGlass.notifyStyleChanged()
+            return true
+        }
+    }
+
+    /** Decode and validate the entire transfer before resetting any preference. Runs on the IO queue. */
+    internal fun prepareImport(text: String, replace: Boolean = false, sync: Boolean = false): PreparedImport? {
+        val limit = if (sync) MawSettingsSync.MAX_SYNC_BYTES else MAX_IMPORT_BYTES
+        if (text.length > limit * 2) return null
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return false
-        if (trimmed.length > MAX_IMPORT_BYTES * 2) return false
+        if (trimmed.isEmpty()) return null
         val jsonText = if (trimmed.startsWith("{")) {
+            if (trimmed.toByteArray(Charsets.UTF_8).size > limit) return null
             trimmed
         } else {
-            val decoded = MawSettingsSync.decodeQzBase64V1(trimmed) ?: return false
-            if (decoded.size > MAX_IMPORT_BYTES) return false
+            val decoded = MawSettingsSync.decodeQzBase64V1(trimmed) ?: return null
+            if (decoded.size > limit) return null
             String(decoded, Charsets.UTF_8)
         }
-        if (jsonText.length > MAX_IMPORT_BYTES) return false
         return try {
             val root = JSONObject(jsonText)
+            if (root.has("settings") && root.optJSONObject("settings") == null) return null
+            val snapshot = root.optString("format") == FORMAT
+            if (snapshot && (!root.has("settings") || root.optInt("version", VERSION) != VERSION)) return null
             val settings = root.optJSONObject("settings") ?: root
-            val filtered = JSONObject()
-            val keys = settings.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                if (!MawSettingsSync.isLocalKey(k)) {
-                    filtered.put(k, settings.opt(k))
-                }
+            // Explicit PC transfers may carry credentials. A local backup cannot overwrite them.
+            val values = MawConfig.parseSettings(settings, portable = true).let { parsed ->
+                if (snapshot || replace) parsed.filterKeys { !MawSettingsSync.isSecretKey(it) } else parsed
             }
-            if (replace) {
-                MawConfig.reset()
+            val defaults = snapshot && settings.length() == 0
+            val presets = root.optJSONObject("presets")
+            if (root.has("presets") && presets == null) return null
+            if (presets != null && presets.keys().asSequence().any { it.isBlank() || presets.optJSONObject(it) == null }) return null
+            if (values.isEmpty() && !defaults && (presets == null || presets.length() == 0)) return null
+            if (presets != null && (presets.length() > 0 || (replace && snapshot))) {
+                val safe = MawSettingsSync.filteredPresets(presets, !snapshot && !replace)
+                if (!MawSettingsSync.storeImportedPresets(safe, replace && snapshot)) return null
             }
-            MawConfig.importJsonObject(filtered)
-            root.optJSONObject("presets")?.let { MawSettingsSync.writePresets(it) }
-            MawConfig.saveNow()
-            MawGlass.notifyStyleChanged()
-            true
-        } catch (e: Throwable) {
+            PreparedImport(values, replace && (values.isNotEmpty() || defaults), sync)
+        } catch (e: Exception) {
             FileLog.e("MawConfigBackup: import failed", e)
-            false
+            null
         }
     }
 
     @JvmStatic
-    fun importFromUri(context: Context, uri: Uri): Boolean {
+    fun importFromUri(context: Context, uri: Uri): Boolean =
+        prepareFromUri(context, uri)?.applyToDevice() ?: false
+
+    internal fun prepareFromUri(context: Context, uri: Uri): PreparedImport? {
         return try {
             val text = context.contentResolver.openInputStream(uri)?.use { input ->
                 val out = java.io.ByteArrayOutputStream()
@@ -211,46 +250,31 @@ object MawConfigBackup {
                     out.write(buf, 0, read)
                 }
                 out.toByteArray().toString(Charsets.UTF_8)
-            } ?: return false
-            importText(text)
-        } catch (e: Throwable) {
+            } ?: return null
+            prepareImport(text)
+        } catch (e: Exception) {
             FileLog.e("MawConfigBackup: importFromUri failed", e)
-            false
+            null
         }
     }
 
     // ---------------------------------------------------------------- sharing
 
-    /**
-     * Writes the current snapshot to the shared cache and starts a chooser so the user can send the JSON
-     * somewhere (file manager, cloud, PC). Returns the shareable file or null when it could not be created.
-     */
-    @JvmStatic
-    fun shareCurrent(activity: Activity): File? {
-        val ctx = activity.applicationContext ?: return null
+    internal fun prepareShare(): File? {
+        val ctx = ApplicationLoader.applicationContext ?: return null
         return try {
-            MawConfig.saveNow()
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val dir = File(ctx.cacheDir, "maw_configs").apply { mkdirs() }
-            val file = File(dir, "MawGram-config-$stamp.json")
-            file.writeText(exportText(pretty = true), Charsets.UTF_8)
-            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.provider", file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "MawGram config backup")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            val chooser = Intent.createChooser(intent, "Поделиться конфигом MawGram").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            activity.startActivity(chooser)
-            file
-        } catch (e: Throwable) {
+            val dir = File(ctx.cacheDir, "maw_configs")
+            if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return null
+            val file = File(dir, "MawGram-config-${System.currentTimeMillis()}.json")
+            if (writeSnapshot(file)) file else null
+        } catch (e: Exception) {
             FileLog.e("MawConfigBackup: shareCurrent failed", e)
             null
         }
     }
+
+    @JvmStatic
+    fun shareCurrent(activity: Activity): File? = prepareShare()?.takeIf { shareBackup(activity, it) }
 
     @JvmStatic
     fun shareBackup(activity: Activity, file: File): Boolean {
@@ -279,7 +303,6 @@ object MawConfigBackup {
     @JvmStatic
     fun attach() {
         if (attached) return
-        attached = true
         try {
             val detector = ForegroundDetector.getInstance() ?: return
             detector.addListener(object : ForegroundDetector.Listener {
@@ -288,12 +311,13 @@ object MawConfigBackup {
 
                 override fun onBecameBackground() {
                     try {
-                        MawConfig.saveNow()
+                        MawConfig.saveAsync()
                     } catch (t: Throwable) {
                         FileLog.e("MawConfigBackup: flush on background failed", t)
                     }
                 }
             })
+            attached = true
         } catch (t: Throwable) {
             FileLog.e("MawConfigBackup: cannot attach foreground listener", t)
         }

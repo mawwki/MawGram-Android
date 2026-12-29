@@ -7960,6 +7960,7 @@ public class MessageObject {
 
             addEntitiesToText(caption, useManualParse);
             caption = FormattedDateSpan.applyFormatedDateEntities(caption);
+            caption = com.exteragram.messenger.maw.MawMargy.render(caption);
             if (isVideo()) {
                 addUrlsByPattern(isOutOwner(), caption, true, 3, (int) getDuration(), false);
             } else if (isMusic() || isVoice()) {
@@ -9058,6 +9059,7 @@ public class MessageObject {
         hasSingleQuote = false;
         hasSingleCode = false;
         messageText = FormattedDateSpan.applyFormatedDateEntities(messageText);
+        messageText = com.exteragram.messenger.maw.MawMargy.render(messageText);
 
         if (messageText instanceof Spanned) {
             Spanned spanned = (Spanned) messageText;

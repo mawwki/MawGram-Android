@@ -323,7 +323,7 @@ public class ScrollSlidingTabStrip extends HorizontalScrollView {
             tab.updateExpandProgress(expandProgress);
             tabsContainer.addView(tab, position);
         }
-        tab.isChatSticker = false;
+        tab.bindPackIcon(false);
         tab.setTag(R.id.index_tag, position);
         tab.setSelected(position == currentPosition);
 
@@ -359,7 +359,7 @@ public class ScrollSlidingTabStrip extends HorizontalScrollView {
             stickerTabView.updateExpandProgress(expandProgress);
             stickerTabView.textView.setText(chat.title);
         }
-        tab.isChatSticker = true;
+        tab.bindPackIcon(true);
         tab.setTag(R.id.index_tag, position);
         tab.setSelected(position == currentPosition);
 
@@ -382,7 +382,7 @@ public class ScrollSlidingTabStrip extends HorizontalScrollView {
 
             tabsContainer.addView(tab, position);
         }
-        tab.isChatSticker = false;
+        tab.bindPackIcon(false);
         tab.setTag(R.id.index_tag, position);
         tab.setTag(R.id.parent_tag, emojiDrawable);
         tab.setTag(R.id.object_tag, emojiSticker);
@@ -410,7 +410,7 @@ public class ScrollSlidingTabStrip extends HorizontalScrollView {
             tabsContainer.addView(tab, position);
         }
         tab.imageView.setLayerNum(imageReceiversPlayingNum);
-        tab.isChatSticker = false;
+        tab.bindPackIcon(false);
         tab.setTag(thumb);
         tab.setTag(R.id.index_tag, position);
         tab.setTag(R.id.parent_tag, parentObject);

@@ -65,6 +65,9 @@ import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.maw.MawMotion;
+import com.exteragram.messenger.maw.MawTransition;
 import com.exteragram.messenger.utils.AppUtils;
 import com.exteragram.messenger.utils.system.VibratorUtils;
 import com.exteragram.messenger.utils.ui.predictiveback.PredictiveBackAnimationHelper;
@@ -197,6 +200,19 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             BaseFragment lastFragment = null;
             if (!fragmentsStack.isEmpty()) {
                 lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
+            }
+            // Restoring a stack can attach more than one fragment to the front container.
+            // Keep sheets and preview/transition participants, but skip covered roots and headers.
+            if (this == containerView && lastFragment != null && lastFragment.fragmentView != null
+                    && lastFragment.fragmentView.getParent() == this && lastFragment.fragmentView != child
+                    && lastFragment.actionBar != child && lastFragment.fragmentView.getVisibility() == VISIBLE
+                    && !inPreviewMode && !transitionAnimationPreviewMode && !previewOpenAnimationInProgress
+                    && !transitionAnimationInProgress && !animationInProgress && !startedTracking
+                    && !MawGlass.isTelegramMode()) {
+                for (int i = fragmentsStack.size() - 2; i >= 0; --i) {
+                    final BaseFragment covered = fragmentsStack.get(i);
+                    if (child == covered.fragmentView || child == covered.actionBar) return false;
+                }
             }
             if (sheetFragment != null && sheetFragment.sheetsStack != null && !sheetFragment.sheetsStack.isEmpty()) {
                 lastFragment = sheetFragment;
@@ -1264,6 +1280,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (child == containerViewBack && !transitionAnimationInProgress && !animationInProgress
+                && !startedTracking && !inPreviewMode && !transitionAnimationPreviewMode
+                && !previewOpenAnimationInProgress && innerTranslationX == 0f
+                && overrideWidthOffset == -1 && !newBackTransitions() && springRouteBackgroundDrawable == null
+                && containerView.getVisibility() == VISIBLE && containerView.getAlpha() == 1f
+                && containerView.getChildCount() > 0 && !MawGlass.isTelegramMode()) {
+            return false;
+        }
         if (drawerLayoutContainer != null && drawerLayoutContainer.isDrawCurrentPreviewFragmentAbove()) {
             if (inPreviewMode || transitionAnimationPreviewMode || previewOpenAnimationInProgress) {
                 if (child == (oldFragment != null && oldFragment.inPreviewMode ? containerViewBack : containerView)) {
@@ -1314,7 +1338,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     clipRight = width + getPaddingLeft();
                 } else if (child.getScaleX() != 1f || child.getScaleY() != 1f) {
                     final float sx = child.getScaleX(), sy = child.getScaleY(),
-                            cx = translationX + child.getWidth() / 2f, cy = getHeight() / 2f + child.getTranslationY();
+                            cx = (transitionAnimationInProgress && materialDuration > 0 ? child.getX() : translationX) + child.getWidth() / 2f,
+                            cy = getHeight() / 2f + child.getTranslationY();
                     AndroidUtilities.rectTmp.set(cx - child.getWidth() / 2f * sx, cy - getHeight() / 2f * sy, cx + getWidth() / 2f * sx, cy + getHeight() / 2f * sy);
                 }
 
@@ -1384,6 +1409,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         final boolean result = super.drawChild(canvas, child, drawingTime);
         canvas.restoreToCount(restoreCount);
 
+        if (child == materialUnderlay && materialDim > 0f && transitionAnimationInProgress) {
+            canvas.drawColor(Color.argb(Math.round(54f * materialDim), 0, 0, 0));
+        }
         if (!predictiveBackTransition && springRouteBackgroundDrawable == null && (translationX != 0 || overrideWidthOffset != -1)) {
             int widthOffset = overrideWidthOffset != -1 ? overrideWidthOffset : width - translationX;
             if (child == getBackgroundView()) {
@@ -2108,8 +2136,19 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private void onAnimationEndCheck(boolean byCheck) {
+        materialUnderlay = null;
+        materialDim = 0f;
+        if (byCheck && currentAnimation != null && materialDuration > 0) {
+            AnimatorSet interrupted = currentAnimation;
+            currentAnimation = null;
+            interrupted.cancel();
+        }
         onCloseAnimationEnd();
         onOpenAnimationEnd();
+        if (delayedOpenAnimationRunnable != null && materialDuration > 0) {
+            AndroidUtilities.cancelRunOnUIThread(delayedOpenAnimationRunnable);
+            delayedOpenAnimationRunnable = null;
+        }
         if (waitingForKeyboardCloseRunnable != null) {
             AndroidUtilities.cancelRunOnUIThread(waitingForKeyboardCloseRunnable);
             waitingForKeyboardCloseRunnable = null;
@@ -2131,6 +2170,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             animationRunnable = null;
         }
         setAlpha(1.0f);
+        if (useAlphaAnimations && materialDuration > 0) {
+            setScaleX(1f);
+            setScaleY(1f);
+        }
         resetViewProperties(containerView);
         resetViewProperties(containerViewBack);
         springRouteBackgroundDrawable = null;
@@ -2393,7 +2436,94 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         return !transitionAnimationInProgress || openingAnimation ? containerView : containerViewBack;
     }
 
+    private void dispatchLayoutProgress() {
+        if (newFragment != null) {
+            newFragment.onTransitionAnimationProgress(true, animationProgress);
+        }
+        if (oldFragment != null) {
+            oldFragment.onTransitionAnimationProgress(false, animationProgress);
+        }
+        Integer oldNavigationBarColor = oldFragment != null ? oldFragment.getNavigationBarColor() : null;
+        Integer newNavigationBarColor = newFragment != null ? newFragment.getNavigationBarColor() : null;
+        if (oldFragment != null && oldFragment.isSupportEdgeToEdge() && newNavigationBarColor != null) {
+            oldNavigationBarColor = newNavigationBarColor;
+        }
+        if (newFragment != null && newFragment.isSupportEdgeToEdge() && oldNavigationBarColor != null) {
+            newNavigationBarColor = oldNavigationBarColor;
+        }
+
+        if (newFragment != null && oldNavigationBarColor != null && newNavigationBarColor != null) {
+            float ratio = MathUtils.clamp(4f * animationProgress, 0f, 1f);
+            int color = ColorUtils.blendARGB(oldNavigationBarColor, newNavigationBarColor, ratio);
+            if (sheetFragment != null) {
+                if (sheetFragment.sheetsStack != null) {
+                    for (int i = 0; i < sheetFragment.sheetsStack.size(); ++i) {
+                        BaseFragment.AttachedSheet sheet = sheetFragment.sheetsStack.get(i);
+                        if (sheet.attachedToParent()) {
+                            color = sheet.getNavigationBarColor(color);
+                        }
+                    }
+                }
+            }
+            newFragment.setNavigationBarColor(color);
+        }
+    }
+
+    // Keep one timing decision across keyboard delays and asynchronous fragment setup.
+    private long materialDuration = -1;
+    private View materialUnderlay;
+    private float materialDim;
+
+    private void applyMaterialTransition(boolean open, float progress) {
+        openingAnimation = open;
+        final View front = open ? containerView : containerViewBack;
+        final View back = open ? containerViewBack : containerView;
+        final float visible = open ? progress : 1f - progress;
+        final float scale = MawTransition.scale(visible);
+        front.setAlpha(visible);
+        front.setScaleX(scale);
+        front.setScaleY(scale);
+        front.setTranslationX(dpf2(12) * (1f - visible));
+        materialUnderlay = back;
+        materialDim = visible * visible * (3f - 2f * visible);
+        invalidate();
+        final float underScale = MawTransition.backgroundScale(visible);
+        back.setScaleX(underScale);
+        back.setScaleY(underScale);
+        back.setTranslationX(-MawTransition.parallax(getWidth(), visible));
+    }
+
+    private void startMaterialTransition(boolean open) {
+        transitionAnimationStartTime = System.currentTimeMillis();
+        final ValueAnimator progress = ValueAnimator.ofFloat(0f, 1f);
+        progress.setInterpolator(MawMotion.transitionInterpolator(open));
+        progress.setDuration(materialDuration);
+        progress.addUpdateListener(a -> {
+            animationProgress = a.getAnimatedFraction();
+            applyMaterialTransition(open, animationProgress);
+            dispatchLayoutProgress();
+        });
+        currentAnimation = new AnimatorSet();
+        currentAnimation.play(progress);
+        MawMotion.cacheDuring(currentAnimation, containerView);
+        MawMotion.cacheDuring(currentAnimation, containerViewBack);
+        currentAnimation.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (animation == currentAnimation) {
+                    currentAnimation = null;
+                    onAnimationEndCheck(false);
+                }
+            }
+        });
+        currentAnimation.start();
+    }
+
     private void startLayoutAnimation(final boolean open, final boolean first, final boolean preview) {
+        if (first && !preview && materialDuration > 0) {
+            startMaterialTransition(open);
+            return;
+        }
         final boolean useAospTransition = !preview && ExteraConfig.getAospTransitions();
         final boolean useSpringAnimation = ExteraConfig.getSpringAnimations();
         if (first) {
@@ -2532,36 +2662,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 if (animationProgress > 1.0f) {
                     animationProgress = 1.0f;
                 }
-                if (newFragment != null) {
-                    newFragment.onTransitionAnimationProgress(true, animationProgress);
-                }
-                if (oldFragment != null) {
-                    oldFragment.onTransitionAnimationProgress(false, animationProgress);
-                }
-                Integer oldNavigationBarColor = oldFragment != null ? oldFragment.getNavigationBarColor() : null;
-                Integer newNavigationBarColor = newFragment != null ? newFragment.getNavigationBarColor() : null;
-                if (oldFragment != null && oldFragment.isSupportEdgeToEdge() && newNavigationBarColor != null) {
-                    oldNavigationBarColor = newNavigationBarColor;
-                }
-                if (newFragment != null && newFragment.isSupportEdgeToEdge() && oldNavigationBarColor != null) {
-                    newNavigationBarColor = oldNavigationBarColor;
-                }
-
-                if (newFragment != null && oldNavigationBarColor != null && newNavigationBarColor != null) {
-                    float ratio = MathUtils.clamp(4f * animationProgress, 0f, 1f);
-                    int color = ColorUtils.blendARGB(oldNavigationBarColor, newNavigationBarColor, ratio);
-                    if (sheetFragment != null) {
-                        if (sheetFragment.sheetsStack != null) {
-                            for (int i = 0; i < sheetFragment.sheetsStack.size(); ++i) {
-                                BaseFragment.AttachedSheet sheet = sheetFragment.sheetsStack.get(i);
-                                if (sheet.attachedToParent()) {
-                                    color = sheet.getNavigationBarColor(color);
-                                }
-                            }
-                        }
-                    }
-                    newFragment.setNavigationBarColor(color);
-                }
+                dispatchLayoutProgress();
                 float interpolated;
                 if (useAospTransition) {
                     interpolated = animationProgress;
@@ -2699,7 +2800,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (parentActivity.getCurrentFocus() != null && fragment.hideKeyboardOnShow() && !preview) {
             AndroidUtilities.hideKeyboard(parentActivity.getCurrentFocus());
         }
-        boolean needAnimation = preview || !forceWithoutAnimation && MessagesController.getGlobalMainSettings().getBoolean("view_animations", true);
+        materialDuration = !preview && MawMotion.usesMaterialTransitions() ? MawMotion.transitionDuration(true) : -1;
+        boolean needAnimation = preview || !forceWithoutAnimation && materialDuration != 0 && MessagesController.getGlobalMainSettings().getBoolean("view_animations", true);
         final boolean useSpringAnimation = ExteraConfig.getSpringAnimations();
 
         final BaseFragment currentFragment = !fragmentsStack.isEmpty() ? fragmentsStack.get(fragmentsStack.size() - 1) : null;
@@ -2860,8 +2962,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 };
                 ArrayList<Animator> animators = new ArrayList<>();
                 animators.add(ObjectAnimator.ofFloat(this, View.ALPHA, 0.0f, 1.0f));
-                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_X, 0.9f, 1.0f));
-                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_Y, 0.9f, 1.0f));
+                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_X, materialDuration > 0 ? 0.96f : 0.9f, 1.0f));
+                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_Y, materialDuration > 0 ? 0.96f : 0.9f, 1.0f));
                 if (backgroundView != null) {
                     backgroundView.setVisibility(VISIBLE);
                     animators.add(ObjectAnimator.ofFloat(backgroundView, View.ALPHA, 0.0f, 1.0f));
@@ -2872,8 +2974,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 fragment.onTransitionAnimationStart(true, false);
                 currentAnimation = new AnimatorSet();
                 currentAnimation.playTogether(animators);
-                currentAnimation.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-                currentAnimation.setDuration(200);
+                currentAnimation.setInterpolator(materialDuration > 0 ? MawMotion.transitionInterpolator(true) : CubicBezierInterpolator.EASE_OUT_QUINT);
+                currentAnimation.setDuration(materialDuration > 0 ? materialDuration : 200);
+                if (materialDuration > 0) MawMotion.cacheDuring(currentAnimation, this);
                 currentAnimation.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
@@ -2917,7 +3020,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     animation = fragment.onCustomTransitionAnimation(true, () -> onAnimationEndCheck(false));
                 }
                 if (animation == null) {
-                    if (!preview && ExteraConfig.getAospTransitions()) {
+                    if (materialDuration > 0) {
+                        applyMaterialTransition(true, 0f);
+                    } else if (!preview && ExteraConfig.getAospTransitions()) {
                         containerView.setScaleX(1.0f);
                         containerView.setScaleY(1.0f);
                         WindowTransitionAnimationHelper.apply(containerView, containerViewBack, true, 0f);
@@ -3345,7 +3450,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             AndroidUtilities.hideKeyboard(parentActivity.getCurrentFocus());
         }
         setInnerTranslationX(0);
-        boolean needAnimation = !forceNoAnimation && (inPreviewMode || transitionAnimationPreviewMode || animated && MessagesController.getGlobalMainSettings().getBoolean("view_animations", true));
+        materialDuration = !inPreviewMode && !transitionAnimationPreviewMode && MawMotion.usesMaterialTransitions() ? MawMotion.transitionDuration(false) : -1;
+        boolean needAnimation = !forceNoAnimation && materialDuration != 0 && (inPreviewMode || transitionAnimationPreviewMode || animated && MessagesController.getGlobalMainSettings().getBoolean("view_animations", true));
         final BaseFragment currentFragment = fragmentsStack.get(fragmentsStack.size() - 1);
         BaseFragment previousFragment = null;
         if (fragmentsStack.size() > 1) {
@@ -3449,7 +3555,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     animation = currentFragment.onCustomTransitionAnimation(false, () -> onAnimationEndCheck(false));
                 }
                 if (animation == null) {
-                    if (!inPreviewMode && !transitionAnimationPreviewMode && ExteraConfig.getAospTransitions()) {
+                    if (materialDuration > 0) {
+                        applyMaterialTransition(false, 0f);
+                    } else if (!inPreviewMode && !transitionAnimationPreviewMode && ExteraConfig.getAospTransitions()) {
                         WindowTransitionAnimationHelper.apply(containerView, containerViewBack, false, 0f);
                     }
                     if (!inPreviewMode && (containerView.isKeyboardVisible || containerViewBack.isKeyboardVisible)) {
@@ -3493,7 +3601,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 previousFragment.onBecomeFullyVisible();
             }
         } else {
-            if (useAlphaAnimations && !forceNoAnimation) {
+            if (useAlphaAnimations && !forceNoAnimation && materialDuration != 0) {
                 transitionAnimationStartTime = System.currentTimeMillis();
                 transitionAnimationInProgress = true;
                 layoutToIgnore = containerView;
@@ -3508,16 +3616,17 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
                 ArrayList<Animator> animators = new ArrayList<>();
                 animators.add(ObjectAnimator.ofFloat(this, View.ALPHA, 1.0f, 0.0f));
-                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_X, 1.0f, 0.9f));
-                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_Y, 1.0f, 0.9f));
+                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_X, 1.0f, materialDuration > 0 ? 0.96f : 0.9f));
+                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_Y, 1.0f, materialDuration > 0 ? 0.96f : 0.9f));
                 if (backgroundView != null) {
                     animators.add(ObjectAnimator.ofFloat(backgroundView, View.ALPHA, 1.0f, 0.0f));
                 }
 
                 currentAnimation = new AnimatorSet();
                 currentAnimation.playTogether(animators);
-                currentAnimation.setInterpolator(accelerateDecelerateInterpolator);
-                currentAnimation.setDuration(200);
+                currentAnimation.setInterpolator(materialDuration > 0 ? MawMotion.transitionInterpolator(false) : accelerateDecelerateInterpolator);
+                currentAnimation.setDuration(materialDuration > 0 ? materialDuration : 200);
+                if (materialDuration > 0) MawMotion.cacheDuring(currentAnimation, this);
                 currentAnimation.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationStart(Animator animation) {
@@ -3628,8 +3737,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     @Override
     public void removeFragmentFromStack(BaseFragment fragment, boolean immediate) {
         if (((fragmentsStack.size() > 0 && fragmentsStack.get(fragmentsStack.size() - 1) == fragment) || (fragmentsStack.size() > 1 && fragmentsStack.get(fragmentsStack.size() - 2) == fragment))) {
-            onOpenAnimationEnd();
-            onCloseAnimationEnd();
+            if (materialDuration > 0 && transitionAnimationInProgress) {
+                onAnimationEndCheck(true);
+            } else {
+                onOpenAnimationEnd();
+                onCloseAnimationEnd();
+            }
         }
         checkBlackScreen("removeFragmentFromStack " + immediate);
         if (useAlphaAnimations && fragmentsStack.size() == 1 && AndroidUtilities.isTablet()) {
@@ -4252,6 +4365,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attached = false;
+        if (materialDuration > 0 && transitionAnimationInProgress) {
+            onAnimationEndCheck(true);
+        }
     }
 
     public int measureKeyboardHeight() {

@@ -203,6 +203,7 @@ public class ReactedUserHolderView extends FrameLayout implements Theme.Colorabl
 
         int colorFilter = Theme.getColor(style == STYLE_STORY ? Theme.key_windowBackgroundWhiteBlackText : Theme.key_chats_verifiedBackground, resourcesProvider);
         statusBadgeComponent.updateDrawable(user, chat, colorFilter, false);
+        titleView.setMawGift(currentAccount, user == null ? 0 : user.id, org.telegram.messenger.AndroidUtilities.dp(17));
 
         avatarDrawable.setInfo(currentAccount, u);
         if (user != null) {

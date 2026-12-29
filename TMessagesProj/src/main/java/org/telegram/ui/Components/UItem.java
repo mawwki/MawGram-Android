@@ -972,6 +972,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
                     return (
                         object == item.object &&
                         TextUtils.equals(text, item.text) &&
+                        TextUtils.equals(subtext, item.subtext) &&
                         TextUtils.equals(textValue, item.textValue) &&
                         iconResId == item.iconResId &&
                         accent == item.accent &&

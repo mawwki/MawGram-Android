@@ -55,7 +55,9 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.profilecolor.ProfileColorTheme;
 import com.exteragram.messenger.maw.MawControlBadges;
-import com.exteragram.messenger.maw.MawGiftTiers;
+import com.exteragram.messenger.maw.MawProfileGift;
+import java.util.Collections;
+import java.util.List;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BirthdayController;
@@ -149,8 +151,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
     private int checkboxRequestId = -1;
 
-    /** Whether the main gifts page currently includes the second-API MawGram gift card. */
-    private boolean mawGiftPresent;
+    private List<MawProfileGift> mawGifts = Collections.emptyList();
 
     /** Refreshes the visible gift page when badges, catalog or server gift art change. */
     private Runnable mawBadgeListener;
@@ -674,38 +675,31 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             if (list == null)
                 return;
             final boolean mainList = parent.list == list;
-            final MawControlBadges.Badge mawGift = mainList && parent.dialogId > 0
-                ? MawControlBadges.gift(parent.dialogId) : null;
-            if (mainList) {
-                parent.mawGiftPresent = mawGift != null;
-            }
-            if (list.hasFilters() && list.gifts.size() <= 0 && list.endReached && !list.loading && mawGift == null)
+            final List<MawProfileGift> gifts = mainList
+                ? MawProfileGift.forUser(currentAccount, parent.dialogId) : Collections.emptyList();
+            if (mainList) parent.mawGifts = gifts;
+            if (list.hasFilters() && list.gifts.isEmpty() && list.endReached && !list.loading && gifts.isEmpty())
                 return;
-            final int totalCount = (list == null ? 0 : list.totalCount) + (mawGift != null ? 1 : 0);
-            final int spanCount = Math.max(1, totalCount == 0 ? 3 : Math.min(3, totalCount));
-            if (list != null) {
-                int spanCountLeft = 3;
-                if (mawGift != null) {
-                    items.add(MawGiftCell.Factory.asMawGift(mawGift));
-                    spanCountLeft--;
-                    if (spanCountLeft == 0) {
-                        spanCountLeft = 3;
-                    }
+            int gridCount = Math.max(list.totalCount, list.gifts.size());
+            int gridItems = 0;
+            for (MawProfileGift gift : gifts) {
+                items.add(MawGiftCell.Factory.asMawGift(gift));
+                if (gift.getSupporter() == null) {
+                    gridCount++;
+                    gridItems++;
                 }
-                for (TL_stars.SavedStarGift userGift : list.gifts) {
-                    items.add(
-                        GiftSheet.GiftCell.Factory.asStarGift(0, userGift, true, false, isCollection)
-                            .setReordering(reordering && (list == parent.list ? userGift.pinned_to_top : true))
-                    );
-                    spanCountLeft--;
-                    if (spanCountLeft == 0) {
-                        spanCountLeft = 3;
-                    }
-                }
-                if (list.loading || !list.endReached) {
-                    for (int i = 0; i < (spanCountLeft <= 0 ? 3 : spanCountLeft); ++i) {
-                        items.add(UItem.asFlicker(1 + i, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
-                    }
+            }
+            // The supporter card spans the whole row and takes no place in the Stars grid.
+            final int spanCount = gridCount <= 0 ? 3 : Math.min(3, gridCount);
+            for (TL_stars.SavedStarGift userGift : list.gifts) {
+                items.add(GiftSheet.GiftCell.Factory.asStarGift(0, userGift, true, false, isCollection)
+                    .setReordering(reordering && (mainList ? userGift.pinned_to_top : true)));
+                gridItems++;
+            }
+            if (list.loading || !list.endReached) {
+                final int remaining = spanCount - gridItems % spanCount;
+                for (int i = 0; i < remaining; ++i) {
+                    items.add(UItem.asFlicker(1 + i, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
                 }
             }
             if (parent.list == list) {
@@ -741,8 +735,8 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         public void onItemClick(UItem item, View view, int position, float x, float y) {
             if (list == null) return;
-            if (item.object instanceof MawControlBadges.Badge) {
-                showMawGiftDetails(getContext(), (MawControlBadges.Badge) item.object);
+            if (item.object instanceof MawProfileGift) {
+                MawGiftCell.showDetails(getContext(), currentAccount, (MawProfileGift) item.object, overlayResourcesProvider);
                 return;
             }
             if (item.object instanceof TL_stars.SavedStarGift) {
@@ -1455,7 +1449,8 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         button.setUseWrapContent(true);
         button.setPadding(dp(16), 0, dp(16), 0);
         button.setRoundRadius(dp(19));
-        button.setText(sendGiftsToFriendsText, false);
+        buttonLabel = sendGiftsToFriendsText;
+        button.setText(buttonLabel, false);
         button.setStateListAnimator(null);
         button2.addView(button, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         button2.setOnClickListener(v -> {
@@ -1521,6 +1516,8 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     }
 
     public void updateTabsY() {
+        // Called for list layout, scrolling and item animations, including a late MawGift response.
+        updateSupporterBottom();
         if (tabsView == null) return;
         final float ty = Math.min(externalPaddingTop, getTabsHeight() - dp(42));
         final float alpha = clamp01(ilerp(ty - externalPaddingTop, -dp(42), 0));
@@ -1629,8 +1626,39 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             (a, b, c, d) -> updateButton(),
             CubicBezierInterpolator.EASE_OUT_QUINT, 380, true);
 
+    private float supporterBottom;
+
+    private void updateSupporterBottom() {
+        if (viewPager == null || buttonContainer == null) return;
+        if (mawGifts.isEmpty() && supporterBottom == 0) return;
+        float bottom = 0;
+        for (View pageView : viewPager.getViewPages()) {
+            if (!(pageView instanceof Page page) || page.isCollection || page.getVisibility() != VISIBLE
+                    || page.listView == null || Math.abs(page.getTranslationX()) >= page.getWidth()) continue;
+            RecyclerListView grid = page.listView;
+            // getY includes RecyclerView item translations. All coordinates here are container-local.
+            for (int i = 0, count = grid.getChildCount(); i < count; ++i) {
+                View child = grid.getChildAt(i);
+                if (child instanceof MawSupporterGiftCard && child.getVisibility() == VISIBLE) {
+                    bottom = Math.max(bottom, viewPager.getY() + page.getY() + grid.getY() +
+                            child.getY() + child.getHeight() * Math.max(1f, child.getScaleY()));
+                }
+            }
+        }
+        if (bottom != supporterBottom) {
+            supporterBottom = bottom;
+            updateButton();
+        }
+    }
+
+    // A time-based fade alone can still cover the card during a quick reverse swipe.
+    // Keep the entire button (including its hit target) out until there is room below the card.
+    private static float supporterButtonFactor(float cardBottom, float buttonTop) {
+        return cardBottom <= 0 ? 1f : clamp01((buttonTop - cardBottom - dp(4)) / dp(18));
+    }
+
     public void updateButton() {
-        if (viewPager == null) return;
+        if (viewPager == null || buttonContainer == null) return;
         final float hide;
         if (viewPager.getCurrentPosition() == viewPager.getNextPosition()) {
             hide = shouldHideButton(viewPager.getCurrentPosition()) ? 1.0f : 0.0f;
@@ -1645,7 +1673,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         animatorBottomButtonVisibility.setValue(visibleHeight > dp(184), true);
 
-        final float factor = animatorBottomButtonVisibility.getFloatValue();
+        final float buttonTop = visibleHeight - dp(buttonContainerHeightDp) - 1 - buttonContainerOffset;
+        final float factor = animatorBottomButtonVisibility.getFloatValue()
+                * supporterButtonFactor(supporterBottom, buttonTop);
         // the main tabs under it are glass: a hidden button slides a little down and fades out, not under them
         ty = lerp(ty + dp(60), ty + dp(16) * hide, factor);
         final float alpha = factor * (1f - hide);
@@ -1654,11 +1684,16 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         buttonContainer.setTranslationY(ty - buttonContainerOffset);
         buttonContainer.setAlpha(alpha);
         buttonContainer.setVisibility(alpha > 0 ? View.VISIBLE : View.INVISIBLE);
-        button.setText(!collections.isMine() || viewPager.getPositionAnimated() < 0.5f ? sendGiftsToFriendsText : addGiftsText, true);
+        CharSequence label = !collections.isMine() || viewPager.getPositionAnimated() < 0.5f ? sendGiftsToFriendsText : addGiftsText;
+        if (buttonLabel != label) {
+            buttonLabel = label;
+            button.setText(label, true);
+        }
         Bulletin.updateCurrentPosition();
     }
 
 
+    private CharSequence buttonLabel;
     private int buttonContainerOffset;
 
     public void setButtonOffset(int offset) {
@@ -1723,42 +1758,22 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             if ((Long) args[0] != dialogId) return;
             fillTabs(true);
             updateTabsShown(true);
+        } else if (id == NotificationCenter.mawSupporterGiftChanged) {
+            if (dialogId != (Long) args[0]) return;
+            final Page page = getCurrentPage();
+            if (page != null && page.list == list) page.update(true);
         } else if (id == NotificationCenter.updateInterfaces) {
             button.setVisibility(canSwitchNotify() ? View.GONE : View.VISIBLE);
             checkboxLayout.setVisibility(canSwitchNotify() ? View.VISIBLE : View.GONE);
             buttonContainerHeightDp = 60; //canSwitchNotify() ? 50 : 10 + 48 + 10;
             setVisibleHeight(visibleHeight);
-            final boolean hasMawGift = dialogId > 0 && MawControlBadges.hasGift(dialogId);
-            if (hasMawGift != mawGiftPresent) {
+            if (!mawGifts.equals(MawProfileGift.forUser(currentAccount, dialogId))) {
                 final Page currentPage = getCurrentPage();
                 if (currentPage != null) {
                     currentPage.update(true);
                 }
             }
         }
-    }
-
-    /** Details dialog for a second-API MawGram gift (name, number, message, issue date). */
-    private static void showMawGiftDetails(Context context, MawControlBadges.Badge gift) {
-        if (gift == null) return;
-        final StringBuilder sb = new StringBuilder();
-        sb.append(MawControlBadges.giftName(gift.getTier()));
-        if (gift.getNumber() > 0) {
-            sb.append(" · №").append(gift.getNumber());
-        }
-        if (!TextUtils.isEmpty(gift.getMessage())) {
-            sb.append("\n\n").append(gift.getMessage());
-        }
-        final String issued = gift.getIssuedAt();
-        if (!TextUtils.isEmpty(issued)) {
-            final int sep = issued.indexOf('T');
-            sb.append("\n\nВыдан: ").append(sep > 0 ? issued.substring(0, sep) : issued);
-        }
-        new AlertDialog.Builder(context)
-            .setTitle("Подарок MawGram")
-            .setMessage(sb.toString())
-            .setPositiveButton("OK", null)
-            .show();
     }
 
     public Page getCurrentPage() {
@@ -1775,6 +1790,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftCollectionsLoaded);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.mawSupporterGiftChanged);
         if (mawBadgeListener == null) {
             mawBadgeListener = () -> {
                 if (dialogId <= 0) return;
@@ -1820,6 +1836,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftCollectionsLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.updateInterfaces);
+            NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.mawSupporterGiftChanged);
         if (list != null) {
             list.shown = false;
         }
@@ -1839,7 +1856,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     public int getGiftsCount() {
         final Page page = getCurrentPage();
         final boolean mainList = page == null || page.list == list;
-        final int mawExtra = mainList && dialogId > 0 && MawControlBadges.hasGift(dialogId) ? 1 : 0;
+        final int mawExtra = mainList ? MawProfileGift.forUser(currentAccount, dialogId).size() : 0;
         if (mainList) {
             if (list != null && list.totalCount > 0) return list.totalCount + mawExtra;
         } else {
@@ -1857,7 +1874,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     private final static HashMap<Pair<Integer, Long>, CharSequence> cachedLastEmojis = new HashMap<>();
     public CharSequence getLastEmojis(Paint.FontMetricsInt fontMetricsInt) {
         if (list == null) return "";
-        final Pair<Integer, Long> key = new Pair<>(UserConfig.selectedAccount, dialogId);
+        final Pair<Integer, Long> key = new Pair<>(currentAccount, dialogId);
         if (list.gifts.isEmpty()) {
             if (list.loading) {
                 final CharSequence cached = cachedLastEmojis.get(key);

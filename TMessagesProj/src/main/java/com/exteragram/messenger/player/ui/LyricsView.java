@@ -22,6 +22,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -709,6 +710,24 @@ public class LyricsView extends FrameLayout {
     }
 
     private class LineView extends TextView {
+        private final Matrix fillMatrix = new Matrix();
+        private LinearGradient featherGradient;
+        private int featherColor;
+        private boolean verticalFeather;
+
+        private LinearGradient feather(int color, float edge, float extent, boolean vertical) {
+            if (featherGradient == null || color != featherColor || vertical != verticalFeather) {
+                featherColor = color;
+                verticalFeather = vertical;
+                featherGradient = new LinearGradient(0f, 0f, vertical ? 0f : 1f, vertical ? 1f : 0f,
+                        color, color & 0x00FFFFFF, Shader.TileMode.CLAMP);
+            }
+            fillMatrix.setScale(vertical ? 1f : extent, vertical ? extent : 1f);
+            fillMatrix.postTranslate(vertical ? 0f : edge - extent, vertical ? edge - extent : 0f);
+            featherGradient.setLocalMatrix(fillMatrix);
+            return featherGradient;
+        }
+
 
         private long start;
         private long end;
@@ -815,7 +834,7 @@ public class LyricsView extends FrameLayout {
             }
             final float feather = dpf2(FILL_FEATHER_VERTICAL_DP);
             final float edge = progress * (layout.getHeight() + feather);
-            paint.setShader(new LinearGradient(0, edge - feather, 0, edge, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP));
+            paint.setShader(feather(color, edge, feather, true));
             canvas.save();
             canvas.clipRect(0, 0, layout.getWidth(), edge);
             layout.draw(canvas);
@@ -851,7 +870,7 @@ public class LyricsView extends FrameLayout {
             final float feather = Math.min(dpf2(FILL_FEATHER_WORD_DP), Math.max(1f, width));
             final float shift = fraction * (width + feather);
             final float edge = rtl ? x0 - shift : x0 + shift;
-            paint.setShader(new LinearGradient(rtl ? edge + feather : edge - feather, 0, edge, 0, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP));
+            paint.setShader(feather(color, edge, rtl ? -feather : feather, false));
             canvas.save();
             if (rtl) {
                 canvas.clipRect(Math.max(edge, x0 - width), layout.getLineTop(line), x0, layout.getLineBottom(line));
@@ -904,7 +923,7 @@ public class LyricsView extends FrameLayout {
                 final float lineRight = layout.getLineRight(i);
                 final float edge = rtl ? lineRight - filled : lineLeft + filled;
                 final boolean partial = filled < width;
-                paint.setShader(partial ? new LinearGradient(rtl ? edge + feather : edge - feather, 0, edge, 0, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP) : null);
+                paint.setShader(partial ? feather(color, edge, rtl ? -feather : feather, false) : null);
                 canvas.save();
                 canvas.clipRect(rtl ? edge : lineLeft, layout.getLineTop(i), rtl ? lineRight : edge, layout.getLineBottom(i));
                 layout.draw(canvas);

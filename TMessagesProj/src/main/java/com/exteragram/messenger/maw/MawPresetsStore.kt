@@ -174,7 +174,7 @@ object MawPresetsStore {
     @JvmStatic
     fun builtInPresets(): List<PresetItem> = listOf(
         PresetItem(
-            "dusty_glass", "MawGram Liquid Glass", "mawwki",
+            "dusty_glass", "MawGram Glass", "mawwki",
             "Фирменное стекло MawGram + MD3E, пыльный лиловый #A6979C", "#A6979C",
             JSONObject().put("maw_glass", true).put("md3", true).put("maw_base_md3", false)
                 .put("maw_accent_color", "#A6979C").put("maw_glass_blur", 30)
@@ -308,6 +308,10 @@ class MawPresetsStoreActivity : BaseFragment() {
             renderCatalog(context, items)
         }
 
+        listOf("export", "import", "restore").forEachIndexed { index, key ->
+            MawSetupLinks.bind(actions.getChildAt(index), "presets/$key")
+        }
+        MawSetupLinks.locate(this, scroll)
         fragmentView = scroll
         return scroll
     }
@@ -359,9 +363,13 @@ class MawPresetsStoreActivity : BaseFragment() {
                 MawPresetsStore.applySafe(item.settings, createBackup = true)
                 Toast.makeText(context, "Пресет «${item.name}» применён!", Toast.LENGTH_SHORT).show()
             }
+            if (item.id.matches(Regex("[a-zA-Z0-9_-]{1,90}"))) {
+                MawSetupLinks.bind(applyBtn, "presets/item-${item.id}")
+            }
             card.addView(applyBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40))
             container.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 10f))
         }
+        MawSetupLinks.locate(this, container)
     }
 
     private fun showImportDialog(context: Context) {

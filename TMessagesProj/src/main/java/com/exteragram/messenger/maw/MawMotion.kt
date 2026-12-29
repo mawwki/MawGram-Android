@@ -1,6 +1,10 @@
 package com.exteragram.messenger.maw
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.TimeInterpolator
+import android.animation.ValueAnimator
+import android.view.View
 import android.graphics.Color
 import android.os.Build
 import android.provider.Settings
@@ -27,26 +31,8 @@ import kotlin.math.sqrt
 object MawMotion {
 
     @JvmStatic
-    fun cubicBezier(x1: Double, y1: Double, x2: Double, y2: Double, x: Double): Double {
-        if (x <= 0.0) return 0.0
-        if (x >= 1.0) return 1.0
-        fun coord(a: Double, b: Double, t: Double): Double {
-            val u = 1.0 - t
-            return 3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t
-        }
-        var lo = 0.0
-        var hi = 1.0
-        var t = x
-        for (i in 0 until 20) {
-            t = (lo + hi) * 0.5
-            if (coord(x1, x2, t) < x) {
-                lo = t
-            } else {
-                hi = t
-            }
-        }
-        return coord(y1, y2, t)
-    }
+    fun cubicBezier(x1: Double, y1: Double, x2: Double, y2: Double, x: Double): Double =
+        MawTransition.cubicBezier(x1, y1, x2, y2, x)
 
     @JvmStatic
     fun dampedSpring(dt: Double, zeta: Double, omega: Double): Double {
@@ -67,6 +53,8 @@ object MawMotion {
 
     @JvmStatic
     fun systemReducedMotion(): Boolean {
+        // Android keeps this in memory. Avoid a Settings provider call on transition start.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return !ValueAnimator.areAnimatorsEnabled()
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastReducedCheckMs < 5000L && lastReducedCheckMs != 0L) {
             return cachedReducedMotion
@@ -133,6 +121,42 @@ object MawMotion {
         val speedScale = 100.0 / max(50, speedPercent())
         val levelScale = if (level == 1) 1.0 else 1.12
         return max(1L, (baseMs * levelScale * speedScale).roundToLong())
+    }
+
+    @JvmStatic
+    fun usesMaterialTransitions() = MawGlass.enabled() || MawGlass.md3ExpressiveMode()
+
+    @JvmStatic
+    fun transitionDuration(opening: Boolean): Long =
+        MawTransition.duration(opening, intensity(), speedPercent(), systemReducedMotion())
+
+    private val enter = TimeInterpolator { MawTransition.progress(true, it) }
+    private val exit = TimeInterpolator { MawTransition.progress(false, it) }
+
+    @JvmStatic
+    fun transitionInterpolator(opening: Boolean): TimeInterpolator = if (opening) enter else exit
+
+    /** Android dispatches onAnimationEnd on cancellation too. Only release a layer we created. */
+    @JvmStatic
+    fun cacheDuring(animation: Animator, view: View?) {
+        if (view == null || animation.duration == 0L) return
+        animation.addListener(object : AnimatorListenerAdapter() {
+            private var acquired = false
+
+            override fun onAnimationStart(animation: Animator) {
+                if (view.isHardwareAccelerated && view.layerType == View.LAYER_TYPE_NONE) {
+                    view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    acquired = true
+                }
+            }
+
+            override fun onAnimationEnd(animation: Animator) {
+                if (acquired && view.layerType == View.LAYER_TYPE_HARDWARE) {
+                    view.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                acquired = false
+            }
+        })
     }
 
     // --- Exact PC curves ---

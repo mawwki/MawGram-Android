@@ -188,6 +188,14 @@ public class StickerTabView extends FrameLayout {
         hasSavedLeft = false;
     }
 
+    void bindPackIcon(boolean group) {
+        isChatSticker = group;
+        // The group pack can use a chat photo. It is still a tab, even after reuse.
+        if (imageView != null) {
+            imageView.getImageReceiver().setAllowCustomAvatarShape(false);
+        }
+    }
+
     public void setRoundImage() {
         roundImage = true;
     }

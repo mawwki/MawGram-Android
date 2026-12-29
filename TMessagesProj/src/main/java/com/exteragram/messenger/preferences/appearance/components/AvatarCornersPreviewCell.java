@@ -78,6 +78,7 @@ public class AvatarCornersPreviewCell extends FrameLayout implements CustomPrefe
     private LoadingDrawable loadingDrawable;
     private Paint mockPaint;
     private Paint brightMockPaint;
+    private final Path online = new Path();
 
     private static final long EXTERAGRAM_ID = 1571726392;
     private static final String EXTERAGRAM_USERNAME = "exteraGram";
@@ -213,8 +214,7 @@ public class AvatarCornersPreviewCell extends FrameLayout implements CustomPrefe
 
         canvas.save();
 
-        @SuppressLint("DrawAllocation")
-        Path online = new Path();
+        online.rewind();
         online.addCircle(dotX, dotY, outerR, Path.Direction.CCW);
         canvas.clipPath(online, Region.Op.DIFFERENCE);
 

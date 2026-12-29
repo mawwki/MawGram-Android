@@ -58,7 +58,7 @@ import org.telegram.ui.LaunchActivity
 import kotlin.math.max
 
 @SuppressLint("ViewConstructor")
-class PluginCell(context: Context) : FrameLayout(context),
+class PluginCell @JvmOverloads constructor(context: Context, private val account: Int = UserConfig.selectedAccount) : FrameLayout(context),
     NotificationCenter.NotificationCenterDelegate {
     private val imageView: BackupImageView
     private val pluginNameView: TextView
@@ -76,6 +76,9 @@ class PluginCell(context: Context) : FrameLayout(context),
     private var plugin: Plugin? = null
     private var pluginCellDelegate: PluginCellDelegate? = null
     private var compactMode = false
+    private var lastDeleteStyle: Pair<Int, Int>? = null
+    private var lastNotResponding = false
+    private var iconRadius = -1
 
     init {
         isClickable = false
@@ -114,7 +117,7 @@ class PluginCell(context: Context) : FrameLayout(context),
         }
         headerLayout.addView(
             imageView,
-            LayoutHelper.createLinear(56, 56, Gravity.LEFT or Gravity.TOP, 0f, 0f, 0f, 12f)
+            LayoutHelper.createLinear(56, 56, Gravity.START or Gravity.TOP, 0f, 0f, 0f, 12f)
         )
 
         val textLayout = LinearLayout(context).apply {
@@ -268,10 +271,11 @@ class PluginCell(context: Context) : FrameLayout(context),
                 Theme.key_windowBackgroundWhite,
             )
             isFocusable = false
+            setOnClickListener { pluginCellDelegate?.togglePlugin(this@PluginCell) }
         }
         addView(
             checkBox,
-            LayoutHelper.createFrame(37, 40f, Gravity.RIGHT or Gravity.TOP, 0f, 16f, 24f, 0f)
+            LayoutHelper.createFrame(52, 48f, Gravity.END or Gravity.TOP, 16f, 16f, 16f, 0f)
         )
 
         setCompact(pluginsCompactView)
@@ -300,7 +304,7 @@ class PluginCell(context: Context) : FrameLayout(context),
             if (compactMode) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
 
         val imageLp = imageView.layoutParams as LinearLayout.LayoutParams
-        imageLp.rightMargin = if (compactMode) dp(16f) else 0
+        imageLp.marginEnd = if (compactMode) dp(16f) else 0
         imageLp.bottomMargin = if (compactMode) 0 else dp(12f)
         imageLp.width = if (compactMode) dp(49f) else dp(56f)
         imageLp.height = if (compactMode) dp(49f) else dp(56f)
@@ -311,16 +315,15 @@ class PluginCell(context: Context) : FrameLayout(context),
         pluginNameView.isSingleLine = compactMode
         subtitleView.isSingleLine = compactMode
 
-        val showImage = plugin.getPack() != null && plugin.getIndex() >= 0
-        val paddingRight =
-            if ((compactMode && !plugin.hasError()) || (!compactMode && !showImage && !plugin.hasError())) dp(
-                61f
-            ) else 0
-        pluginNameView.setPadding(0, 0, paddingRight, 0)
-        pluginNameView.post {
-            subtitleView.setPadding(0, 0, if (pluginNameView.lineCount > 1) 0 else paddingRight, 0)
-        }
-
+        // Reserve the whole touch target including its gap on the same measurement pass.
+        // Recycled cells must never inherit a posted padding update from another plugin.
+        val besideText = compactMode || imageView.visibility != VISIBLE
+        textLp.marginEnd = if (besideText && checkBox.visibility == VISIBLE) dp(64f) else 0
+        textLp.width = if (compactMode) 0 else LayoutHelper.MATCH_PARENT
+        textLp.weight = if (compactMode) 1f else 0f
+        val switchLp = checkBox.layoutParams as FrameLayout.LayoutParams
+        switchLp.topMargin = dp(if (compactMode || !besideText) 20f else 16f)
+        headerLayout.minimumHeight = if (checkBox.visibility == VISIBLE) dp(52f) else 0
         requestLayout()
     }
 
@@ -342,7 +345,7 @@ class PluginCell(context: Context) : FrameLayout(context),
         imageView.visibility = if (showImage) VISIBLE else GONE
 
         if (showImage) {
-            MediaDataController.getInstance(UserConfig.selectedAccount)
+            MediaDataController.getInstance(account)
                 .setPlaceholderImageByIndex(
                     imageView,
                     plugin.getPack(),
@@ -370,9 +373,7 @@ class PluginCell(context: Context) : FrameLayout(context),
         updateLayout()
 
         checkBox.setChecked(plugin.isEnabled(), false)
-        checkBox.setOnClickListener {
-            pluginCellDelegate.togglePlugin(this)
-        }
+        checkBox.contentDescription = plugin.getName()
 
         AndroidUtilities.updateViewVisibilityAnimated(
             settingsButton,
@@ -529,7 +530,10 @@ class PluginCell(context: Context) : FrameLayout(context),
         ViewOutlineProviderImpl.boundsWithRoundRect(dp(getPluginIconRadiusDp().toFloat()).toFloat())
 
     private fun updatePluginIconOutlineProvider() {
-        imageView.outlineProvider = createPluginIconOutlineProvider()
+        val radius = dp(getPluginIconRadiusDp().toFloat())
+        if (iconRadius == radius) return
+        iconRadius = radius
+        imageView.outlineProvider = ViewOutlineProviderImpl.boundsWithRoundRect(radius.toFloat())
         imageView.invalidateOutline()
     }
 
@@ -572,7 +576,7 @@ class PluginCell(context: Context) : FrameLayout(context),
             currentAccount: Int,
             classGuid: Int,
             resourcesProvider: Theme.ResourcesProvider?,
-        ): PluginCell = PluginCell(context)
+        ): PluginCell = PluginCell(context, currentAccount)
 
         override fun bindView(
             view: View,

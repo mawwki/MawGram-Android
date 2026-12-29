@@ -4,58 +4,48 @@ import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
+import org.telegram.messenger.AndroidUtilities
 
-/**
- * Horizontal row of name badges: the MawGift badge on the left and the role/platform icon
- * (Android / Windows / crown) on the right, right next to the name. The gift badge never
- * replaces or overlaps the role icon.
- */
-class MawBadgeRowDrawable(
-    private val giftBadge: Drawable?,
-    private val roleIcon: Drawable?,
-    private val gapPx: Int
+/** Name icon, optional full-colour decoration, then a separate Komaru medal. */
+class MawBadgeRowDrawable @JvmOverloads constructor(
+    private val icon: Drawable,
+    private val medal: Drawable?,
+    private val side: Int,
+    private val decoration: Drawable? = null
 ) : Drawable() {
+    private val step = side + AndroidUtilities.dp(3f)
+    private val width = side + (if (decoration != null) step else 0) + (if (medal != null) step else 0)
 
-    private val giftW = giftBadge?.intrinsicWidth ?: 0
-    private val giftH = giftBadge?.intrinsicHeight ?: 0
-    private val roleW = roleIcon?.intrinsicWidth ?: 0
-    private val roleH = roleIcon?.intrinsicHeight ?: 0
-    private val gap = if (giftBadge != null && roleIcon != null) gapPx else 0
-
-    override fun getIntrinsicWidth(): Int = giftW + gap + roleW
-
-    override fun getIntrinsicHeight(): Int = maxOf(giftH, roleH)
+    override fun getIntrinsicWidth() = width
+    override fun getIntrinsicHeight() = side
 
     override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.isEmpty) return
-        val cy = b.exactCenterY()
-        var x = b.left
-        giftBadge?.let {
-            val y = (cy - giftH / 2f).toInt()
-            it.setBounds(x, y, x + giftW, y + giftH)
+        val box = bounds
+        if (box.isEmpty) return
+        val y = box.centerY() - side / 2
+        icon.setBounds(box.left, y, box.left + side, y + side)
+        icon.draw(canvas)
+        decoration?.let {
+            it.setBounds(box.left + step, y, box.left + step + side, y + side)
             it.draw(canvas)
-            x += giftW + gap
         }
-        roleIcon?.let {
-            val y = (cy - roleH / 2f).toInt()
-            it.setBounds(x, y, x + roleW, y + roleH)
+        medal?.let {
+            it.setBounds(box.right - side, y, box.right, y + side)
             it.draw(canvas)
         }
     }
 
     override fun setAlpha(alpha: Int) {
-        giftBadge?.alpha = alpha
-        roleIcon?.alpha = alpha
-        invalidateSelf()
+        icon.alpha = alpha
+        decoration?.alpha = alpha
+        medal?.alpha = alpha
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
-        giftBadge?.colorFilter = colorFilter
-        roleIcon?.colorFilter = colorFilter
-        invalidateSelf()
+        icon.colorFilter = colorFilter
+        medal?.colorFilter = colorFilter
     }
 
     @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }

@@ -21,7 +21,7 @@ public class FilePathDatabase {
 
     public final static int FLAG_LOCALLY_CREATED = 1; //file is locally created, skip file size check in FileLoader
 
-    private DispatchQueue2 dispatchQueue;
+    private volatile DispatchQueue2 dispatchQueue;
     private final int currentAccount;
 
     private SQLiteDatabase database;
@@ -272,6 +272,7 @@ public class FilePathDatabase {
     }
 
     public void putPath(long id, int dc, int type, int flags, String path) {
+        SmartCacheCleaner.invalidateScan();
         postRunnable(() -> {
             if (BuildVars.DEBUG_VERSION) {
                 FileLog.d("put file path id=" + id + " dc=" + dc + " type=" + type + " path=" + path);
@@ -357,6 +358,7 @@ public class FilePathDatabase {
     }
 
     public void clear() {
+        SmartCacheCleaner.invalidateScan();
         cache.clear();
         postRunnable(() -> {
             ensureDatabaseCreated();
@@ -398,16 +400,25 @@ public class FilePathDatabase {
         if (file == null || fileMeta == null) {
             return;
         }
+        SmartCacheCleaner.invalidateScan();
         postRunnable(() -> {
             ensureDatabaseCreated();
             SQLitePreparedStatement state = null;
             try {
-                state = database.executeFast("REPLACE INTO paths_by_dialog_id VALUES(?, ?, ?, ?)");
+                // This table has only one owner per path. Re-downloading the same media in
+                // another chat must never erase an existing Saved Messages or audio owner.
+                state = database.executeFast("INSERT OR REPLACE INTO paths_by_dialog_id " +
+                        "SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM paths_by_dialog_id " +
+                        "WHERE path = ? AND (dialog_id = ? OR message_type IN (?, ?)))");
                 state.requery();
                 state.bindString(1, shield(file.getPath()));
                 state.bindLong(2, fileMeta.dialogId);
                 state.bindInteger(3, fileMeta.messageId);
                 state.bindInteger(4, fileMeta.messageType);
+                state.bindString(5, shield(file.getPath()));
+                state.bindLong(6, UserConfig.getInstance(currentAccount).getClientUserId());
+                state.bindInteger(7, MessageObject.TYPE_MUSIC);
+                state.bindInteger(8, MessageObject.TYPE_VOICE);
                 state.step();
             } catch (Exception e) {
                 FileLog.e(e);
@@ -452,6 +463,31 @@ public class FilePathDatabase {
 
     private String shield(String path) {
         return path.replace("'","").replace("\"","");
+    }
+
+    SmartCacheSource cleanupSource() {
+        return new SmartCacheSource(getQueue(), () -> databaseCreated ? database : null, this::readExistingForCleanup);
+    }
+
+    // The regular startup path may migrate, restore a backup or recreate a malformed database.
+    // A cleanup pass must never trigger any of these actions. All access is serialized on getQueue().
+    private SQLiteDatabase readExistingForCleanup() throws SQLiteException, android.system.ErrnoException {
+        if (Thread.currentThread() != dispatchQueue || databaseCreated) return null;
+        File dir = ApplicationLoader.getFilesDirFixed();
+        if (currentAccount != 0) dir = new File(dir, "account" + currentAccount);
+        File file = new File(dir, DATABASE_NAME + ".db");
+        android.system.StructStat stat = android.system.Os.lstat(file.getAbsolutePath());
+        if (!android.system.OsConstants.S_ISREG(stat.st_mode) || stat.st_size == 0 || stat.st_nlink != 1) return null;
+        SQLiteDatabase reader = new SQLiteDatabase(file.getAbsolutePath());
+        boolean valid = false;
+        try {
+            reader.executeFast("PRAGMA query_only=ON").stepThis().dispose();
+            valid = reader.executeInt("PRAGMA query_only") == 1 && reader.executeInt("PRAGMA user_version") == LAST_DB_VERSION
+                    && reader.tableExists("paths") && reader.tableExists("paths_by_dialog_id");
+            return valid ? reader : null;
+        } finally {
+            if (!valid) reader.close();
+        }
     }
 
     public DispatchQueue2 getQueue() {

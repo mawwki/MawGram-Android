@@ -424,6 +424,7 @@ public abstract class BaseFragment {
     }
 
     public void clearViews() {
+        releaseGlassViews();
         if (fragmentView != null) {
             ViewGroup parent = (ViewGroup) fragmentView.getParent();
             if (parent != null) {
@@ -453,6 +454,13 @@ public abstract class BaseFragment {
         }
         clearSheets();
         parentLayout = null;
+    }
+
+    private void releaseGlassViews() {
+        glassEngine.clearViewRegistrations();
+        if (simpleGlass != null) simpleGlass.setOnCaptured(null);
+        listViewForSimpleGlass = null;
+        navigationBarFadeView = null;
     }
 
     public void onRemoveFromParent() {
@@ -658,6 +666,7 @@ public abstract class BaseFragment {
 
     @CallSuper
     public void onFragmentDestroy() {
+        releaseGlassViews();
         getConnectionsManager().cancelRequestsForGuid(classGuid);
         getMessagesStorage().cancelTasksForGuid(classGuid);
         isFinished = true;

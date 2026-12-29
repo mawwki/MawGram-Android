@@ -25,6 +25,17 @@ public class WallpaperBitmapProvider {
 
     private static final Rect tmpRect = new Rect();
 
+    public GlassSource updateChatSource(Drawable drawable, android.view.View view) {
+        if (!MawGlass.studioBackground()) return updateSourceFromBackgroundViewDrawable(drawable);
+        Bitmap bitmap = MawGlass.studioGlass(view);
+        if (bitmap == null) {
+            sourceColor.setColor(MawGlass.accentColor());
+            return sourceColor;
+        }
+        sourceBitmap.setBitmap(bitmap);
+        return sourceBitmap;
+    }
+
     public GlassSource updateSourceFromBackgroundViewDrawable(
         Drawable drawable
     ) {

@@ -95,9 +95,9 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
         items.add(UItem.asCustomShadow(headerSettingsCell, 198).setId(PreferenceItem.HEADER_CELL.id))
 
         items.add(UItem.asHeader(getString(R.string.Categories)))
-        items.add(uButton(PreferenceItem.MAW_GLASS_CATEGORY, "MawGram Glass & MD3E", R.drawable.msg_theme, linkAlias = "mawGlass"))
-        items.add(uButton(PreferenceItem.MAW_MEDIA_EFFECTS_CATEGORY, "Обои, печать, звуки и котики", R.drawable.msg_media, linkAlias = "mawEffects"))
-        items.add(uButton(PreferenceItem.MAW_HUB_CATEGORY, "Настройки MawGram (2x4)", R.drawable.msg_settings, linkAlias = "mawHub"))
+        items.add(uButton(PreferenceItem.MAW_GLASS_CATEGORY, getString(R.string.MawStyleEdit), R.drawable.msg_theme, linkAlias = "mawGlass"))
+        items.add(uButton(PreferenceItem.MAW_MEDIA_EFFECTS_CATEGORY, getString(R.string.MawEffectsInfo), R.drawable.msg_media, linkAlias = "mawEffects"))
+        items.add(uButton(PreferenceItem.MAW_HUB_CATEGORY, getString(R.string.MawPreferences), R.drawable.msg_settings, linkAlias = "mawHub"))
         items.add(uButton(PreferenceItem.GENERAL_CATEGORY, getString(R.string.General), R.drawable.msg_media, linkAlias = "general"))
         items.add(uButton(PreferenceItem.APPEARANCE_CATEGORY, getString(R.string.Appearance), R.drawable.msg_theme, linkAlias = "appearance"))
         items.add(uButton(PreferenceItem.CHATS_CATEGORY, getString(R.string.SearchAllChatsShort), R.drawable.msg_discussion, linkAlias = "chats"))

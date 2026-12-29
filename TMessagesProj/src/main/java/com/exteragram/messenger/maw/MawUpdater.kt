@@ -7,11 +7,14 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.widget.ImageView
 import org.json.JSONArray
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.LocaleController
+import org.telegram.messenger.R
 import org.telegram.messenger.Utilities
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.Components.ForegroundDetector
@@ -90,7 +93,8 @@ object MawUpdater {
                     val pre = rel.optBoolean("prerelease")
                     if (pre && !allowBeta) continue
 
-                    val tag = rel.optString("tag_name")
+                    val tag = rel.optString("tag_name").trim()
+                    if (tag.isEmpty()) continue
                     val notes = formatNotes(rel.optString("body"))
                     var apkUrl: String? = null
                     var shaUrl: String? = null
@@ -224,13 +228,7 @@ object MawUpdater {
                 return@checkNow
             }
             if (!rel.newer) {
-                if (fromUser) {
-                    AlertDialog.Builder(activity)
-                        .setTitle("Обновления MawGram")
-                        .setMessage("Установлена актуальная версия (${rel.tag})")
-                        .setPositiveButton("OK", null)
-                        .show()
-                }
+                if (fromUser) showCurrentVersion(activity, rel, false)
                 return@checkNow
             }
             val skip = skippedTag()
@@ -408,6 +406,26 @@ object MawUpdater {
         }
     }
 
+    /** Only a completed, explicit check with no newer release gets the in-app sticker. */
+    private fun showCurrentVersion(activity: Activity, rel: ReleaseInfo, withNotes: Boolean) {
+        if (rel.newer || activity.isFinishing || activity.isDestroyed) return
+        val picture = ImageView(activity).apply {
+            setImageResource(R.drawable.maw_update_dog)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = LocaleController.getString(R.string.MawUpdateDog)
+            isSoundEffectsEnabled = false
+            setOnClickListener { MawDogSound.play() }
+        }
+        val status = LocaleController.formatString(R.string.MawUpdateCurrent, rel.tag)
+        val notes = if (withNotes) rel.notes.trim() else ""
+        AlertDialog.Builder(activity)
+            .setTitle(if (notes.isEmpty()) LocaleController.getString(R.string.MawUpdateCheckTitle) else status)
+            .setMessage(notes.ifEmpty { status })
+            .setView(picture, 156)
+            .setPositiveButton(LocaleController.getString(R.string.MawUpdateClose), null)
+            .show()
+    }
+
     @JvmStatic
     fun showUpdateDialog(activity: Activity) {
         val checking = AlertDialog.Builder(activity)
@@ -418,6 +436,7 @@ object MawUpdater {
 
         checkNow { rel, err ->
             try { checking.dismiss() } catch (_: Throwable) {}
+            if (activity.isFinishing || activity.isDestroyed) return@checkNow
             if (err != null || rel == null) {
                 AlertDialog.Builder(activity)
                     .setTitle("Обновления MawGram")
@@ -426,13 +445,17 @@ object MawUpdater {
                     .show()
                 return@checkNow
             }
-            val title = if (rel.newer) "Доступно обновление ${rel.tag}" else "Установлена актуальная версия (${rel.tag})"
+            if (!rel.newer) {
+                showCurrentVersion(activity, rel, true)
+                return@checkNow
+            }
+            val title = "Доступно обновление ${rel.tag}"
             val builder = AlertDialog.Builder(activity)
                 .setTitle(title)
                 .setMessage(rel.notes.ifEmpty { "Обновление MawGram ${rel.tag}" })
                 .setNegativeButton("Закрыть", null)
             // never offer to install the release that is already running
-            if (rel.newer && rel.apkUrl != null) {
+            if (rel.apkUrl != null) {
                 builder.setPositiveButton("Скачать и установить") { _, _ ->
                     startDownloadAndInstall(activity, rel)
                 }

@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.SharedConfig.SAVE_TO_GALLERY_FLAG_CHANNELS;
 import static org.telegram.messenger.SharedConfig.SAVE_TO_GALLERY_FLAG_GROUP;
 import static org.telegram.messenger.SharedConfig.SAVE_TO_GALLERY_FLAG_PEER;
@@ -75,6 +76,7 @@ public class SaveToGallerySettingsActivity extends BaseFragment {
         }
     }
 
+    private MawNativeSettings.Binding settingLinks;
     int type;
     long dialogId;
     SaveToGallerySettingsHelper.DialogException dialogException;
@@ -231,7 +233,19 @@ public class SaveToGallerySettingsActivity extends BaseFragment {
                 alertDialog.redPositive();
             }
         });
+        if (dialogException == null) {
+            MawNativeSettings page = type == SAVE_TO_GALLERY_FLAG_PEER ? MawNativeSettings.GALLERY_CHATS :
+                    type == SAVE_TO_GALLERY_FLAG_GROUP ? MawNativeSettings.GALLERY_GROUPS : MawNativeSettings.GALLERY_CHANNELS;
+            settingLinks = page.attach(this, recyclerListView, rows -> {
+                rows.add(savePhotosRow, "photos");
+                rows.add(saveVideosRow, "videos");
+                rows.add(maxVideoSizeRow, "video-limit");
+                rows.add(addExceptionRow, "add-exception");
+                rows.add(deleteAllExceptionsRow, "clear-exceptions");
+            });
+        }
         recyclerListView.setOnItemLongClickListener((view, position, x, y) -> {
+            if (settingLinks != null && settingLinks.onItemClick(view, position)) return true;
             if (items.get(position).viewType == VIEW_TYPE_CHAT) {
 
                 SaveToGallerySettingsHelper.DialogException exception = items.get(position).exception;

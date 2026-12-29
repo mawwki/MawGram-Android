@@ -87,6 +87,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.MawRoundVideo;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
@@ -101,6 +102,7 @@ import org.telegram.messenger.camera.CameraController;
 import org.telegram.messenger.camera.CameraView;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
@@ -247,6 +249,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     public final static int preview = 7;
     public final static int caption = 8;
     public final static int stars = 9;
+    // Positive IDs from 10 onwards belong to the album picker.
+    private static final int SEND_ROUND_VIDEO = -12;
+    private RoundSelection currentRoundSelection;
 
     private ActionBarMenuSubItem spoilerItem;
     private ActionBarMenuSubItem compressItem;
@@ -794,6 +799,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         parentAlert.selectedMenuItem.addColoredGap(preview_gap);
         parentAlert.selectedMenuItem.addSubItem(open_in, R.drawable.msg_openin, LocaleController.getString(R.string.OpenInExternalApp));
         compressItem = parentAlert.selectedMenuItem.addSubItem(compress, R.drawable.msg_filehq, LocaleController.getString(R.string.SendWithoutCompression));
+        parentAlert.selectedMenuItem.addSubItem(SEND_ROUND_VIDEO, R.drawable.msg_video, getString(R.string.MawSendRoundVideo));
+        parentAlert.selectedMenuItem.hideSubItem(SEND_ROUND_VIDEO);
         parentAlert.selectedMenuItem.addSubItem(group, R.drawable.msg_ungroup, LocaleController.getString(R.string.SendWithoutGrouping));
         parentAlert.selectedMenuItem.addColoredGap(media_gap);
         spoilerItem = parentAlert.selectedMenuItem.addSubItem(spoiler, R.drawable.msg_spoiler, LocaleController.getString(R.string.EnablePhotoSpoiler));
@@ -3299,8 +3306,157 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         return 1;
     }
 
+    private MediaController.PhotoEntry roundVideoEntry() {
+        if (!videoEnabled || selectedPhotosOrder.size() != 1 || selectedPhotos.size() != 1
+                || !parentAlert.allowsRoundVideo() || !(parentAlert.baseFragment instanceof ChatActivity)
+                || parentAlert.isPhotoPicker || parentAlert.isStickerMode || parentAlert.isPollAttach
+                || parentAlert.storyMediaPicker || parentAlert.restrictEphemeralMessageTypes || parentAlert.avatarPicker != 0
+                || parentAlert.editingMessageObject != null || parentAlert.getAdditionalMessagesCount() != 0) {
+            return null;
+        }
+        Object selected = selectedPhotos.get(selectedPhotosOrder.get(0));
+        if (!(selected instanceof MediaController.PhotoEntry)) {
+            return null;
+        }
+        MediaController.PhotoEntry entry = (MediaController.PhotoEntry) selected;
+        if (!entry.isVideo || entry.isLivePhoto() || entry.canDeleteAfter || entry.isMuted || entry.hasSpoiler
+                || entry.starsAmount != 0 || entry.ttl != 0 || entry.editedInfo != null || entry.hasVideoEditsLostAsDocument()
+                || entry.isCropped || entry.isFiltered || entry.isPainted || entry.coverPhoto != null || entry.imagePath != null
+                || entry.stickers != null && !entry.stickers.isEmpty() || parentAlert.hasCaption()
+                || entry.duration > MawRoundVideo.MAX_SECONDS || entry.size > MawRoundVideo.MAX_BYTES || !MawRoundVideo.isLocalMp4(entry.path)) {
+            return null;
+        }
+        ChatActivity chat = (ChatActivity) parentAlert.baseFragment;
+        if (chat.getCurrentAccount() != parentAlert.currentAccount || chat.getChatMode() != ChatActivity.MODE_DEFAULT
+                || chat.isSecretChat() || !chat.canSendMessage() || chat.messageSuggestionParams != null) {
+            return null;
+        }
+        TLRPC.Chat group = chat.getCurrentChat();
+        if (group != null) {
+            return ChatObject.canSendVideo(group) && ChatObject.canSendRoundVideo(group) ? entry : null;
+        }
+        TLRPC.User user = chat.getCurrentUser();
+        TLRPC.UserFull full = chat.getCurrentUserInfo();
+        if (user == null || user.id != chat.getDialogId()
+                || !user.self && (full == null || full.id != user.id || full.voice_messages_forbidden)) {
+            return null;
+        }
+        return entry;
+    }
+
+    void updateRoundVideoMenu() {
+        if (roundVideoEntry() != null) {
+            parentAlert.selectedMenuItem.showSubItem(SEND_ROUND_VIDEO);
+        } else {
+            currentRoundSelection = null;
+            parentAlert.selectedMenuItem.hideSubItem(SEND_ROUND_VIDEO);
+        }
+    }
+
+    final class RoundSelection {
+        final ChatActivity chat = (ChatActivity) parentAlert.baseFragment;
+        final int account = parentAlert.currentAccount;
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        final long dialogId = chat.getDialogId();
+        final long topicId = chat.getTopicId();
+        final MediaController.PhotoEntry entry;
+        final String path;
+        private MawRoundVideo video;
+
+        RoundSelection(MediaController.PhotoEntry entry) {
+            this.entry = entry;
+            path = entry.path;
+        }
+
+        private boolean valid() {
+            return currentRoundSelection == this && parentAlert.isShowing() && !parentAlert.isDismissed()
+                    && parentAlert.baseFragment == chat && !chat.isPaused() && chat.getParentActivity() != null
+                    && account == parentAlert.currentAccount && owner != 0 && owner == UserConfig.getInstance(account).getClientUserId()
+                    && dialogId == chat.getDialogId() && topicId == chat.getTopicId() && entry == roundVideoEntry() && path.equals(entry.path);
+        }
+
+        private void cancel() {
+            if (currentRoundSelection == this) {
+                currentRoundSelection = null;
+            }
+        }
+
+        private void unsupported() {
+            cancel();
+            BulletinFactory.of(parentAlert.sizeNotifierFrameLayout, resourcesProvider)
+                    .createErrorBulletin(getString(R.string.MawRoundVideoUnsupported)).show();
+        }
+
+        private void showPreview(MawRoundVideo result) {
+            if (!valid()) {
+                cancel();
+                return;
+            }
+            if (result == null || !result.isUnchanged()) {
+                unsupported();
+                return;
+            }
+            video = result;
+            FrameLayout frame = new FrameLayout(getContext());
+            BackupImageView preview = new BackupImageView(getContext());
+            preview.setRoundRadius(dp(80));
+            preview.setImageBitmap(video.thumb);
+            frame.addView(preview, LayoutHelper.createFrame(160, 160, Gravity.CENTER, 0, 12, 0, 12));
+            new AlertDialog.Builder(getContext(), resourcesProvider)
+                    .setTitle(getString(R.string.MawSendRoundVideo))
+                    .setMessage(getString(R.string.MawRoundVideoConfirm))
+                    .setView(frame)
+                    .setOnCancelListener(dialog -> cancel())
+                    .setNegativeButton(getString(R.string.Cancel), (dialog, which) -> cancel())
+                    .setPositiveButton(getString(R.string.Send), (dialog, which) -> parentAlert.sendRoundVideo(this))
+                    .show();
+        }
+
+        boolean readyToSend() {
+            if (!valid() || video == null || !chat.checkSlowModeAlert()) {
+                cancel();
+                return false;
+            }
+            if (!video.isUnchanged()) {
+                unsupported();
+                return false;
+            }
+            return true;
+        }
+
+        void dispatch(long payStars) {
+            // A paid message may have opened a second confirmation dialog.
+            if (!readyToSend()) {
+                return;
+            }
+            parentAlert.setButtonPressed(true);
+            cancel();
+            // The normal chat delegate copies editedInfo synchronously and retains reply/topic context.
+            entry.editedInfo = video;
+            try {
+                parentAlert.delegate.didPressedButton(7, false, true, 0, 0, 0, false, false, payStars);
+            } finally {
+                if (entry.editedInfo == video) {
+                    entry.editedInfo = null;
+                }
+            }
+        }
+    }
+
     @Override
     public void onMenuItemClick(int id) {
+        currentRoundSelection = null;
+        if (id == SEND_ROUND_VIDEO) {
+            MediaController.PhotoEntry entry = roundVideoEntry();
+            if (entry != null && !checkSendMediaEnabled(entry) && ((ChatActivity) parentAlert.baseFragment).checkSlowModeAlert()) {
+                RoundSelection selection = currentRoundSelection = new RoundSelection(entry);
+                Utilities.globalQueue.postRunnable(() -> {
+                    MawRoundVideo result = MawRoundVideo.inspect(selection.account, selection.path);
+                    AndroidUtilities.runOnUIThread(() -> selection.showPreview(result));
+                });
+            }
+            return;
+        }
         if (id == caption) {
             parentAlert.setCaptionAbove(!parentAlert.captionAbove);
             captionItem.setState(!parentAlert.captionAbove, true);
@@ -3385,6 +3541,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 }
             }
 
+            updateRoundVideoMenu();
             gridView.forAllChild(view -> {
                 if (view instanceof PhotoAttachPhotoCell) {
                     MediaController.PhotoEntry entry = ((PhotoAttachPhotoCell) view).getPhotoEntry();
@@ -3534,6 +3691,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
     @Override
     public void onSelectedItemsCountChanged(int count) {
+        updateRoundVideoMenu();
         final boolean hasCompress;
         final boolean hasGroup;
         if (count <= 1 || parentAlert.editingMessageObject != null) {
@@ -3689,6 +3847,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
     @Override
     protected void onDetachedFromWindow() {
+        currentRoundSelection = null;
         super.onDetachedFromWindow();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.albumsDidLoad);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.cameraInitied);
@@ -3702,6 +3861,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
     @Override
     public void onPause() {
+        currentRoundSelection = null;
         if (shutterButton == null) {
             return;
         }
@@ -3958,6 +4118,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
     @Override
     public void onHide() {
+        currentRoundSelection = null;
+        parentAlert.selectedMenuItem.hideSubItem(SEND_ROUND_VIDEO);
         isHidden = true;
         int count = gridView.getChildCount();
         for (int a = 0; a < count; a++) {
@@ -4189,6 +4351,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
     @Override
     public boolean onDismiss() {
+        currentRoundSelection = null;
         if (cameraAnimationInProgress) {
             return true;
         }

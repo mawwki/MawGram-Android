@@ -70,6 +70,7 @@ public class EditTextCell extends FrameLayout implements Theme.Colorable {
     private boolean ignoreEditText;
     public final EditTextCaption editText;
     private int maxLength;
+    private boolean multilineEnabled;
 
     private boolean showLimitWhenEmpty;
     private int showLimitWhenNear = -1;
@@ -145,6 +146,7 @@ public class EditTextCell extends FrameLayout implements Theme.Colorable {
         Theme.ResourcesProvider resourceProvider
     ) {
         super(context);
+        multilineEnabled = multiline;
         this.maxLength = maxLength;
 
         editText = new EditTextCaption(context, resourceProvider) {
@@ -165,6 +167,7 @@ public class EditTextCell extends FrameLayout implements Theme.Colorable {
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
+                if (EditTextCell.this.maxLength <= 0) return;
                 limit.setTextColor(limitColor.set(Theme.getColor(limitCount <= 0 ? Theme.key_text_RedRegular : Theme.key_dialogSearchHint, resourceProvider)));
                 final int h = Math.min(dp(52), getHeight());
                 limit.setBounds(getScrollX(), getHeight() - h, getScrollX() + getWidth() - getPaddingRight() + dp(42), getHeight());
@@ -247,9 +250,9 @@ public class EditTextCell extends FrameLayout implements Theme.Colorable {
                     EditTextCell.this.onTextChanged(editable);
                 }
 
-                if (!multiline) {
+                if (!multilineEnabled) {
                     int pos;
-                    while ((pos = editable.toString().indexOf("\n")) >= 0) {
+                    while ((pos = TextUtils.indexOf(editable, '\n')) >= 0) {
                         editable.delete(pos, pos + 1);
                     }
                 }
@@ -341,6 +344,7 @@ public class EditTextCell extends FrameLayout implements Theme.Colorable {
     }
 
     public void setMultiline(boolean multiline) {
+        multilineEnabled = multiline;
         if (multiline) {
             editText.setMaxLines(5);
             editText.setSingleLine(false);

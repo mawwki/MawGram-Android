@@ -2,21 +2,17 @@ package com.exteragram.messenger.maw
 
 import android.graphics.Matrix
 import android.graphics.Path
-import android.graphics.PointF
 import android.graphics.RectF
-import android.os.SystemClock
-import android.util.LruCache
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * 1:1 port of AvatarShapePath, ScallopedCookiePath, OrganicBlobPath, and RoundedCornerPath
  * from Telegram/SourceFiles/extera/maw_glass.cpp (lines 342-707).
  *
- * Includes zero-allocation LRU caching for static avatar clip paths during 120fps scrolling.
+ * The nine unit paths are shared. Each drawing thread owns its output path and matrix.
  */
 object MawAvatarShapes {
 
@@ -46,50 +42,38 @@ object MawAvatarShapes {
         "Hexagon"
     )
 
-    // Cached unit/sized paths centered at (0,0) keyed by (shape << 24) | (wPx << 12) | hPx
-    private val shapeCache = LruCache<Long, Path>(48)
-    private val tlsRect = object : ThreadLocal<RectF>() { override fun initialValue(): RectF = RectF() }
-    private val tlsPath = object : ThreadLocal<Path>() { override fun initialValue(): Path = Path() }
-    private val tlsMatrix = object : ThreadLocal<Matrix>() { override fun initialValue(): Matrix = Matrix() }
+    private class Scratch {
+        val path = Path()
+        val matrix = Matrix()
+    }
+    private val scratch = object : ThreadLocal<Scratch>() {
+        override fun initialValue() = Scratch()
+    }
+    private val shapes = Array(9) { index ->
+        avatarShapePath(RectF(-0.5f, -0.5f, 0.5f, 0.5f), index, false, Path())
+    }
 
-    /**
-     * Zero-allocation fast path for BackupImageView / AvatarDrawable draw calls.
-     * Reuses cached geometry centered at (0,0) and translates/rotates into a ThreadLocal Path.
-     */
+    /** Borrowed until the next call on this thread. No dimension keys or cache churn as a row scales. */
     @JvmStatic
     fun getFastAvatarPath(
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-        shape: Int,
-        rotate: Boolean
+        left: Float, top: Float, right: Float, bottom: Float, shape: Int, rotate: Boolean
     ): Path {
-        val w = (right - left).coerceAtLeast(1f)
-        val h = (bottom - top).coerceAtLeast(1f)
-        val wi = w.roundToInt().coerceIn(1, 2048)
-        val hi = h.roundToInt().coerceIn(1, 2048)
-        val key = (shape.toLong() shl 28) or (wi.toLong() shl 14) or hi.toLong()
-
-        var base = shapeCache.get(key)
-        if (base == null) {
-            val r = tlsRect.get()!!
-            r.set(-wi * 0.5f, -hi * 0.5f, wi * 0.5f, hi * 0.5f)
-            base = avatarShapePath(r, shape, false, Path())
-            shapeCache.put(key, base)
+        val work = scratch.get()!!
+        val index = shape.coerceIn(0, shapes.lastIndex)
+        val spinning = rotate && index > 0
+        // Keep the diagonal of a spinning rounded square within the bitmap at every angle.
+        val fit = if (!spinning) 1f else when (index) {
+            1 -> 1f / (0.48f + 0.52f * 1.41421356f)
+            2 -> 1f / (0.08f + 0.92f * 1.41421356f)
+            else -> 1f
         }
-
-        val out = tlsPath.get()!!
-        out.rewind()
-        val m = tlsMatrix.get()!!
-        m.reset()
-        if (rotate && shape > 0) {
-            val angle = ((SystemClock.uptimeMillis() % 8000L) * 360.0 / 8000.0).toFloat()
-            m.postRotate(angle)
-        }
+        val side = min(right - left, bottom - top).coerceAtLeast(1f) * fit
+        val m = work.matrix
+        m.setScale(side, side)
+        if (spinning) m.postRotate(MawAvatarFrames.angle())
         m.postTranslate((left + right) * 0.5f, (top + bottom) * 0.5f)
-        base.transform(m, out)
-        return out
+        shapes[index].transform(m, work.path)
+        return work.path
     }
 
     @JvmStatic
@@ -183,21 +167,25 @@ object MawAvatarShapes {
             7, 8 -> {
                 val sides = if (shape == 7) 5 else 6
                 val offset = if (sides == 5) -PI / 2.0 else -PI / 6.0
-                val pts = Array(sides) { i ->
-                    val a = offset + (2.0 * PI * i) / sides
-                    PointF((cx + r * 0.96 * cos(a)).toFloat(), (cy + r * 0.96 * sin(a)).toFloat())
-                }
+                val step = 2.0 * PI / sides
+                val radius = r * 0.96
                 val blend = 0.22f
+                var prevX = (cx + radius * cos(offset - step)).toFloat()
+                var prevY = (cy + radius * sin(offset - step)).toFloat()
+                var x = (cx + radius * cos(offset)).toFloat()
+                var y = (cy + radius * sin(offset)).toFloat()
                 for (i in 0 until sides) {
-                    val prev = pts[(i + sides - 1) % sides]
-                    val curr = pts[i]
-                    val next = pts[(i + 1) % sides]
-                    val p1x = curr.x + (prev.x - curr.x) * blend
-                    val p1y = curr.y + (prev.y - curr.y) * blend
-                    val p2x = curr.x + (next.x - curr.x) * blend
-                    val p2y = curr.y + (next.y - curr.y) * blend
+                    val a = offset + step * (i + 1)
+                    val nextX = (cx + radius * cos(a)).toFloat()
+                    val nextY = (cy + radius * sin(a)).toFloat()
+                    val p1x = x + (prevX - x) * blend
+                    val p1y = y + (prevY - y) * blend
                     if (i == 0) out.moveTo(p1x, p1y) else out.lineTo(p1x, p1y)
-                    out.quadTo(curr.x, curr.y, p2x, p2y)
+                    out.quadTo(x, y, x + (nextX - x) * blend, y + (nextY - y) * blend)
+                    prevX = x
+                    prevY = y
+                    x = nextX
+                    y = nextY
                 }
                 out.close()
             }
@@ -207,9 +195,8 @@ object MawAvatarShapes {
         }
 
         if (rotate && shape > 0) {
-            val angle = ((SystemClock.uptimeMillis() % 8000L) * 360.0 / 8000.0).toFloat()
-            val m = tlsMatrix.get()!!
-            m.setRotate(angle, cx, cy)
+            val m = scratch.get()!!.matrix
+            m.setRotate(MawAvatarFrames.angle(), cx, cy)
             out.transform(m)
         }
         return out

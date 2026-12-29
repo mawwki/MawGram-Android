@@ -1,5 +1,6 @@
 package org.telegram.ui.ActionBar;
 
+import com.exteragram.messenger.maw.MawGlass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 
@@ -339,7 +340,9 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
 
         final int p = dp(6);
 
-        if (glassBack != null && backButton.getVisibility() == VISIBLE && backButton.getAlpha() > 0) {
+        if (MawGlass.enabled()) {
+            MawChrome.button(canvas, backButton, 0, 0, 1, glassBack, p);
+        } else if (glassBack != null && backButton.getVisibility() == VISIBLE && backButton.getAlpha() > 0) {
             final float cx = backButton.getX() + backButton.getWidth() / 2f, cy = backButton.getY() + backButton.getHeight() / 2f;
             final float hw = backButton.getWidth() / 2f * backButton.getScaleX(), hh = backButton.getHeight() / 2f * backButton.getScaleY();
             glassBack.setBounds((int) (cx - hw) - p, (int) (cy - hh) - p, (int) (cx + hw) + p, (int) (cy + hh) + p);
@@ -355,7 +358,9 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             glassDone.draw(canvas);
         }
 
-        if (glassMenu != null) {
+        boolean splitMenu = getSearchFactor() == 0 && getActionModeFactor() == 0 && !isMenuPillInOverlay()
+                && MawChrome.menu(canvas, menu, glassMenu, p);
+        if (glassMenu != null && !splitMenu) {
             final float alpha = computeMenuPill(menuPillRect);
             // a menu growing out of the pill takes over its glass
             final boolean pillInOverlay = isMenuPillInOverlay();
@@ -751,6 +756,9 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         super.onDetachedFromWindow();
         attached = false;
         animationsAllowed = false;
+        // The menu lives in the parent pager, so detaching this header alone cannot hide it.
+        if (openMenuOverlay != null) openMenuOverlay.close(false);
+        titleLayout.finishTextTransitions();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewTheme);
     }
 
@@ -1648,6 +1656,17 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             view.setRightDrawableTopPadding(-dp(1));
             titleViews[i] = view;
             addView(view, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP));
+        }
+
+        void finishTextTransitions() {
+            if (titleViews[1] != null && titleViews[1].getVisibility() == VISIBLE) {
+                setTitle(titleViews[0].getText());
+                titleViews[1].setText(null);
+            }
+            if (subtitleOutView != null && subtitleOutView.getVisibility() == VISIBLE) {
+                setSubtitle(subtitle);
+                subtitleOutView.setText(null);
+            }
         }
 
         void setTitle(CharSequence value) {

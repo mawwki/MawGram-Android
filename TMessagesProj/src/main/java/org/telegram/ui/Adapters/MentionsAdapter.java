@@ -2006,7 +2006,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         View view;
         switch (viewType) {
             case 0:
-                view = new MentionCell(mContext, resourcesProvider);
+                view = new MentionCell(mContext, resourcesProvider, currentAccount);
                 ((MentionCell) view).setIsDarkTheme(isDarkTheme);
                 break;
             case 1:

@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -304,6 +305,22 @@ public class DataSettingsActivity extends BaseFragment {
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         listView.setAdapter(listAdapter);
         listView.setSectionsDrawBackground(true);
+        MawNativeSettings.DATA.bind(this, listView, rows -> {
+            rows.add(storageUsageRow, "storage");
+            rows.add(dataUsageRow, "usage");
+            rows.add(storageNumRow, "path");
+            rows.add(mobileRow, "mobile");
+            rows.add(wifiRow, "wifi");
+            rows.add(roamingRow, "roaming");
+            rows.add(resetDownloadRow, "reset");
+            rows.add(saveToGalleryPeerRow, "gallery-chats");
+            rows.add(saveToGalleryGroupsRow, "gallery-groups");
+            rows.add(saveToGalleryChannelsRow, "gallery-channels");
+            rows.add(enableStreamRow, "stream");
+            rows.add(useLessDataForCallsRow, "calls");
+            rows.add(proxyRow, "proxy");
+            rows.add(clearDraftsRow, "clear-drafts");
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (position == saveToGalleryGroupsRow || position == saveToGalleryChannelsRow || position == saveToGalleryPeerRow) {
                 int flag;

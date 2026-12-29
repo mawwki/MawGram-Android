@@ -8,7 +8,7 @@
 
 package org.telegram.messenger;
 
-import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawPostman;
 import com.exteragram.messenger.maw.MawRadar;
 import com.exteragram.messenger.maw.MawStreamer;
 
@@ -159,7 +159,8 @@ public class NotificationsController extends BaseController implements Notificat
     public boolean showBadgeMuted;
     public boolean showBadgeMessages;
 
-    private Runnable notificationDelayRunnable;
+    private final Runnable notificationDelayRunnable;
+    private boolean notificationDelayScheduled;
     private PowerManager.WakeLock notificationDelayWakelock;
 
     private long lastSoundPlay;
@@ -247,6 +248,7 @@ public class NotificationsController extends BaseController implements Notificat
         }
 
         notificationDelayRunnable = () -> {
+            notificationDelayScheduled = false;
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("delay reached");
             }
@@ -255,7 +257,7 @@ public class NotificationsController extends BaseController implements Notificat
                 delayedPushMessages.clear();
             }
             try {
-                if (notificationDelayWakelock.isHeld()) {
+                if (notificationDelayWakelock != null && notificationDelayWakelock.isHeld()) {
                     notificationDelayWakelock.release();
                 }
             } catch (Exception e) {
@@ -274,28 +276,11 @@ public class NotificationsController extends BaseController implements Notificat
         if (Build.VERSION.SDK_INT < 26) {
             return;
         }
-        SharedPreferences preferences = null;
         if (OTHER_NOTIFICATIONS_CHANNEL == null) {
-            preferences = ApplicationLoader.applicationContext.getSharedPreferences("Notifications", Activity.MODE_PRIVATE);
+            SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("Notifications", Activity.MODE_PRIVATE);
             OTHER_NOTIFICATIONS_CHANNEL = preferences.getString("OtherKey", "Other3");
         }
         NotificationChannel notificationChannel = systemNotificationManager.getNotificationChannel(OTHER_NOTIFICATIONS_CHANNEL);
-        if (notificationChannel != null && notificationChannel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
-            try {
-                systemNotificationManager.deleteNotificationChannel(OTHER_NOTIFICATIONS_CHANNEL);
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-            OTHER_NOTIFICATIONS_CHANNEL = null;
-            notificationChannel = null;
-        }
-        if (OTHER_NOTIFICATIONS_CHANNEL == null) {
-            if (preferences == null) {
-                preferences = ApplicationLoader.applicationContext.getSharedPreferences("Notifications", Activity.MODE_PRIVATE);
-            }
-            OTHER_NOTIFICATIONS_CHANNEL = "Other" + Utilities.random.nextLong();
-            preferences.edit().putString("OtherKey", OTHER_NOTIFICATIONS_CHANNEL).apply();
-        }
         final String channelName = LocaleController.getString(R.string.InternalNotificationsSystemSetting);
         if (notificationChannel != null && !TextUtils.equals(notificationChannel.getName(), channelName)) {
             notificationChannel.setName(channelName);
@@ -461,11 +446,13 @@ public class NotificationsController extends BaseController implements Notificat
             wearNotificationsIds.clear();
             lastWearNotifiedMessageId.clear();
             openedInBubbleDialogs.clear();
+            notificationsQueue.cancelRunnable(notificationDelayRunnable);
+            notificationDelayScheduled = false;
             delayedPushMessages.clear();
             notifyCheck = false;
             lastBadgeCount = 0;
             try {
-                if (notificationDelayWakelock.isHeld()) {
+                if (notificationDelayWakelock != null && notificationDelayWakelock.isHeld()) {
                     notificationDelayWakelock.release();
                 }
             } catch (Exception e) {
@@ -1102,21 +1089,6 @@ public class NotificationsController extends BaseController implements Notificat
         }
 
         if (messageObjects != null) {
-            for (int r = 0; r < messageObjects.size(); ++r) {
-                final MessageObject rMsg = messageObjects.get(r);
-                if (rMsg != null && rMsg.messageOwner != null && !rMsg.isOutOwner()) {
-                    final String txt = rMsg.messageText != null ? rMsg.messageText.toString() : rMsg.messageOwner.message;
-                    if (MawRadar.matches(txt, rMsg.isOutOwner(), rMsg.getDialogId() == getUserConfig().getClientUserId(), currentAccount)) {
-                        final String preview = txt != null && txt.length() > 60 ? txt.substring(0, 60) + "..." : (txt != null ? txt : "");
-                        AndroidUtilities.runOnUIThread(() -> {
-                            MawBassSounds.play(MawBassSounds.Sound.OPEN);
-                            try {
-                                android.widget.Toast.makeText(ApplicationLoader.applicationContext, "Radar: " + preview, android.widget.Toast.LENGTH_SHORT).show();
-                            } catch (Throwable ignored) {}
-                        });
-                    }
-                }
-            }
             for (int i = 0; i < messageObjects.size(); ++i) {
                 final MessageObject messageObject = messageObjects.get(i);
                 if (messageObject != null && messageObject.messageOwner != null&& !messageObject.isOutOwner() && messageObject.messageOwner.action instanceof TLRPC.TL_messageActionConferenceCall) {
@@ -1142,7 +1114,7 @@ public class NotificationsController extends BaseController implements Notificat
             }
         }
 
-        if (messageObjects.isEmpty()) {
+        if (messageObjects == null || messageObjects.isEmpty()) {
             if (countDownLatch != null) {
                 countDownLatch.countDown();
             }
@@ -1150,8 +1122,10 @@ public class NotificationsController extends BaseController implements Notificat
         }
 
         ArrayList<MessageObject> popupArrayAdd = new ArrayList<>(0);
-        notificationsQueue.postRunnable(() -> {
+        Runnable processMessages = () -> {
             boolean added = false;
+            boolean radarMatched = false;
+            boolean hasIncomingMessage = false;
             boolean edited = false;
             boolean storiesUpdated = false;
 
@@ -1319,13 +1293,31 @@ public class NotificationsController extends BaseController implements Notificat
                         value = notifyOverride != 2;
                     }
 
-                    settingsCache.put(dialogId, value);
+                    // A topic override must not become the default for the whole forum.
+                    if (topicId == 0) {
+                        settingsCache.put(dialogId, value);
+                    }
                 }
 
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("NotificationsController: process new messages, value is " + value + " ("+dialogId+", "+isChannel+", "+messageObject.isReactionPush+", "+messageObject.isStoryReactionPush+")");
                 }
                 if (value) {
+                    if (!radarMatched && !ApplicationLoader.mainInterfacePaused && !messageObject.messageOwner.silent
+                            && !messageObject.isOutOwner() && !MawStreamer.active() && !messageObject.isOauthPush) {
+                        hasIncomingMessage = true;
+                        String text = messageObject.messageText != null ? messageObject.messageText.toString() : messageObject.messageOwner.message;
+                        if (MawRadar.matches(text, false, originalDialogId == getUserConfig().getClientUserId(), currentAccount)) {
+                            radarMatched = true;
+                            AndroidUtilities.runOnUIThread(() -> {
+                                if (currentAccount == UserConfig.selectedAccount && AccountNotifications.shouldShow(currentAccount)
+                                        && !ApplicationLoader.mainInterfacePaused && ApplicationLoader.isScreenOn
+                                        && !AndroidUtilities.needShowPasscode() && !SharedConfig.isWaitingForPasscodeEnter && !MawStreamer.active()) {
+                                    android.widget.Toast.makeText(ApplicationLoader.applicationContext, LocaleController.getString(R.string.MawRadarMatch), android.widget.Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        }
+                    }
                     if (!isFcm) {
                         popup = addToPopupMessages(popupArrayAdd, messageObject, dialogId, isChannel, preferences);
                     }
@@ -1357,6 +1349,9 @@ public class NotificationsController extends BaseController implements Notificat
 
             if (added) {
                 notifyCheck = isLast;
+            }
+            if (hasIncomingMessage && !radarMatched && MawPostman.enabled()) {
+                AndroidUtilities.runOnUIThread(() -> MawPostman.show(currentAccount));
             }
 
             if (!popupArrayAdd.isEmpty() && !AndroidUtilities.needShowPasscode() && !SharedConfig.isWaitingForPasscodeEnter) {
@@ -1432,7 +1427,8 @@ public class NotificationsController extends BaseController implements Notificat
                         }
                         pushDialogs.put(dialog_id, newCount);
                     }
-                    if (old_unread_count != total_unread_count || storiesUpdated) {
+                    // An unread forum still counts as one when another topic receives a message.
+                    if (old_unread_count != total_unread_count || storiesUpdated || (notifyCheck && !delayedPushMessages.isEmpty())) {
                         delayedPushMessages.clear();
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("NotificationsController processNewMessages: added branch: " + notifyCheck);
@@ -1453,10 +1449,18 @@ public class NotificationsController extends BaseController implements Notificat
             if (storiesUpdated) {
                 updateStoryPushesRunnable();
             }
-            if (countDownLatch != null) {
+        };
+        if (countDownLatch == null) {
+            notificationsQueue.postRunnable(processMessages);
+        } else if (!notificationsQueue.postRunnable(() -> {
+            try {
+                processMessages.run();
+            } finally {
                 countDownLatch.countDown();
             }
-        });
+        })) {
+            countDownLatch.countDown();
+        }
     }
 
     private void appendMessage(MessageObject messageObject) {
@@ -1583,7 +1587,7 @@ public class NotificationsController extends BaseController implements Notificat
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pushMessagesUpdated);
                 });
             }
-            if (old_unread_count != total_unread_count) {
+            if (old_unread_count != total_unread_count || (notifyCheck && !delayedPushMessages.isEmpty())) {
                 if (!notifyCheck) {
                     delayedPushMessages.clear();
                     showOrUpdateNotification(notifyCheck);
@@ -3514,23 +3518,29 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private void scheduleNotificationDelay(boolean onlineReason) {
+        if (delayedPushMessages.isEmpty()) {
+            return;
+        }
         if (ExteraConfig.getDisableNotificationDelay()) {
-            if (!delayedPushMessages.isEmpty()) {
-                showOrUpdateNotification(true);
-                delayedPushMessages.clear();
-            }
+            notificationsQueue.cancelRunnable(notificationDelayRunnable);
+            notificationDelayRunnable.run();
+            return;
+        }
+        // Coalesce bursts at the first message's deadline. Reposting on every
+        // update could otherwise silence a busy conversation indefinitely.
+        if (notificationDelayScheduled) {
             return;
         }
         try {
-            if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("delay notification start, onlineReason = " + onlineReason);
+            if (notificationDelayWakelock != null) {
+                notificationDelayWakelock.acquire(10000);
             }
-            notificationDelayWakelock.acquire(10000);
-            notificationsQueue.cancelRunnable(notificationDelayRunnable);
-            notificationsQueue.postRunnable(notificationDelayRunnable, (onlineReason ? 3 * 1000 : 1000));
+            notificationDelayScheduled = notificationsQueue.postRunnable(notificationDelayRunnable, onlineReason ? 3000 : 1000);
         } catch (Exception e) {
             FileLog.e(e);
-            showOrUpdateNotification(notifyCheck);
+        }
+        if (!notificationDelayScheduled) {
+            notificationDelayRunnable.run();
         }
     }
 
@@ -4012,6 +4022,10 @@ public class NotificationsController extends BaseController implements Notificat
                 FileLog.d("current channel for " + channelId + " = " + existingChannel);
             }
             if (existingChannel != null) {
+                // A blocked channel must retain its ID even when the in-app settings change.
+                if (existingChannel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                    return channelId;
+                }
                 if (!isSilent && !shouldOverwrite) {
                     int channelImportance = existingChannel.getImportance();
                     Uri channelSound = existingChannel.getSound();
@@ -4043,30 +4057,7 @@ public class NotificationsController extends BaseController implements Notificat
                         shouldOverwrite = true;
                     } else if (!newSettingsHash.equals(settings)) {
                         SharedPreferences.Editor editor = null;
-                        if (channelImportance == NotificationManager.IMPORTANCE_NONE) {
-                            editor = preferences.edit();
-                            if (isDefault) {
-                                if (!isInApp) {
-                                    if (type == TYPE_STORIES) {
-                                        editor.putBoolean("EnableAllStories", false);
-                                    } else if (type == TYPE_REACTIONS_MESSAGES) {
-                                        editor.putBoolean("EnableReactionsMessages", true);
-                                        editor.putBoolean("EnableReactionsStories", true);
-                                    } else {
-                                        editor.putInt(getGlobalNotificationsKey(type), Integer.MAX_VALUE);
-                                    }
-                                    updateServerNotificationsSettings(type);
-                                }
-                            } else {
-                                if (type == TYPE_STORIES) {
-                                    editor.putBoolean("stories_" + NotificationsController.getSharedPrefKey(dialogId, 0), false);
-                                } else {
-                                    editor.putInt("notify2_" + NotificationsController.getSharedPrefKey(dialogId, 0), 2);
-                                }
-                                updateServerNotificationsSettings(dialogId, 0, true);
-                            }
-                            edited = true;
-                        } else if (channelImportance != importance) {
+                        if (channelImportance != importance) {
                             if (!isInApp) {
                                 editor = preferences.edit();
                                 int priority;
@@ -4190,7 +4181,7 @@ public class NotificationsController extends BaseController implements Notificat
             }
             newSettingsHash = Utilities.MD5(newSettings.toString());
 
-            if (!isSilent && channelId != null && (shouldOverwrite || !settings.equals(newSettingsHash))) {
+            if (!isSilent && channelId != null && (shouldOverwrite || !TextUtils.equals(settings, newSettingsHash))) {
                 try {
                     systemNotificationManager.deleteNotificationChannel(channelId);
                 } catch (Exception e) {

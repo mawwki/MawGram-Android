@@ -126,6 +126,7 @@ public class FeaturedStickerSetCell extends FrameLayout implements Theme.Colorab
     }
 
     public void setStickersSet(TLRPC.StickerSetCovered set, boolean divider, boolean unread) {
+        imageView.getImageReceiver().setAllowCustomAvatarShape(false);
         boolean sameSet = set == stickersSet && wasLayout;
         needDivider = divider;
         stickersSet = set;

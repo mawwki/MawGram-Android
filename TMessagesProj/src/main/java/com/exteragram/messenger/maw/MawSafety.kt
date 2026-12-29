@@ -1,12 +1,11 @@
 package com.exteragram.messenger.maw
 
+import org.telegram.messenger.LocaleController
+import org.telegram.messenger.R
+import java.net.IDN
 import java.net.URI
 
-/**
- * 1:1 port of Telegram/SourceFiles/extera/exd_safety.h & exd_safety.cpp.
- * Paste Guard (56 secret/API-key/token/private-key patterns + keyword-value + high-entropy detector)
- * and Link Hint (mismatched display URL vs actual target URL / suspicious homoglyphs).
- */
+/** Local checks for the composer and link previews. No network or persistent state. */
 object MawSafety {
 
     private val secretPatterns: List<Regex> by lazy {
@@ -68,15 +67,15 @@ object MawSafety {
             Regex("""-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----"""),
             Regex("""\b(?:0x)?[a-fA-F0-9]{64}\b"""),
             Regex("""\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|ftp|sftp|ssh|smtp)://[^\s:/@]+:[^\s@/]+@""", RegexOption.IGNORE_CASE),
-            Regex("""\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+:[^\s:]{4,}""", RegexOption.IGNORE_CASE)
+            Regex("""\b[\w.+-]{1,128}@[\w-]+(?:\.[\w-]+){1,20}:[^\s:]{4,}""", RegexOption.IGNORE_CASE)
         )
     }
 
-    private val urlRegex = Regex("""(?:https?://|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/\S*""", RegexOption.IGNORE_CASE)
+    private val urlRegex = Regex("""(?:https?://|www\.)\S+|\b(?:[\w-]{1,63}\.){1,20}[a-z]{2,}/\S*""", RegexOption.IGNORE_CASE)
     private val randomWordRegex = Regex("""[A-Za-z0-9_+/=-]{20,}""")
     private val hexOnlyRegex = Regex("""^(?:[0-9a-f]+|[0-9A-F]+)$""")
     private val keywordAssignRegex = Regex(
-        """(?:api[_ -]?key|apikey|api[_ -]?secret|secret[_ -]?key|client[_ -]?secret|access[_ -]?key|access[_ -]?token|auth[_ -]?token|bearer|bot[_ -]?token|refresh[_ -]?token|private[_ -]?key|token|secret|password|passwd|passcode|pwd|cvv|cvc|seed|mnemonic|пароль|токен|секрет|сид)\s*[:=]\s*([^\s"'`,;]{4,})""",
+        """\b(?:api[_ -]?key|apikey|api[_ -]?secret|secret[_ -]?key|client[_ -]?secret|access[_ -]?key|access[_ -]?token|auth[_ -]?token|bearer|bot[_ -]?token|refresh[_ -]?token|private[_ -]?key|token|secret|password|passwd|passcode|pwd|pin|cvv|cvc|seed|mnemonic|пароль|пин(?:-?код)?|код доступа|токен|секрет|сид)\s*[:=]\s*["'«]?([^\s"'`,;]{4,})""",
         RegexOption.IGNORE_CASE
     )
 
@@ -92,10 +91,9 @@ object MawSafety {
         for (re in secretPatterns) {
             if (re.containsMatchIn(text)) return true
         }
-        val kwMatch = keywordAssignRegex.find(text)
-        if (kwMatch != null) {
-            val v = kwMatch.groupValues[1]
-            if (v.length >= 4 && charClasses(v) >= 2) return true
+        for (match in keywordAssignRegex.findAll(text)) {
+            val value = match.groupValues[1].trimEnd('»', '.', ')')
+            if (value.length >= 4 && (value.all(Char::isDigit) || charClasses(value) >= 2)) return true
         }
         val withoutUrls = urlRegex.replace(text, " ")
         for (m in randomWordRegex.findAll(withoutUrls)) {
@@ -129,28 +127,67 @@ object MawSafety {
         return u + l + d + o
     }
 
-    /**
-     * Checks if visible link text looks like a domain different from the actual target URL,
-     * or if the URL uses punycode/IDN spoofing. Returns warning message or empty string.
-     */
+    private data class Host(val ascii: String, val international: Boolean)
+
+    private fun hasHiddenChars(value: String) = value.any {
+        it.isISOControl() || it.category == CharCategory.FORMAT || it == '\\'
+    }
+
+    // URI.host may be null for Unicode. Only examine the authority, never echo the path,
+    // credentials, query or fragment. IDN conversion is local and does not resolve DNS.
+    private fun parseHost(value: String): Host? {
+        val address = when {
+            value.startsWith("https://", true) || value.startsWith("http://", true) -> value.substringAfter("://")
+            else -> value.removePrefix("//")
+        }
+        val end = address.indexOfAny(charArrayOf('/', '?', '#'))
+        val authority = if (end < 0) address else address.substring(0, end)
+        if (authority.isEmpty() || authority.length > 1024 || '@' in authority || '%' in authority ||
+            hasHiddenChars(authority) || authority.any(Char::isWhitespace)) return null
+        return try {
+            if (authority.startsWith('[')) {
+                val ip = URI("https://" + authority)
+                if (ip.port > 65535) return null
+                return Host(ip.host?.lowercase() ?: return null, false)
+            }
+            if (':' in authority && authority.substringAfter(':').toIntOrNull() !in 0..65535) return null
+            val raw = authority.substringBefore(':')
+            val ascii = IDN.toASCII(raw, IDN.USE_STD3_ASCII_RULES).lowercase().removeSuffix(".").removePrefix("www.")
+            if (ascii.isEmpty() || ascii.length > 253) return null
+            val labels = ascii.split('.')
+            if (labels.any { it.isEmpty() || it.startsWith("xn--") && IDN.toUnicode(it) == it }) return null
+            Host(ascii, raw.any { it.code > 127 } || labels.any { it.startsWith("xn--") })
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: java.net.URISyntaxException) {
+            null
+        }
+    }
+
     @JvmStatic
     fun linkWarning(displayText: String?, url: String?): String {
         if (!linkHintEnabled() || url.isNullOrBlank()) return ""
-        return try {
-            val targetHost = URI(url).host?.lowercase()?.removePrefix("www.") ?: return ""
-            if (targetHost.contains("xn--")) {
-                return "Подозрительный IDN-домен (punycode): $targetHost"
-            }
-            if (!displayText.isNullOrBlank() && displayText.contains('.') && !displayText.contains(' ')) {
-                val shown = if (displayText.contains("://")) displayText else "https://$displayText"
-                val shownHost = URI(shown).host?.lowercase()?.removePrefix("www.")
-                if (!shownHost.isNullOrEmpty() && shownHost != targetHost && !targetHost.endsWith(".$shownHost")) {
-                    return "Подмена ссылки: текст «$shownHost» ведёт на «$targetHost»"
-                }
-            }
-            ""
-        } catch (_: Throwable) {
-            ""
+        val target = url.trim()
+        val web = target.startsWith("https://", true) || target.startsWith("http://", true) || target.startsWith("//")
+        if (!web) {
+            val prefix = target.substringBefore('/').substringBefore('?').substringBefore('#')
+            if (prefix.none { it in ".。．｡" } || '@' in prefix) return ""
         }
+        val shown = displayText?.trim().orEmpty()
+        val shownDomain = shown.isNotEmpty() && !shown.any(Char::isWhitespace) && shown.any { it in ".。．｡" }
+        if (hasHiddenChars(target) || shownDomain && hasHiddenChars(shown)) {
+            return LocaleController.getString(R.string.MawLinkObscured)
+        }
+        val actual = parseHost(target) ?: return LocaleController.getString(R.string.MawLinkObscured)
+        if (actual.international) {
+            return LocaleController.formatString(R.string.MawLinkInternational, actual.ascii)
+        }
+        if (shownDomain) {
+            val display = parseHost(shown)
+            if (display != null && display.ascii != actual.ascii && !actual.ascii.endsWith("." + display.ascii)) {
+                return LocaleController.formatString(R.string.MawLinkMismatch, display.ascii, actual.ascii)
+            }
+        }
+        return ""
     }
 }

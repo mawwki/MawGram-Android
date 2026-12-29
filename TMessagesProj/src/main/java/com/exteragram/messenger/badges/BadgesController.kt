@@ -183,7 +183,15 @@ object BadgesController {
         return apiBadgeSource.canChangeBadge(id)
     }
 
-    fun updateBadge(badge: BadgeDTO?, callback: Consumer<String?>) {
+    fun updateBadge(badge: BadgeDTO?, callback: Consumer<String?>) =
+        updateBadge(UserConfig.selectedAccount, badge, callback)
+
+    fun updateBadge(account: Int, badge: BadgeDTO?, callback: Consumer<String?>) {
+        val owner = UserConfig.getInstance(account).getClientUserId()
+        if (owner <= 0L) {
+            callback.accept(null)
+            return
+        }
         val query = if (badge != null) {
             val text = badge.text
             if (text.isNullOrEmpty()) {
@@ -196,10 +204,22 @@ object BadgesController {
             return
         }
 
-        ChatUtils.getInstance(UserConfig.selectedAccount).sendBotRequest(query, false) { response ->
+        // Switching accounts while the bot replies must never write the new user's badge.
+        ChatUtils.getInstance(account).sendBotRequest(query, false) { response ->
             if ("ok" == response) {
                 scope.launch {
-                    apiBadgeSource.updateLocalBadge(UserConfig.getInstance(UserConfig.selectedAccount).clientUserId, badge)
+                    if (UserConfig.getInstance(account).getClientUserId() != owner) {
+                        callback.accept(null)
+                        return@launch
+                    }
+                    try {
+                        apiBadgeSource.updateLocalBadge(owner, badge)
+                    } catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        org.telegram.messenger.FileLog.e(error)
+                        callback.accept(null)
+                        return@launch
+                    }
                     callback.accept(response)
                 }
             } else {

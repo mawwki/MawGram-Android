@@ -40,10 +40,17 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.RecyclerView
+import com.exteragram.messenger.ai.AiController
+import com.exteragram.messenger.ai.ui.activities.MawAiChatActivity
+import com.exteragram.messenger.maw.MawSafety
+import com.exteragram.messenger.plugins.MawPluginReview
 import com.exteragram.messenger.badges.BadgesController
 import com.exteragram.messenger.components.CheckBoxRow
 import com.exteragram.messenger.editor
 import com.exteragram.messenger.getSectionRadiusDp
+import com.exteragram.messenger.maw.MawBlockedFiles
+import com.exteragram.messenger.plugins.MawGuardPolicy
+import com.exteragram.messenger.plugins.MawPluginGuard
 import com.exteragram.messenger.plugins.Plugin
 import com.exteragram.messenger.plugins.PluginsConstants
 import com.exteragram.messenger.plugins.PluginsController
@@ -136,7 +143,9 @@ class InstallPluginBottomSheet(
     private var enableAfterInstallRow: View? = null
     private var riskAcknowledged = false
 
-    private var analysisRunning = pluginsStaticAnalysis
+    private var reviewAvailable = false
+    private var analysisRunning = pluginsStaticAnalysis || MawPluginGuard.required()
+    private var guardScan: MawGuardPolicy.Scan? = null
     private var analysisTask: PluginAnalyzer.Task? = null
     private var analysisSnapshot: File? = null
     private var analysisSha256: String? = null
@@ -205,6 +214,14 @@ class InstallPluginBottomSheet(
         }
         recyclerListView.setOnItemClickListener { _, position ->
             val item = adapter?.getItem(position - 1) ?: return@setOnItemClickListener
+            if (item.id == R.string.MawReviewPlugin) {
+                confirmReview()
+                return@setOnItemClickListener
+            }
+            if (item.id == R.string.MawGuardBlockFile) {
+                confirmBlockFile()
+                return@setOnItemClickListener
+            }
             val url = item.object2 as? String ?: return@setOnItemClickListener
             Browser.openUrl(context, url)
         }
@@ -283,7 +300,7 @@ class InstallPluginBottomSheet(
             }
         })
 
-        if (pluginsStaticAnalysis) {
+        if (analysisRunning) {
             startAnalysis()
         } else {
             analysisSection.setDisabled()
@@ -347,6 +364,12 @@ class InstallPluginBottomSheet(
         if (analysisSection.isVisible) {
             addSectionGap(items)
             analysisSection.fill(items)
+            if (reviewAvailable) {
+                items.add(UItem.asButton(R.string.MawReviewPlugin, LocaleController.getString(R.string.MawReviewPlugin), null))
+            }
+            if (analysisSha256?.let { it !in MawBlockedFiles.hashes() } == true) {
+                items.add(UItem.asButton(R.string.MawGuardBlockFile, LocaleController.getString(R.string.MawGuardBlockFile), null))
+            }
         }
 
         if (errorText != null) {
@@ -439,19 +462,73 @@ class InstallPluginBottomSheet(
         enableAfterInstallRow?.visibility = View.VISIBLE
     }
 
+    private fun confirmReview() {
+        val snapshot = analysisSnapshot ?: return
+        val hash = analysisSha256 ?: return
+        if (!reviewAvailable || installing || dismissed || analysisRunning) return
+        val account = fragment.currentAccount
+        val owner = UserConfig.getInstance(account).clientUserId
+        val title = LocaleController.getString(R.string.MawReviewPlugin)
+        if (!AiController.canUseAI()) {
+            showError(LocaleController.getString(R.string.MawAiChatSetup))
+            return
+        }
+        AlertDialog.Builder(context, resourcesProvider)
+            .setTitle(title)
+            .setMessage(LocaleController.getString(R.string.MawReviewExplain))
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+            .setPositiveButton(LocaleController.getString(R.string.MawReviewOpen)) { _, _ ->
+                Utilities.globalQueue.postRunnable {
+                    val source = MawPluginReview.source(snapshot, hash)?.takeUnless { MawSafety.looksLikeSecret(it) }
+                    AndroidUtilities.runOnUIThread {
+                        if (dismissed || installing || analysisRunning || !reviewAvailable || hash != analysisSha256 ||
+                            fragment.currentAccount != account || owner == 0L || UserConfig.getInstance(account).clientUserId != owner ||
+                            fragment.parentActivity == null) return@runOnUIThread
+                        if (source == null) {
+                            showError(LocaleController.getString(R.string.MawReviewUnavailable))
+                        } else {
+                            val draft = LocaleController.getString(R.string.MawReviewPrompt) + "\n\n" + source
+                            val chat = MawAiChatActivity(draft).also { it.setCurrentAccount(account) }
+                            dismiss()
+                            fragment.presentFragment(chat)
+                        }
+                    }
+                }
+            }.create().show()
+    }
+
+    private fun confirmBlockFile() {
+        val hash = analysisSha256 ?: return
+        if (installing || dismissed || analysisRunning) return
+        val title = LocaleController.getString(R.string.MawGuardBlockFile)
+        AlertDialog.Builder(context, resourcesProvider)
+            .setTitle(title)
+            .setMessage(LocaleController.getString(R.string.MawGuardHashIntro) + "\n\nSHA-256\n" + hash)
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+            .setPositiveButton(title) { _, _ ->
+                if (!installing && !dismissed && hash == analysisSha256) {
+                    MawBlockedFiles.setBlocked(hash, true)
+                    dismiss()
+                }
+            }.create().show()
+    }
+
     private fun startAnalysis() {
         val installedPath = if (isUpdate) PluginsController.getInstance().getPluginPath(plugin.getId()) else null
         val request = PluginAnalyzer.Request(
             filePath = params.filePath,
             name = File(params.filePath).name,
             previousPath = installedPath,
-            useCache = params.trusted,
+            useCache = params.trusted && !MawPluginGuard.required(),
         )
         analysisTask = PluginAnalyzer.analyze(request) { result ->
             analysisTask = null
             analysisRunning = false
             analysisSnapshot = result.snapshot
             analysisSha256 = result.sha256
+            guardScan = if (MawPluginGuard.required()) MawPluginGuard.scan(result) else null
+            reviewAvailable = result.status == PluginAnalyzer.STATUS_DONE && result.sha256 != null &&
+                result.report?.subjectHash == result.sha256 && result.snapshot?.extension.equals("plugin", true)
             analysisSection.setResult(result)
         }
     }
@@ -473,7 +550,7 @@ class InstallPluginBottomSheet(
             applyButtonState(true)
             onInstallClick()
         }
-        if (needsRiskAcknowledgement() && !blocked) {
+        if (needsRiskAcknowledgement() && !blocked && MawPluginGuard.rejection(guardScan) == null) {
             if (analysisSection.hasReport) {
                 analysisSection.openReport(fragment, confirmTitle, acknowledge)
             } else {
@@ -533,6 +610,27 @@ class InstallPluginBottomSheet(
             setOnClickListener(null)
             isClickable = false
             isFocusable = false
+            return@run
+        }
+        val rejection = MawPluginGuard.rejection(guardScan)
+        enableAfterInstallRow?.visibility = if (blocked || rejection != null) View.GONE else View.VISIBLE
+        if (rejection != null) {
+            setDangerColors(resourcesProvider)
+            setText(LocaleController.getString(R.string.MawGuardBlocked), animated)
+            setSubText(LocaleController.getString(R.string.MawGuardWhy), animated)
+            isFocusable = true
+            setOnClickListener {
+                AlertDialog.Builder(context, resourcesProvider).apply {
+                    setTitle(LocaleController.getString(R.string.MawGuardBlocked))
+                    setMessage(rejection)
+                    if (analysisSection.hasReport) {
+                        setPositiveButton(LocaleController.getString(R.string.PluginAnalysisViewReport)) { _, _ ->
+                            analysisSection.openReport(fragment, null, null)
+                        }
+                    }
+                    setNegativeButton(LocaleController.getString(R.string.Close), null)
+                }.create().show()
+            }
             return@run
         }
         if (needsRiskAcknowledgement()) {
@@ -615,7 +713,7 @@ class InstallPluginBottomSheet(
             if (customIcon != null) {
                 imageView.setImageDrawable(customIcon)
             } else {
-                MediaDataController.getInstance(UserConfig.selectedAccount)
+                MediaDataController.getInstance(currentAccount)
                     .setPlaceholderImageByIndex(
                         imageView,
                         plugin.getPack(),
@@ -1162,7 +1260,8 @@ class InstallPluginBottomSheet(
             }
             return
         }
-        if (analysisRunning || needsRiskAcknowledgement()) {
+        if (blocked || dismissed || analysisRunning || MawPluginGuard.rejection(guardScan) != null || needsRiskAcknowledgement()) {
+            applyButtonState(true)
             return
         }
 
@@ -1217,12 +1316,22 @@ class InstallPluginBottomSheet(
         analysisSnapshot?.delete()
         analysisSnapshot = null
         analysisSha256 = null
+        guardScan = null
         analysisRunning = true
+        reviewAvailable = false
         analysisSection.setRunning()
         startAnalysis()
     }
 
     private fun install(engine: PluginsController.PluginsEngine, installPath: String) {
+        // Re-evaluate after the asynchronous hash check, immediately before invoking the engine.
+        val approved = MawPluginGuard.authorize(guardScan, installPath, plugin.getId()) {
+            dispatchInstall(engine, installPath)
+        }
+        if (!approved) restartAnalysis()
+    }
+
+    private fun dispatchInstall(engine: PluginsController.PluginsEngine, installPath: String) {
         engine.loadPluginFromFile(installPath, plugin, { loadError ->
             AndroidUtilities.runOnUIThread {
                 delayedLoadingRunnable?.let(AndroidUtilities::cancelRunOnUIThread)
@@ -1311,7 +1420,7 @@ class InstallPluginBottomSheet(
 
             AndroidUtilities.runOnUIThread(fallbackRunnable, 300)
 
-            MediaDataController.getInstance(UserConfig.selectedAccount)
+            MediaDataController.getInstance(currentAccount)
                 .getStickerSet(inputStickerSet, 0, true) { set ->
                     AndroidUtilities.runOnUIThread {
                         if (bulletinHasBeenShown.get()) {

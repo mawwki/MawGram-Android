@@ -229,6 +229,7 @@ class MawMd3ToggleView(context: Context) : View(context) {
  * - Translucent right track + 4dp stop dot at the right edge
  */
 class MawMd3SliderView(context: Context) : View(context) {
+    private fun horizontalInset() = dpf2(6f)
 
     var minValue: Int = 0
     var maxValue: Int = 100
@@ -257,7 +258,7 @@ class MawMd3SliderView(context: Context) : View(context) {
     }
 
     private fun updateFromX(x: Float, fromUser: Boolean) {
-        val pad = dpf2(8f)
+        val pad = horizontalInset()
         val usable = (width - pad * 2f).coerceAtLeast(1f)
         val frac = ((x - pad) / usable).coerceIn(0f, 1f)
         val next = (minValue + frac * (maxValue - minValue)).roundToInt().coerceIn(minValue, maxValue)
@@ -274,6 +275,7 @@ class MawMd3SliderView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 dragging = true
+                invalidate()
                 updateFromX(event.x, true)
                 return true
             }
@@ -284,6 +286,7 @@ class MawMd3SliderView(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (dragging) {
                     dragging = false
+                    invalidate()
                     updateFromX(event.x, true)
                     onDragFinished?.invoke(value)
                 }
@@ -303,7 +306,7 @@ class MawMd3SliderView(context: Context) : View(context) {
         val pal = MawPalette.compute(MawGlass.accentColor(), dark)
         val accent = if (MawGlass.baseMd3Mode()) MawGlass.accentColor() else pal.primary
 
-        val pad = dpf2(6f)
+        val pad = horizontalInset()
         val trackH = dpf2(13f)
         val trackTop = (h - trackH) * 0.5f
         val trackBottom = trackTop + trackH

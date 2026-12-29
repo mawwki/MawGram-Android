@@ -63,7 +63,7 @@ class PluginEditTextCell(
     init {
         layoutParams =
             RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider))
+        // The list draws the section surface, including its rounded end caps.
         editText.addTextChangedListener(saveTextWatcher)
     }
 
@@ -122,7 +122,7 @@ class PluginEditTextCell(
 
     @JvmOverloads
     fun bind(pluginId: String, setting: EditTextSetting, hint: CharSequence? = setting.hint) {
-        val isSameKey = currentSetting != null && TextUtils.equals(currentSetting?.key, setting.key)
+        val isSameKey = this.pluginId == pluginId && currentSetting != null && currentSetting?.key == setting.key
 
         if (!isSameKey) {
             flushPendingSave()
@@ -132,6 +132,15 @@ class PluginEditTextCell(
         currentSetting = setting
 
         setWatchersEnabled(false)
+        try {
+            bindEditor(pluginId, setting, hint, isSameKey)
+        } finally {
+            setWatchersEnabled(true)
+        }
+    }
+
+    private fun bindEditor(pluginId: String, setting: EditTextSetting, hint: CharSequence?, isSameKey: Boolean) {
+        editText.hint = hint ?: setting.hint.orEmpty()
         setMultiline(setting.multiline)
 
         val newInputType =
@@ -145,11 +154,13 @@ class PluginEditTextCell(
             editText.inputType = newInputType
         }
 
-        if (setting.maxLength > 0) {
-            setShowLimitWhenNear(setting.maxLength / minOf(setting.maxLength, 4))
-        } else {
-            setShowLimitWhenNear(-1)
+        editText.maxLines = if (setting.multiline) 5 else 1
+        setMaxLength(if (setting.maxLength > 0) setting.maxLength else -1)
+        val padding = AndroidUtilities.dp(if (setting.maxLength > 0) 63f else 21f)
+        if (editText.paddingRight != padding) {
+            editText.setPadding(editText.paddingLeft, editText.paddingTop, padding, editText.paddingBottom)
         }
+        setShowLimitWhenNear(if (setting.maxLength > 0) maxOf(1, setting.maxLength / 4) else -1)
 
         val filters = ArrayList<InputFilter>()
         createInputFilter(setting.mask)?.let(filters::add)
@@ -162,22 +173,12 @@ class PluginEditTextCell(
             emptyArray()
         }
 
+        // A translation or a list refresh can arrive inside the debounce interval.
+        if (isSameKey && (editText.hasFocus() || pendingSaveRunnable != null)) return
         val storedValue = PluginsController.getInstance()
-            .getPluginSettingString(pluginId, setting.key, setting.defaultValue)
-        val currentValue = editText.text.toString()
-
-        if (!TextUtils.equals(storedValue, currentValue)) {
-            if (editText.hasFocus() && isSameKey) {
-                setWatchersEnabled(true)
-                return
-            }
-            setText(storedValue)
-        }
-        valueToSave = storedValue
-
-        (hint ?: setting.hint)?.let { editText.hint = it }
-
-        setWatchersEnabled(true)
+            .getPluginSettingString(pluginId, setting.key, setting.defaultValue).orEmpty()
+        if (!TextUtils.equals(storedValue, editText.text)) setText(storedValue)
+        valueToSave = editText.text.toString()
     }
 
     private fun setWatchersEnabled(enabled: Boolean) {

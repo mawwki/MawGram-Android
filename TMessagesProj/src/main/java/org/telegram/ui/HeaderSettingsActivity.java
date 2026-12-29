@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
@@ -38,6 +39,19 @@ public class HeaderSettingsActivity extends UniversalFragment {
         fragmentView = super.createView(context);
         listView.setSections();
         listView.setSectionsDrawBackground(true);
+        MawNativeSettings.HEADER.bind(this, listView, rows -> {
+            for (int i = 0; i < listView.adapter.getItemCount(); i++) {
+                UItem item = listView.adapter.getItem(i);
+                if (item == null) continue;
+                switch (item.id) {
+                    case ID_COLOR_GLASS -> rows.add(i, "glass");
+                    case ID_COLOR_ACCENT -> rows.add(i, "accent");
+                    case ID_SHAPE_ICON -> rows.add(i, "icon");
+                    case ID_SHAPE_TEXT -> rows.add(i, "text");
+                    case ID_PREVIEW_CHANGES -> rows.add(i, "preview");
+                }
+            }
+        });
         createPreviewButton();
         return fragmentView;
     }

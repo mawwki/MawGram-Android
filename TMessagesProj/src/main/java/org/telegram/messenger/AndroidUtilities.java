@@ -152,6 +152,7 @@ import com.google.android.gms.tasks.Task;
 
 import com.exteragram.messenger.DividerStyle;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawConfig;
 import com.exteragram.messenger.pdf.ui.PdfViewerActivity;
 import com.exteragram.messenger.proxy.ProxyController;
 import com.exteragram.messenger.utils.ui.FontUtils;
@@ -321,6 +322,31 @@ public class AndroidUtilities {
     public static int leftBaseline;
     public static boolean usingHardwareInput;
     public static boolean isInMultiwindow;
+
+    private static int roundVideoDiameter(int side, int available, int choice) {
+        int standard = (int) (side * 0.6f);
+        int max = Math.max(1, available);
+        if (choice == 1) {
+            return Math.min(max, standard + Math.max(0, max - standard) / 2);
+        }
+        return choice == 2 ? max : Math.min(max, standard);
+    }
+
+    public static void updateRoundMessageSize() {
+        boolean tablet = isTablet();
+        int side = tablet ? getMinTabletSide() : Math.min(displaySize.x, displaySize.y);
+        if (side <= 0) {
+            return;
+        }
+        roundPlayingMessageSize = Math.max(1, side - dp(28));
+        int sideMenuWidth = tablet ? side - dp(64) : Math.min(displaySize.x - dp(64), displaySize.y);
+        roundSidePlayingMessageSize = Math.max(1, sideMenuWidth - dp(28));
+        // Leave room for the avatar and actions. Playback must never shrink a circle.
+        int available = Math.min(roundSidePlayingMessageSize, roundPlayingMessageSize(false, true));
+        int choice = ApplicationLoader.applicationContext == null ? 0 : MawConfig.intValue("exd_round_size");
+        roundMessageSize = roundVideoDiameter(side, available, choice);
+        roundMessageInset = dp(2);
+    }
 
     public static int roundPlayingMessageSize(boolean withSidemenu, boolean compact) {
         if (withSidemenu) {
@@ -2916,18 +2942,7 @@ public class AndroidUtilities {
                     displaySize.y = newSize;
                 }
             }
-            if (roundMessageSize == 0) {
-                if (AndroidUtilities.isTablet()) {
-                    roundMessageSize = (int) (getMinTabletSide() * 0.6f);
-                    roundPlayingMessageSize = (int) (getMinTabletSide() - dp(28));
-                    roundSidePlayingMessageSize = (int) (getMinTabletSide() - dp(28 + 64));
-                } else {
-                    roundMessageSize = (int) (Math.min(displaySize.x, displaySize.y) * 0.6f);
-                    roundPlayingMessageSize = (int) (Math.min(displaySize.x, displaySize.y) - dp(28));
-                    roundSidePlayingMessageSize = (int) (Math.min(displaySize.x - dp(64), displaySize.y) - dp(28));
-                }
-                roundMessageInset = dp(2);
-            }
+            updateRoundMessageSize();
             fillStatusBarHeight(context, true);
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("density = " + density + " display size = " + displaySize.x + " " + displaySize.y + " " + displayMetrics.xdpi + "x" + displayMetrics.ydpi + ", screen layout: " + configuration.screenLayout + ", statusbar height: " + statusBarHeight + ", navbar height: " + navigationBarHeight);

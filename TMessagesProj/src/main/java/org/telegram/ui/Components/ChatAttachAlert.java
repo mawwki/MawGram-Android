@@ -90,6 +90,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawMotion;
 import com.exteragram.messenger.components.TranslateBeforeSendWrapper;
 import com.exteragram.messenger.utils.system.SystemUtils;
 import com.exteragram.messenger.utils.text.LocaleUtils;
@@ -2271,7 +2272,12 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         selectedMenuItem.setAdditionalYOffset(dp(72));
         selectedMenuItem.setTranslationX(dp(1));
         ThemeBind.selectorBackground(selectedMenuItem, Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector), 6), null, ThemeBind.of(Theme.key_dialogButtonSelector), resourcesProvider);
-        selectedMenuItem.setOnClickListener(v -> selectedMenuItem.toggleSubMenu());
+        selectedMenuItem.setOnClickListener(v -> {
+            if (photoLayout != null) {
+                photoLayout.updateRoundVideoMenu();
+            }
+            selectedMenuItem.toggleSubMenu();
+        });
         setupSimpleSubMenu(selectedMenuItem);
 
         motionItem = new ActionBarMenuItem(context, null, 0, getThemedColor(Theme.key_dialogTextBlack), false, resourcesProvider);
@@ -4631,8 +4637,22 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         currentAttachLayout.applyCaption(getCommentView().getText());
     }
 
+    boolean allowsRoundVideo() {
+        return !buttonPressed && sendButtonEnabled && !animatorEphemeralMessageVisibility.getValue()
+                && currentAttachLayout == photoLayout && effectId == 0;
+    }
+
+    void sendRoundVideo(ChatAttachAlertPhotoLayout.RoundSelection round) {
+        sendPressed(true, 0, 0, 0, false, round);
+    }
+
     private boolean sendPressed(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia) {
-        if (buttonPressed) {
+        return sendPressed(notify, scheduleDate, scheduleRepeatPeriod, effectId, invertMedia, null);
+    }
+
+    private boolean sendPressed(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia,
+                                ChatAttachAlertPhotoLayout.RoundSelection round) {
+        if (buttonPressed || round != null && !round.readyToSend()) {
             return false;
         }
         if (baseFragment instanceof ChatActivity) {
@@ -4654,6 +4674,10 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             return true;
         } else {
             return AlertsCreator.ensurePaidMessageConfirmation(currentAccount, getDialogId(), (currentAttachLayout == null ? 1 : currentAttachLayout.getSelectedItemsCount()) + getAdditionalMessagesCount(), payStars -> {
+                if (round != null) {
+                    round.dispatch(payStars);
+                    return;
+                }
                 setButtonPressed(true);
                 delegate.didPressedButton(7, true, notify, scheduleDate, scheduleRepeatPeriod, effectId, invertMedia, false, payStars);
             });
@@ -5495,10 +5519,24 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
     private AnimatorSet buttonsAnimation;
 
     @Override
+    protected void appendOpenAnimator(boolean opening, ArrayList<Animator> animators) {
+        super.appendOpenAnimator(opening, animators);
+        if (opening && MawMotion.usesMaterialTransitions()) {
+            ATTACH_ALERT_PROGRESS.set(this, 0f);
+            animators.add(ObjectAnimator.ofFloat(this, ATTACH_ALERT_PROGRESS, 0f, 400f));
+            setNavBarAlpha(0f);
+            navigationBarAnimation.addUpdateListener(a -> setNavBarAlpha(a.getAnimatedFraction()));
+        }
+    }
+
+    @Override
     protected boolean onCustomOpenAnimation() {
         photoLayout.setTranslationX(0);
         mediaPreviewView.setAlpha(0);
         selectedView.setAlpha(1);
+        if (MawMotion.usesMaterialTransitions()) {
+            return false;
+        }
 
         int fromTranslationY = super.containerView.getMeasuredHeight();
         super.containerView.setTranslationY(fromTranslationY);

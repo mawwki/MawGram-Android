@@ -41,8 +41,9 @@ import org.telegram.ui.Components.LayoutHelper;
 
 public class MentionCell extends LinearLayout {
 
+    private final int currentAccount;
     private final BackupImageView imageView;
-    private final TextView nameTextView;
+    private final com.exteragram.messenger.maw.MawGiftLabel nameTextView;
     private final TextView usernameTextView;
     private final AvatarDrawable avatarDrawable;
     private final Theme.ResourcesProvider resourcesProvider;
@@ -50,7 +51,12 @@ public class MentionCell extends LinearLayout {
     private Drawable emojiDrawable;
 
     public MentionCell(Context context, Theme.ResourcesProvider resourcesProvider) {
+        this(context, resourcesProvider, UserConfig.selectedAccount);
+    }
+
+    public MentionCell(Context context, Theme.ResourcesProvider resourcesProvider, int account) {
         super(context);
+        currentAccount = account;
         this.resourcesProvider = resourcesProvider;
 
         setOrientation(HORIZONTAL);
@@ -59,10 +65,11 @@ public class MentionCell extends LinearLayout {
         avatarDrawable.setTextSize(dp(18));
 
         imageView = new BackupImageView(context);
+        imageView.getImageReceiver().setCurrentAccount(account);
         imageView.setRoundRadius(ExteraConfig.getAvatarCorners(28));
         addView(imageView, LayoutHelper.createLinear(28, 28, 8, 4, 0, 0));
 
-        nameTextView = new TextView(context) {
+        nameTextView = new com.exteragram.messenger.maw.MawGiftLabel(context) {
             @Override
             public void setText(CharSequence text, BufferType type) {
                 text = Emoji.replaceEmoji(text, getPaint().getFontMetricsInt(), false);
@@ -103,7 +110,8 @@ public class MentionCell extends LinearLayout {
             imageView.setImageDrawable(null);
             return;
         }
-        avatarDrawable.setInfo(user);
+        nameTextView.bindGift(currentAccount, user.id, dp(16));
+        avatarDrawable.setInfo(currentAccount, user);
         if (user.photo != null && user.photo.photo_small != null) {
             imageView.setForUserOrChat(user, avatarDrawable);
         } else {
@@ -144,7 +152,7 @@ public class MentionCell extends LinearLayout {
             imageView.setImageDrawable(null);
             return;
         }
-        avatarDrawable.setInfo(chat);
+        avatarDrawable.setInfo(currentAccount, chat);
         if (chat.photo != null && chat.photo.photo_small != null) {
             imageView.setForUserOrChat(chat, avatarDrawable);
         } else {
@@ -171,10 +179,11 @@ public class MentionCell extends LinearLayout {
     @Override
     public void invalidate() {
         super.invalidate();
-        nameTextView.invalidate();
+        if (nameTextView != null) nameTextView.invalidate();
     }
 
     public void resetEmojiSuggestion() {
+        nameTextView.bindGift(currentAccount, 0L, dp(16));
         nameTextView.setPadding(0, 0, 0, 0);
         if (emojiDrawable != null) {
             if (emojiDrawable instanceof AnimatedEmojiDrawable) {
@@ -186,6 +195,7 @@ public class MentionCell extends LinearLayout {
     }
 
     public void setEmojiSuggestion(MediaDataController.KeywordResult suggestion) {
+        nameTextView.bindGift(currentAccount, 0L, dp(16));
         imageView.setVisibility(INVISIBLE);
         usernameTextView.setVisibility(INVISIBLE);
         if (suggestion.emoji != null && suggestion.emoji.startsWith("animated_")) {
@@ -195,7 +205,7 @@ public class MentionCell extends LinearLayout {
                     emojiDrawable = null;
                 }
                 long documentId = Long.parseLong(suggestion.emoji.substring(9));
-                emojiDrawable = AnimatedEmojiDrawable.make(UserConfig.selectedAccount, AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, documentId);
+                emojiDrawable = AnimatedEmojiDrawable.make(currentAccount, AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, documentId);
                 if (attached) {
                     ((AnimatedEmojiDrawable) emojiDrawable).addView(this);
                 }
@@ -238,7 +248,7 @@ public class MentionCell extends LinearLayout {
         resetEmojiSuggestion();
         if (user != null) {
             imageView.setVisibility(VISIBLE);
-            avatarDrawable.setInfo(user);
+            avatarDrawable.setInfo(currentAccount, user);
             if (user.photo != null && user.photo.photo_small != null) {
                 imageView.setForUserOrChat(user, avatarDrawable);
             } else {

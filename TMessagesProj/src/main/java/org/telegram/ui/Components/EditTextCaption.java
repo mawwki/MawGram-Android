@@ -66,6 +66,8 @@ import org.telegram.ui.ActionBar.AlertDialogDecor;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.FloatingToolbar;
 import com.exteragram.messenger.maw.MawTypingAnimHelper;
+import com.exteragram.messenger.maw.MawConfig;
+import com.exteragram.messenger.maw.MawMargy;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.LaunchActivity;
@@ -102,6 +104,7 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
         void onSpansChanged();
     }
 
+    private boolean convertingMargy;
     private MawTypingAnimHelper mawTypingAnimHelper;
 
     public EditTextCaption(Context context, Theme.ResourcesProvider resourcesProvider) {
@@ -121,6 +124,14 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
 
             @Override
             public void afterTextChanged(Editable s) {
+                if (!convertingMargy && (TextUtils.indexOf(s, "[/") >= 0 || MawMargy.hasMarkers(s))) {
+                    convertingMargy = true;
+                    try {
+                        MawMargy.typed(s);
+                    } finally {
+                        convertingMargy = false;
+                    }
+                }
                 if (lineCount != getLineCount()) {
                     if (!isInitLineCount && getMeasuredWidth() > 0) {
                         onLineCountChanged(lineCount, getLineCount());
@@ -669,6 +680,9 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
     }
 
     public void makeSelectedRegular() {
+        int a = selectionStart >= 0 ? selectionStart : getSelectionStart();
+        int b = selectionEnd >= 0 ? selectionEnd : getSelectionEnd();
+        MawMargy.style(getText(), Math.min(a, b), Math.max(a, b), -1, 0);
         applyTextStyleToSelection(null);
     }
 
@@ -845,6 +859,7 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
         }
         try {
             super.onWindowFocusChanged(hasWindowFocus);
+            if (hasWindowFocus && MawMargy.animated(getText())) invalidate();
         } catch (Throwable e) {
             FileLog.e(e);
         }
@@ -929,7 +944,92 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
         }
     }
 
+    private void chooseMargyStyle() {
+        final int left = selectionStart >= 0 ? selectionStart : getSelectionStart();
+        final int right = selectionEnd >= 0 ? selectionEnd : getSelectionEnd();
+        selectionStart = selectionEnd = -1;
+        final int start = Math.min(left, right), end = Math.max(left, right);
+        if (start < 0 || start == end || end > length()) return;
+        // Save the range before the floating action mode removes the selection.
+        final String selected = getText().subSequence(start, end).toString();
+        final int[] kinds = {0, 0, 2, 2, 1, 5};
+        final int[] values = {157, 82, 0, MawMargy.GRADIENT, 8, 0};
+        final String[] labels = {
+            getString(R.string.MawMargyStyleBig), getString(R.string.MawMargyStyleSmall),
+            getString(R.string.MawMargyStyleRainbow), getString(R.string.MawMargyStyleGradient),
+            getString(R.string.MawMargyStyleDim),
+            getString(R.string.MawMargyStyleOutline), getString(R.string.FontSize)
+        };
+        java.util.function.BiConsumer<Integer, Integer> apply = (kind, value) -> {
+            Editable text = getText();
+            if (end > text.length() || !selected.contentEquals(text.subSequence(start, end))) return;
+            MawMargy.style(text, start, end, kind, value);
+            setSelection(start, end);
+            if (delegate != null) delegate.onSpansChanged();
+            invalidate();
+        };
+        Runnable show = () -> new AlertDialog.Builder(getContext(), resourcesProvider)
+            .setTitle(getString(R.string.MawMargyStyle))
+            .setItems(labels, (dialog, which) -> {
+                if (which < kinds.length) {
+                    apply.accept(kinds[which], values[which]);
+                    return;
+                }
+                android.widget.LinearLayout box = new android.widget.LinearLayout(getContext());
+                box.setOrientation(android.widget.LinearLayout.VERTICAL);
+                box.setPadding(dp(20), dp(4), dp(20), dp(4));
+                TextView sample = new TextView(getContext());
+                sample.setGravity(android.view.Gravity.CENTER);
+                sample.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
+                sample.setSingleLine(true);
+                sample.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                box.addView(sample, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 68));
+                android.widget.SeekBar slider = new android.widget.SeekBar(getContext());
+                TextView percent = new TextView(getContext());
+                percent.setGravity(android.view.Gravity.CENTER);
+                percent.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
+                box.addView(percent, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 32));
+                sample.setText(getString(R.string.MawMargySizePreview));
+                java.util.function.IntConsumer preview = value -> {
+                    percent.setText(value + "%");
+                    sample.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(1f, getTextSize() * value / 100f));
+                };
+                slider.setMax(199);
+                slider.setContentDescription(getString(R.string.FontSize));
+                slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                    @Override public void onProgressChanged(android.widget.SeekBar view, int n, boolean user) {
+                        preview.accept(n + 1);
+                    }
+                    @Override public void onStartTrackingTouch(android.widget.SeekBar view) {}
+                    @Override public void onStopTrackingTouch(android.widget.SeekBar view) {}
+                });
+                slider.setProgress(MawMargy.percentage(getText(), start, end) - 1);
+                preview.accept(slider.getProgress() + 1);
+                box.addView(slider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+                new AlertDialog.Builder(getContext(), resourcesProvider)
+                        .setTitle(getString(R.string.FontSize))
+                        .setView(box)
+                        .setPositiveButton(getString(R.string.Apply), (d, i) -> apply.accept(0, slider.getProgress() + 1))
+                        .setNegativeButton(getString(R.string.Cancel), null).show();
+            }).setNegativeButton(getString(R.string.Cancel), null).show();
+        if (MawConfig.boolValue("margy_markup")) {
+            show.run();
+        } else {
+            new AlertDialog.Builder(getContext(), resourcesProvider)
+                .setTitle(getString(R.string.MawMargyStyle))
+                .setMessage(getString(R.string.MawMargyStyleEnable))
+                .setPositiveButton(getString(R.string.Enable), (dialog, which) -> {
+                    MawConfig.setBool("margy_markup", true);
+                    show.run();
+                }).setNegativeButton(getString(R.string.Cancel), null).show();
+        }
+    }
+
     public boolean performMenuAction(int itemId) {
+        if (itemId == R.id.menu_maw_margy && !org.telegram.messenger.BuildVars.IS_LITE_VERSION) {
+            chooseMargyStyle();
+            return true;
+        }
         if (itemId == R.id.menu_regular) {
             makeSelectedRegular();
             return true;
@@ -1066,6 +1166,13 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
     }
 
     @Override
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if (!visible && mawTypingAnimHelper != null) mawTypingAnimHelper.resetEffects();
+        if (visible && MawMargy.animated(getText())) invalidate();
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         if (mawTypingAnimHelper != null) {
             mawTypingAnimHelper.detach();
@@ -1075,6 +1182,7 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
 
     @Override
     protected void onDraw(Canvas canvas) {
+        MawMargy.frame(this, getText(), null);
         if (quoteColor == themedQuoteColor) {
             // follow theme changes unless a custom quote color was set
             quoteColor = themedQuoteColor = Theme.getColor(Theme.key_chat_inQuote, resourcesProvider);
@@ -1130,6 +1238,9 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
         }
         if (hasSelection()) {
             infoCompat.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.menu_spoiler, LocaleController.getString(R.string.Spoiler)));
+            if (!org.telegram.messenger.BuildVars.IS_LITE_VERSION) {
+                infoCompat.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.menu_maw_margy, getString(R.string.MawMargyStyle)));
+            }
             infoCompat.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.menu_bold, LocaleController.getString(R.string.Bold)));
             infoCompat.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.menu_italic, LocaleController.getString(R.string.Italic)));
             infoCompat.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.menu_bold_italic, LocaleController.getString(R.string.BoldItalic)));

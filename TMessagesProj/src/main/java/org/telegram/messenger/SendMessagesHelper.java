@@ -10962,6 +10962,21 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (media.isEmpty()) {
             return;
         }
+        if (media.size() == 1 && media.get(0).videoEditedInfo instanceof MawRoundVideo) {
+            SendingMediaInfo item = media.get(0);
+            MawRoundVideo round = (MawRoundVideo) item.videoEditedInfo;
+            if (item.isVideo && !item.isLivePhoto && !item.canDeleteAfter && !item.hasMediaSpoilers && item.stars == 0
+                    && item.ttl == 0 && TextUtils.isEmpty(item.caption) && round.originalPath.equals(item.path)
+                    && round.account == accountInstance.getCurrentAccount() && round.thumb != null && round.needConvert()
+                    && !groupMedia && !forceDocument && editingMessageObject == null && pollToAddOptionMessageObject == null
+                    && pollSendParams == null && !forcedPollDoNotSendFinal && !DialogObject.isEncryptedDialog(dialogId)
+                    && mode == ChatActivity.MODE_DEFAULT && scheduleDate == 0 && scheduleRepeatPeriod == 0 && round.isUnchanged()) {
+                prepareSendingVideo(accountInstance, item.path, round, null, null, dialogId, replyToMsg, replyToTopMsg,
+                        storyItem, quote, null, 0, null, notify, scheduleDate, scheduleRepeatPeriod, false, false, null,
+                        sendMessageChatArguments, effectId, payStars, monoForumPeerId, suggestionParams, false);
+            }
+            return;
+        }
         for (int a = 0, N = media.size(); a < N; a++) {
             if (media.get(a).ttl > 0) {
                 groupMedia = false;
@@ -12209,6 +12224,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 long startTime = 0;
 
                 originalPath += temp.length() + "_" + temp.lastModified();
+                if (videoEditedInfo instanceof MawRoundVideo) {
+                    originalPath += "_maw_round_400";
+                }
                 if (videoEditedInfo != null) {
                     if (!isRound) {
                         originalPath += videoEditedInfo.estimatedDuration + "_" + videoEditedInfo.startTime + "_" + videoEditedInfo.endTime + (videoEditedInfo.muted ? "_m" : "");
@@ -12229,7 +12247,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     }
                 }
                 if (document == null) {
-                    if (videoEditedInfo != null && videoEditedInfo.notReadyYet) {
+                    if (videoEditedInfo instanceof MawRoundVideo) {
+                        // Use the confirmed square crop. The round-message cache blurs its copy in place.
+                        thumb = videoEditedInfo.thumb.copy(Bitmap.Config.ARGB_8888, true);
+                        if (thumb == null) {
+                            return;
+                        }
+                    } else if (videoEditedInfo != null && videoEditedInfo.notReadyYet) {
                         thumb = videoEditedInfo.thumb;
                     }
                     if (thumb == null) {

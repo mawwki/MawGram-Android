@@ -136,8 +136,19 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
     private boolean drawOfficialVerified;
     private boolean drawOfficialAfterStatus;
     private boolean drawMawBanned;
-    private boolean drawMawRoleIcon;
-    private Drawable mawRoleIconDrawable;
+    private final com.exteragram.messenger.maw.MawGiftBinding mawGift =
+            new com.exteragram.messenger.maw.MawGiftBinding(this, this::mawGiftChanged);
+
+    private void mawGiftChanged() {
+        if (getMeasuredWidth() > 0 && user != null) buildLayout();
+        invalidate();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && user != null) invalidate();
+    }
+
 
     private boolean showPremiumBlocked;
     private final AnimatedFloat premiumBlockedT = new AnimatedFloat(this, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -434,14 +445,12 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
     }
 
     /**
-     * MawGram badges in search results: official checkmark (for official accounts/channel), role icon or gift badge
-     * before the name, and the red prohibition mark for banned accounts — same rules as the chat list cells.
+     * MawGram badges in search results: official checkmark (for official accounts/channel), role before the name,
+     * supporter medal after it, and the red prohibition mark for banned accounts — same rules as the chat list cells.
      */
     private void updateMawBadges() {
         drawOfficialVerified = false;
         drawMawBanned = false;
-        drawMawRoleIcon = false;
-        mawRoleIconDrawable = null;
         if (savedMessages) {
             return;
         }
@@ -449,16 +458,11 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             if (!UserObject.isUserSelf(user)) {
                 try {
                     drawMawBanned = MawControlBadges.isBanned(user.id);
-                    // gift badge and role icon as one row: the gift never replaces or overlaps the role logo
-                    mawRoleIconDrawable = MawOfficialChannel.badgeRowDrawable(currentAccount, user.id, dp(20));
-                    drawMawRoleIcon = mawRoleIconDrawable != null;
                 } catch (Throwable t) {
                     FileLog.e(t);
                 }
             }
-            boolean baseVerified = user.verified || MawOfficialChannel.isOfficial(user);
-            drawOfficialVerified = baseVerified && !drawMawBanned && MawOfficialChannel.isOfficial(user);
-            drawCheck = baseVerified || drawMawBanned;
+            drawCheck = user.verified || drawMawBanned;
         } else if (chat != null) {
             boolean baseVerified = chat.verified;
             if (chat.monoforum) {
@@ -486,8 +490,6 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         drawOfficialVerified = false;
         drawOfficialAfterStatus = false;
         drawMawBanned = false;
-        drawMawRoleIcon = false;
-        mawRoleIconDrawable = null;
 
         if (encryptedChat != null) {
             drawNameLock = true;
@@ -672,37 +674,17 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             countLayout = null;
         }
 
-        if (!botVerificationDrawable.isEmpty()) {
-            if (LocaleController.isRTL) {
-                nameWidth -= botVerificationDrawable.getIntrinsicWidth();
-            } else {
-                nameLeft += botVerificationDrawable.getIntrinsicWidth();
-            }
-        }
-        if (!statusDrawable.isEmpty()) {
-            if (LocaleController.isRTL) {
-                // nameLeft += statusDrawable.getIntrinsicWidth();
-            } else {
-                nameWidth -= statusDrawable.getIntrinsicWidth();
-            }
-        }
+        mawGift.bind(currentAccount, user != null && !savedMessages ? user.id : 0L, dp(20));
+        int leading = botVerificationDrawable.isEmpty() ? 0 : botVerificationDrawable.getIntrinsicWidth() + dp(3);
+        leading += mawGift.leadingWidth();
+        int trailing = mawGift.width() + (statusDrawable.isEmpty() ? 0 : statusDrawable.getIntrinsicWidth());
         if (drawOfficialAfterStatus) {
             Drawable area = MawOfficialChannel.officialBadgeArea();
-            nameWidth -= (area != null ? area.getIntrinsicWidth() : dp(20)) + dp(2);
+            trailing += (area != null ? area.getIntrinsicWidth() : dp(20)) + dp(2);
         }
-        if (drawMawRoleIcon && mawRoleIconDrawable != null) {
-            int w = mawRoleIconDrawable.getIntrinsicWidth();
-            if (LocaleController.isRTL) {
-                nameWidth -= w;
-            } else {
-                nameLeft += w;
-            }
-        }
-
-        if (nameWidth < 0) {
-            nameWidth = 0;
-        }
-        CharSequence nameStringFinal = TextUtils.ellipsize(nameString, currentNamePaint, nameWidth - dp(12), TextUtils.TruncateAt.END);
+        nameLeft += LocaleController.isRTL ? trailing - mawGift.width() + mawGift.leadingWidth() : leading;
+        nameWidth = Math.max(1, nameWidth - leading - trailing);
+        CharSequence nameStringFinal = TextUtils.ellipsize(nameString, currentNamePaint, Math.max(0, nameWidth - dp(12)), TextUtils.TruncateAt.END);
         if (nameStringFinal != null) {
             nameStringFinal = Emoji.replaceEmoji(nameStringFinal, currentNamePaint.getFontMetricsInt(), false);
         }
@@ -966,6 +948,8 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             avatarImage.setImage(null, null, avatarDrawable, null, null, 0);
         }
 
+        avatarImage.setAllowCustomAvatarShape(avatarDrawable.getAvatarType() == AvatarDrawable.AVATAR_TYPE_NORMAL
+                && (user != null || chat != null && !chat.monoforum));
         int avatarSizeDp = callCellStyle ? 44 : rectangularAvatar ? 42 : 46;
         setAvatarRadius(ChatObject.isCommunity(chat)
                 ? ExteraConfig.getAvatarCorners(avatarSizeDp, false, AvatarCornerType.COMMUNITY)
@@ -1066,49 +1050,34 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             Theme.dialogs_lockDrawable.draw(canvas);
         }
 
-        if (nameLayout != null) {
-            int x;
-            if (drawMawRoleIcon && mawRoleIconDrawable != null) {
-                final int iconW = mawRoleIconDrawable.getIntrinsicWidth();
-                final int iconH = mawRoleIconDrawable.getIntrinsicHeight();
-                final int iconX;
-                if (LocaleController.isRTL) {
-                    iconX = (int) (nameLeft + nameLayout.getLineRight(0) + dp(6));
-                } else {
-                    iconX = nameLeft - dp(3) - iconW;
-                }
-                final int iconY = nameTop + (nameLayout.getHeight() - iconH) / 2;
-                mawRoleIconDrawable.setBounds(iconX, iconY, iconX + iconW, iconY + iconH);
+        if (nameLayout != null && nameLayout.getLineCount() > 0) {
+            final int left = nameLeft + (int) Math.floor(nameLayout.getLineLeft(0));
+            final int right = nameLeft + (int) Math.ceil(nameLayout.getLineRight(0));
+            final boolean rtl = LocaleController.isRTL;
+            final int center = nameTop + nameLayout.getHeight() / 2;
+            final int botSpace = botVerificationDrawable.isEmpty() ? 0 : botVerificationDrawable.getIntrinsicWidth() + dp(3);
+            Drawable mawRoleIconDrawable = mawGift.leading();
+            if (mawRoleIconDrawable != null) {
+                int roleX = left - mawGift.leadingWidth() - (rtl ? 0 : botSpace);
+                setDrawableBounds(mawRoleIconDrawable, roleX, center - mawRoleIconDrawable.getIntrinsicHeight() / 2);
                 mawRoleIconDrawable.draw(canvas);
             }
-            if (LocaleController.isRTL) {
-                x = (int) (nameLeft + nameLayout.getLineRight(0) + dp(6));
-            } else {
-                if (nameLayout.getLineLeft(0) == 0) {
-                    x = nameLeft - dp(3) - botVerificationDrawable.getIntrinsicWidth();
-                } else {
-                    float w = nameLayout.getLineWidth(0);
-                    x = (int) (nameLeft + nameWidth - Math.ceil(w) - dp(3) - botVerificationDrawable.getIntrinsicWidth());
-                }
+            if (botSpace != 0) {
+                setDrawableBounds(botVerificationDrawable, rtl ? right + dp(3) + mawGift.width() : left - botSpace, center - botVerificationDrawable.getIntrinsicHeight() / 2);
+                botVerificationDrawable.draw(canvas);
             }
-            setDrawableBounds(botVerificationDrawable, x, nameTop + (nameLayout.getHeight() - botVerificationDrawable.getIntrinsicHeight()) / 2f);
-            botVerificationDrawable.draw(canvas);
-
             canvas.save();
             canvas.translate(nameLeft, nameTop);
             nameLayout.draw(canvas);
             canvas.restore();
-
-            if (LocaleController.isRTL) {
-                if (nameLayout.getLineLeft(0) == 0) {
-                    x = nameLeft - dp(3) - statusDrawable.getIntrinsicWidth();
-                } else {
-                    float w = nameLayout.getLineWidth(0);
-                    x = (int) (nameLeft + nameWidth - Math.ceil(w) - dp(3) - statusDrawable.getIntrinsicWidth());
-                }
-            } else {
-                x = (int) (nameLeft + nameLayout.getLineRight(0) + dp(6));
+            mawGift.visible();
+            Drawable medal = mawGift.drawable();
+            if (medal != null) {
+                setDrawableBounds(medal, right + dp(3), center - medal.getIntrinsicHeight() / 2);
+                medal.draw(canvas);
             }
+            int x = rtl ? left - mawGift.leadingWidth() - dp(3) - statusDrawable.getIntrinsicWidth()
+                        : right + mawGift.width() + dp(6);
             setDrawableBounds(statusDrawable, x, nameTop + (nameLayout.getHeight() - statusDrawable.getIntrinsicHeight()) / 2f);
             statusDrawable.draw(canvas);
             if (drawOfficialAfterStatus) {
@@ -1261,6 +1230,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
     @Override
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
+        mawGift.describe(info);
         StringBuilder builder = new StringBuilder();
         if (nameLayout != null) {
             builder.append(nameLayout.getText());
@@ -1298,8 +1268,13 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         return onTouchEvent(ev);
     }
 
+    @Override public boolean performAccessibilityAction(int action, android.os.Bundle args) {
+        return mawGift.perform(action) || super.performAccessibilityAction(action, args);
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (mawGift.touch(event)) return true;
         if (openBot && onOpenButtonClick != null && user != null) {
             final boolean hit = openButtonRect.contains(event.getX(), event.getY());
             if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {

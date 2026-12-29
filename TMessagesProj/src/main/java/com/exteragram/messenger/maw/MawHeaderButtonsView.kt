@@ -18,15 +18,19 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.maw.ui.MawMainPreferencesActivity
+import com.exteragram.messenger.maw.ui.MawRailPanel
+import org.telegram.messenger.LocaleController.getString
 import com.exteragram.messenger.plugins.ui.PluginsActivity
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.AndroidUtilities.dpf2
+import org.telegram.messenger.BuildVars
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.ChatActivity
+import org.telegram.ui.Components.FragmentFloatingButton
 import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.DialogsActivity
 import org.telegram.ui.NotificationsSettingsActivity
@@ -37,8 +41,7 @@ import org.telegram.ui.SessionsActivity
  * top ActionBar right of the "MawGram" title (and left of Search / Menu).
  *
  * - Tap any button for instant action (Saved Messages, Ghost toggle, Plugins, QR Login, etc.)
- * - Long-press ANY button (or open from MawGram Settings -> "Кнопки в шапке") to add, remove,
- *   or reorder buttons with live instant updates!
+ * - Hold a button to edit the header. The optional navigation button can also open the radial menu.
  */
 class MawHeaderButtonsView(
     context: Context,
@@ -47,7 +50,7 @@ class MawHeaderButtonsView(
 
     data class ActionDef(
         val id: String,
-        val title: String,
+        val titleRes: Int,
         val iconRes: Int,
         val isToggle: Boolean = false
     )
@@ -59,12 +62,14 @@ class MawHeaderButtonsView(
     }
 
     private val listener = MawConfig.ChangeListener { key ->
-        if (key == CONFIG_KEY || key == "ayu_ghost" || key == "streamer_mode" || key == "maw_quick_bar_enabled" ||
+        if (key == CONFIG_KEY || key == "maw_rail_header" || key == "ayu_ghost" || key == "streamer_mode" || key == "maw_quick_bar_enabled" ||
             key.startsWith("maw_glass") || key == "maw_accent_color"
         ) {
             post { rebuild() }
         }
     }
+
+    private var hostVisibility = 1f
 
     init {
         isHorizontalScrollBarEnabled = false
@@ -98,27 +103,37 @@ class MawHeaderButtonsView(
         super.onDetachedFromWindow()
     }
 
+    // Rebuilding after a preference change must respect an open forum or search.
+    fun setHostVisibility(factor: Float) {
+        hostVisibility = factor.coerceIn(0f, 1f)
+        FragmentFloatingButton.setAnimatedVisibility(this, if (row.childCount > 0) hostVisibility else 0f)
+    }
+
     fun rebuild() {
         row.removeAllViews()
         val ids = activeButtonIds()
+        if (MawConfig.boolValue("maw_rail_header")) ids.add(0, "rail")
         if (ids.isEmpty()) {
-            visibility = GONE
+            setHostVisibility(hostVisibility)
             return
         }
-        visibility = VISIBLE
 
         val dark = MawGlass.isDarkTheme()
         val accent = MawGlass.accentColor()
+        val size = if (MawGlass.enabled()) 40 else 32
+        val iconSize = if (MawGlass.enabled()) 20 else 18
         val fgNormal = if (dark) Color.rgb(242, 240, 248) else Color.rgb(28, 26, 36)
 
         for (id in ids) {
-            val def = ALL_ACTIONS.firstOrNull { it.id == id } ?: continue
+            val def = if (id == "rail") ActionDef(id, R.string.MawRail, R.drawable.msg_customize)
+                else ALL_ACTIONS.firstOrNull { it.id == id } ?: continue
             val isOn = isActionActive(id)
 
             val btn = FrameLayout(context).apply {
-                contentDescription = def.title
+                contentDescription = getString(def.titleRes)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
+                    if (MawGlass.borderEnabled()) setStroke(dp(1f), MawGlass.RIM)
                     if (isOn) {
                         setColor(MawGlass.withAlpha(accent, if (dark) 190 else 215))
                     } else {
@@ -131,7 +146,11 @@ class MawHeaderButtonsView(
                 }
                 setOnLongClickListener {
                     MawBassSounds.play(MawBassSounds.Sound.OPEN)
-                    showEditorDialog(context)
+                    if (id == "rail" && MawConfig.boolValue("maw_radial_menu")) {
+                        MawRailPanel.showRadial(hostFragment)
+                    } else {
+                        showEditorDialog(context)
+                    }
                     true
                 }
             }
@@ -141,9 +160,10 @@ class MawHeaderButtonsView(
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 colorFilter = PorterDuffColorFilter(if (isOn) Color.WHITE else fgNormal, PorterDuff.Mode.SRC_IN)
             }
-            btn.addView(icon, LayoutHelper.createFrame(18, 18, Gravity.CENTER))
-            row.addView(btn, LayoutHelper.createLinear(32, 32, Gravity.CENTER_VERTICAL, 3, 0, 3, 0))
+            btn.addView(icon, LayoutHelper.createFrame(iconSize, iconSize, Gravity.CENTER))
+            row.addView(btn, LayoutHelper.createLinear(size, size, Gravity.CENTER_VERTICAL, 3, 0, 3, 0))
         }
+        setHostVisibility(hostVisibility)
     }
 
     private fun isActionActive(id: String): Boolean = when (id) {
@@ -155,47 +175,52 @@ class MawHeaderButtonsView(
 
     private fun executeAction(id: String) {
         val ctx = context
+        fun open(fragment: BaseFragment) {
+            fragment.setCurrentAccount(hostFragment.currentAccount)
+            hostFragment.presentFragment(fragment)
+        }
         try {
             when (id) {
+                "rail" -> MawRailPanel.show(hostFragment)
                 "ghost" -> {
                     val next = !MawConfig.boolValue("ayu_ghost")
                     MawConfig.setGhostAll(next)
-                    Toast.makeText(ctx, if (next) "Режим призрака ВКЛ" else "Режим призрака ВЫКЛ", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, getString(if (next) R.string.MawRailOn else R.string.MawRailOff), Toast.LENGTH_SHORT).show()
                     rebuild()
                 }
                 "saved" -> {
-                    val selfId = UserConfig.getInstance(UserConfig.selectedAccount).clientUserId
+                    val selfId = UserConfig.getInstance(hostFragment.currentAccount).clientUserId
                     val args = Bundle().apply { putLong("user_id", selfId) }
-                    hostFragment.presentFragment(ChatActivity(args))
+                    open(ChatActivity(args))
                 }
                 "plugins" -> {
-                    hostFragment.presentFragment(PluginsActivity())
+                    open(PluginsActivity())
                 }
                 "maw_settings" -> {
-                    hostFragment.presentFragment(MawMainPreferencesActivity())
+                    open(MawMainPreferencesActivity())
                 }
                 "qr" -> {
-                    hostFragment.presentFragment(SessionsActivity(0))
+                    open(SessionsActivity(0))
                 }
                 "notifications" -> {
-                    hostFragment.presentFragment(NotificationsSettingsActivity())
+                    open(NotificationsSettingsActivity())
                 }
                 "streamer" -> {
                     val next = !MawStreamer.active()
                     MawStreamer.setActive(next)
                     MawGlass.notifyStyleChanged()
-                    Toast.makeText(ctx, if (next) "Режим стримера ВКЛ" else "Режим стримера ВЫКЛ", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, getString(if (next) R.string.MawHeaderStreamOn else R.string.MawHeaderStreamOff), Toast.LENGTH_SHORT).show()
                     rebuild()
                 }
                 "quick_bar" -> {
                     val next = !MawQuickChatsBarView.isEnabledConfig()
                     MawConfig.setBool("maw_quick_bar_enabled", next)
-                    Toast.makeText(ctx, if (next) "Быстрые чаты показаны" else "Быстрые чаты скрыты", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, getString(if (next) R.string.MawHeaderQuickOn else R.string.MawHeaderQuickOff), Toast.LENGTH_SHORT).show()
                     rebuild()
                 }
                 "archive" -> {
                     val args = Bundle().apply { putInt("folderId", 1) }
-                    hostFragment.presentFragment(DialogsActivity(args))
+                    open(DialogsActivity(args))
                 }
                 "customize" -> {
                     showEditorDialog(ctx)
@@ -212,17 +237,17 @@ class MawHeaderButtonsView(
 
         @JvmField
         val ALL_ACTIONS: List<ActionDef> = listOf(
-            ActionDef("ghost", "Режим призрака (вкл/выкл)", R.drawable.msg_stories_stealth, true),
-            ActionDef("saved", "Избранное", R.drawable.msg_saved),
-            ActionDef("plugins", "Настройки плагинов", R.drawable.msg_plugins),
-            ActionDef("maw_settings", "Настройки MawGram", R.drawable.ic_mawgram_settings),
-            ActionDef("qr", "Вход по QR / Устройства", R.drawable.msg_qrcode),
-            ActionDef("notifications", "Уведомления", R.drawable.msg_notifications),
-            ActionDef("streamer", "Режим стримера (вкл/выкл)", R.drawable.msg_secret, true),
-            ActionDef("quick_bar", "Панель быстрых чатов", R.drawable.msg_discussion, true),
-            ActionDef("archive", "Архив чатов", R.drawable.msg_archive),
-            ActionDef("customize", "Настроить кнопки шапки", R.drawable.msg_settings)
-        )
+            ActionDef("ghost", R.string.MawRailGhost, R.drawable.msg_stories_stealth, true),
+            ActionDef("saved", R.string.SavedMessages, R.drawable.msg_saved),
+            ActionDef("plugins", R.string.MawGuardManager, R.drawable.msg_plugins),
+            ActionDef("maw_settings", R.string.MawPreferences, R.drawable.ic_mawgram_settings),
+            ActionDef("qr", R.string.MawHeaderQR, R.drawable.msg_qrcode),
+            ActionDef("notifications", R.string.Notifications, R.drawable.msg_notifications),
+            ActionDef("streamer", R.string.MawPrefStreamTitle, R.drawable.msg_secret, true),
+            ActionDef("quick_bar", R.string.MawQuickBar, R.drawable.msg_discussion, true),
+            ActionDef("archive", R.string.ArchivedChats, R.drawable.msg_archive),
+            ActionDef("customize", R.string.MawPrefHeaderEdit, R.drawable.msg_settings)
+        ).filterNot { it.id == "plugins" && BuildVars.IS_LITE_VERSION }
 
         @JvmStatic
         fun activeButtonIds(): MutableList<String> {
@@ -260,7 +285,7 @@ class MawHeaderButtonsView(
                 val active = activeButtonIds()
 
                 val tip = TextView(context).apply {
-                    text = "Нажмите ◀ / ▶ чтобы переместить, ✕ чтобы убрать, или добавьте новые ниже. Удерживайте любую кнопку в шапке для быстрого открытия этого окна."
+                    text = getString(R.string.MawHeaderTip)
                     setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
                     setTextColor(sub)
                     setPadding(0, 0, 0, dp(10f))
@@ -268,7 +293,7 @@ class MawHeaderButtonsView(
                 root.addView(tip)
 
                 val h1 = TextView(context).apply {
-                    text = "Активные кнопки (${active.size})"
+                    text = org.telegram.messenger.LocaleController.formatString(R.string.MawHeaderActive, active.size)
                     setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(accent)
@@ -278,7 +303,7 @@ class MawHeaderButtonsView(
 
                 if (active.isEmpty()) {
                     val empty = TextView(context).apply {
-                        text = "Нет активных кнопок — добавьте из списка ниже"
+                        text = getString(R.string.MawHeaderEmpty)
                         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
                         setTextColor(sub)
                         setPadding(0, dp(4f), 0, dp(8f))
@@ -303,7 +328,7 @@ class MawHeaderButtonsView(
                         colorFilter = PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN)
                     }
                     val tv = TextView(context).apply {
-                        text = def.title
+                        text = getString(def.titleRes)
                         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
                         setTextColor(fg)
                         setPadding(dp(10f), 0, dp(6f), 0)
@@ -359,7 +384,7 @@ class MawHeaderButtonsView(
                 val inactive = ALL_ACTIONS.filter { !active.contains(it.id) }
                 if (inactive.isNotEmpty()) {
                     val h2 = TextView(context).apply {
-                        text = "Добавить кнопку"
+                        text = getString(R.string.MawHeaderAdd)
                         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(accent)
@@ -389,13 +414,13 @@ class MawHeaderButtonsView(
                             colorFilter = PorterDuffColorFilter(sub, PorterDuff.Mode.SRC_IN)
                         }
                         val tv = TextView(context).apply {
-                            text = def.title
+                            text = getString(def.titleRes)
                             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
                             setTextColor(fg)
                             setPadding(dp(10f), 0, dp(8f), 0)
                         }
                         val plus = TextView(context).apply {
-                            text = "+ Добавить"
+                            text = "+ " + getString(R.string.Add)
                             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
                             typeface = Typeface.DEFAULT_BOLD
                             setTextColor(accent)
@@ -411,12 +436,12 @@ class MawHeaderButtonsView(
             renderList()
 
             AlertDialog.Builder(context)
-                .setTitle("Кнопки в шапке чатов")
+                .setTitle(getString(R.string.MawPrefHeaderEdit))
                 .setView(scroll)
-                .setNeutralButton("Сбросить") { _, _ ->
+                .setNeutralButton(getString(R.string.Reset)) { _, _ ->
                     MawConfig.setString(CONFIG_KEY, DEFAULT_BUTTONS)
                 }
-                .setPositiveButton("Готово", null)
+                .setPositiveButton(getString(R.string.Done), null)
                 .show()
         }
     }

@@ -30,6 +30,7 @@ import androidx.annotation.UiThread;
 import androidx.collection.LongSparseArray;
 
 import com.exteragram.messenger.feed.FeedController;
+import com.exteragram.messenger.maw.MawEditHistory;
 import com.exteragram.messenger.utils.folders.FolderCounters;
 import com.exteragram.messenger.utils.text.LocaleUtils;
 
@@ -3508,6 +3509,7 @@ public class MessagesStorage extends BaseController {
                         existingIds.addAll(filter.neverShow);
                         HashSet<Long> existingDialogsIds = new HashSet<>();
 
+                        LongSparseIntArray previousPins = filter.pinnedDialogs.clone();
                         LinkedHashMap<Integer, Long> secretChatsMap = null;
                         if (filter.pinnedDialogs.size() != 0) {
                             ArrayList<Long> pinArray = new ArrayList<>();
@@ -3568,6 +3570,10 @@ public class MessagesStorage extends BaseController {
                                 }
                             }
                             filter.pinnedDialogs.put(id, index);
+                            if (previousPins.get(id, Integer.MIN_VALUE) != index) {
+                                // A reorder changes no membership but still needs to be saved.
+                                changed = true;
+                            }
                             existingIds.remove(id);
                             if (!existingDialogsIds.remove(id)) {
                                 changed = true;
@@ -3650,7 +3656,7 @@ public class MessagesStorage extends BaseController {
                                     if (!filter.alwaysShow.contains(id)) {
                                         filter.alwaysShow.add(id);
                                     }
-                                    filter.pinnedDialogs.put(id, filter.pinnedDialogs.size() + 1);
+                                    filter.pinnedDialogs.put(id, filter.pinnedDialogs.size());
                                     if (!dialogsToLoadMap.containsKey(id)) {
                                         dialogsToLoad.add(id);
                                         dialogsToLoadMap.put(id, peer);
@@ -4741,44 +4747,22 @@ public class MessagesStorage extends BaseController {
             SQLiteCursor cursor = null;
             try {
                 int maxPinnedNum = 0;
-
                 ArrayList<Long> dids = new ArrayList<>();
-
-                int totalPinnedCount = dialogsRes.dialogs.size() - dialogsCount;
-                LongSparseIntArray oldPinnedDialogNums = new LongSparseIntArray();
-                ArrayList<Long> oldPinnedOrder = new ArrayList<>();
-                ArrayList<Long> orderArrayList = new ArrayList<>();
-
-                for (int a = dialogsCount; a < dialogsRes.dialogs.size(); a++) {
-                    TLRPC.Dialog dialog = dialogsRes.dialogs.get(a);
-                    orderArrayList.add(dialog.id);
-                }
-
-                cursor = database.queryFinalized("SELECT did, pinned FROM dialogs WHERE 1");
+                ArrayList<Integer> pinSlots = new ArrayList<>();
+                cursor = database.queryFinalized("SELECT did, pinned, folder_id FROM dialogs");
                 while (cursor.next()) {
                     long did = cursor.longValue(0);
-                    int pinnedNum = cursor.intValue(1);
-                    if (!DialogObject.isEncryptedDialog(did)) {
+                    int rank = cursor.intValue(1);
+                    boolean secret = DialogObject.isEncryptedDialog(did);
+                    if (!secret) {
                         dids.add(did);
-                        if (pinnedNum > 0) {
-                            maxPinnedNum = Math.max(pinnedNum, maxPinnedNum);
-                            oldPinnedDialogNums.put(did, pinnedNum);
-                            oldPinnedOrder.add(did);
+                    }
+                    if (rank > 0 && cursor.intValue(2) == 0) {
+                        maxPinnedNum = Math.max(rank, maxPinnedNum);
+                        if (!secret && !pinSlots.contains(rank)) {
+                            pinSlots.add(rank);
                         }
                     }
-                }
-                Collections.sort(oldPinnedOrder, (o1, o2) -> {
-                    int val1 = oldPinnedDialogNums.get(o1);
-                    int val2 = oldPinnedDialogNums.get(o2);
-                    if (val1 < val2) {
-                        return 1;
-                    } else if (val1 > val2) {
-                        return -1;
-                    }
-                    return 0;
-                });
-                while (oldPinnedOrder.size() < totalPinnedCount) {
-                    oldPinnedOrder.add(0, 0L);
                 }
                 cursor.dispose();
                 cursor = null;
@@ -4799,29 +4783,23 @@ public class MessagesStorage extends BaseController {
                 database.executeFast("DELETE FROM media_holes_v2 WHERE uid IN " + ids).stepThis().dispose();
                 database.commitTransaction();
 
-                for (int a = 0; a < totalPinnedCount; a++) {
-                    TLRPC.Dialog dialog = dialogsRes.dialogs.get(dialogsCount + a);
-                    if (dialog instanceof TLRPC.TL_dialog && !dialog.pinned) {
-                        continue;
+                // Reuse positions, not peer IDs. A replacement peer must not jump
+                // ahead of earlier server pins. Secret dialogs retain their own slots.
+                int pinCount = 0;
+                for (int a = dialogsCount; a < dialogsRes.dialogs.size(); a++) {
+                    if (dialogsRes.dialogs.get(a).pinned) {
+                        pinCount++;
                     }
-                    int oldIdx = oldPinnedOrder.indexOf(dialog.id);
-                    int newIdx = orderArrayList.indexOf(dialog.id);
-                    if (oldIdx != -1 && newIdx != -1) {
-                        if (oldIdx == newIdx) {
-                            int oldNum = oldPinnedDialogNums.get(dialog.id, -1);
-                            if (oldNum != -1) {
-                                dialog.pinnedNum = oldNum;
-                            }
-                        } else {
-                            long oldDid = oldPinnedOrder.get(newIdx);
-                            int oldNum = oldPinnedDialogNums.get(oldDid, -1);
-                            if (oldNum != -1) {
-                                dialog.pinnedNum = oldNum;
-                            }
-                        }
-                    }
-                    if (dialog.pinnedNum == 0) {
-                        dialog.pinnedNum = (totalPinnedCount - a) + maxPinnedNum;
+                }
+                while (pinSlots.size() < pinCount) {
+                    pinSlots.add(++maxPinnedNum);
+                }
+                Collections.sort(pinSlots, Collections.reverseOrder());
+                int slot = 0;
+                for (int a = dialogsCount; a < dialogsRes.dialogs.size(); a++) {
+                    TLRPC.Dialog dialog = dialogsRes.dialogs.get(a);
+                    if (dialog.pinned) {
+                        dialog.pinnedNum = pinSlots.get(slot++);
                     }
                 }
 
@@ -12164,6 +12142,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void putMessagesInternal(ArrayList<TLRPC.Message> messages, boolean withTransaction, boolean doNotUpdateDialogDate, int downloadMask, boolean ifNoLastMessage, int mode, long threadMessageId) {
+        SmartCacheCleaner.invalidateScan();
         if (messages != null) {
             ArrayList<TL_ephemeral.EphemeralMessage> ephemeralMessages = null;
             for (TLRPC.Message message : messages) {
@@ -16397,6 +16376,36 @@ public class MessagesStorage extends BaseController {
     }
 
     public void putMessages(TLRPC.messages_Messages messages, long dialogId, int load_type, int max_id, boolean createDialog, int mode, long threadMessageId, Runnable done) {
+        putMessages(messages, dialogId, load_type, max_id, createDialog, mode, threadMessageId, done, 0);
+    }
+
+    // Only edit updates may archive previous content. Reloads also use load_type == -2.
+    void putEditedMessages(TLRPC.messages_Messages messages, long dialogId, long ownerId) {
+        putMessages(messages, dialogId, -2, 0, false, 0, 0, null, MawEditHistory.enabled() ? ownerId : 0);
+    }
+
+    public void loadMawEditHistory(long dialogId, int mid, Utilities.Callback<ArrayList<MawEditHistory.Entry>> callback) {
+        final long ownerId = getUserConfig().getClientUserId();
+        storageQueue.postRunnable(() -> {
+            ArrayList<MawEditHistory.Entry> result = ownerId == getUserConfig().getClientUserId()
+                    ? MawEditHistory.read(database, ownerId, dialogId, mid) : null;
+            AndroidUtilities.runOnUIThread(() -> callback.run(ownerId == getUserConfig().getClientUserId()
+                    && MawEditHistory.enabled() ? result : null));
+        });
+    }
+
+    public void clearMawEditHistory(Utilities.Callback<Boolean> callback) {
+        final long ownerId = getUserConfig().getClientUserId();
+        storageQueue.postRunnable(() -> {
+            boolean cleared = ownerId > 0 && ownerId == getUserConfig().getClientUserId()
+                    && MawEditHistory.clear(database, ownerId);
+            AndroidUtilities.runOnUIThread(() -> callback.run(cleared && ownerId == getUserConfig().getClientUserId()));
+        });
+    }
+
+    private void putMessages(TLRPC.messages_Messages messages, long dialogId, int load_type, int max_id,
+                             boolean createDialog, int mode, long threadMessageId, Runnable done, long editOwnerId) {
+        SmartCacheCleaner.invalidateScan();
         storageQueue.postRunnable(() -> {
             SQLitePreparedStatement state_messages = null;
             SQLitePreparedStatement state_messages_topics = null;
@@ -16611,6 +16620,9 @@ public class MessagesStorage extends BaseController {
                                         reactionUpdates.add(new SavedReactionsUpdate(selfId, oldMessage, message));
                                     }
                                     int send_state = cursor.intValue(5);
+                                    if (editOwnerId > 0 && editOwnerId == selfId && send_state == 0 && cursor.intValue(2) == 0) {
+                                        MawEditHistory.record(database, selfId, dialogId, oldMessage, message);
+                                    }
                                     if (send_state != 3) {
                                         if (MessageObject.getFileName(oldMessage).equals(MessageObject.getFileName(message))) {
                                             message.attachPath = oldMessage.attachPath;
@@ -17657,6 +17669,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void putDialogsInternal(TLRPC.messages_Dialogs dialogs, int check) {
+        SmartCacheCleaner.invalidateScan();
         SQLitePreparedStatement state_messages = null;
         SQLitePreparedStatement state_dialogs = null;
         SQLitePreparedStatement state_media = null;
@@ -17679,7 +17692,9 @@ public class MessagesStorage extends BaseController {
 
             if (!dialogs.dialogs.isEmpty()) {
                 state_messages = database.executeFast("REPLACE INTO messages_v2 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)");
-                state_dialogs = database.executeFast("REPLACE INTO dialogs VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                // Keep the latest same-folder rank (including an explicit zero) atomically.
+                // A partial peer/dialog page has no order, and may predate a local change.
+                state_dialogs = database.executeFast("REPLACE INTO dialogs VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, COALESCE((SELECT pinned FROM dialogs WHERE did = ?1 AND folder_id = ?13), ?11), ?12, ?13, ?14, ?15, ?16, ?17, ?18)");
                 state_media = database.executeFast("REPLACE INTO media_v4 VALUES(?, ?, ?, ?, ?)");
                 state_settings = database.executeFast("REPLACE INTO dialog_settings VALUES(?, ?)");
                 state_holes = database.executeFast("REPLACE INTO messages_holes VALUES(?, ?, ?)");
@@ -17703,13 +17718,8 @@ public class MessagesStorage extends BaseController {
                             continue;
                         }
                     } else if (check == 2) {
-                        cursor = database.queryFinalized("SELECT pinned FROM dialogs WHERE did = " + dialog.id);
-                        if (cursor.next()) {
-                            exists = true;
-                            if (dialog.pinned) {
-                                dialog.pinnedNum = cursor.intValue(0);
-                            }
-                        }
+                        cursor = database.queryFinalized("SELECT did FROM dialogs WHERE did = " + dialog.id);
+                        exists = cursor.next();
                         cursor.dispose();
                         cursor = null;
                     } else if (check == 3) {
@@ -17845,7 +17855,7 @@ public class MessagesStorage extends BaseController {
                     state_dialogs.bindInteger(8, dialog.unread_mentions_count);
                     state_dialogs.bindInteger(9, dialog.pts);
                     state_dialogs.bindInteger(10, 0);
-                    state_dialogs.bindInteger(11, dialog.pinnedNum);
+                    state_dialogs.bindInteger(11, dialog.pinned ? Math.max(1, dialog.pinnedNum) : 0);
                     int flags = 0;
                     if (dialog.unread_mark) {
                         flags |= 1;
@@ -18004,6 +18014,10 @@ public class MessagesStorage extends BaseController {
     }
 
     public void setDialogsFolderId(ArrayList<TLRPC.TL_folderPeer> peers, ArrayList<TLRPC.TL_inputFolderPeer> inputPeers, long dialogId, int folderId) {
+        setDialogsFolderId(peers, inputPeers, dialogId, folderId, 0);
+    }
+
+    public void setDialogsFolderId(ArrayList<TLRPC.TL_folderPeer> peers, ArrayList<TLRPC.TL_inputFolderPeer> inputPeers, long dialogId, int folderId, int pinnedNum) {
         if (peers == null && inputPeers == null && dialogId == 0) {
             return;
         }
@@ -18011,7 +18025,7 @@ public class MessagesStorage extends BaseController {
             SQLitePreparedStatement state = null;
             try {
                 database.beginTransaction();
-                state = database.executeFast("UPDATE dialogs SET folder_id = ?, pinned = ? WHERE did = ?");
+                state = database.executeFast("UPDATE dialogs SET folder_id = ?, pinned = CASE WHEN folder_id = ?1 THEN pinned ELSE ?2 END WHERE did = ?3");
                 boolean hasFolderId1 = false;
                 if (peers != null) {
                     for (int a = 0, N = peers.size(); a < N; a++) {
@@ -18022,7 +18036,7 @@ public class MessagesStorage extends BaseController {
                         if (folderPeer.folder_id == 1) {
                             hasFolderId1 = true;
                         }
-                        state.bindInteger(2, 0);
+                        state.bindInteger(2, Math.max(0, pinnedNum));
                         state.bindLong(3, did);
                         state.step();
                         unknownDialogsIds.remove(did);
@@ -18036,7 +18050,7 @@ public class MessagesStorage extends BaseController {
                         if (folderPeer.folder_id == 1) {
                             hasFolderId1 = true;
                         }
-                        state.bindInteger(2, 0);
+                        state.bindInteger(2, Math.max(0, pinnedNum));
                         state.bindLong(3, did);
                         state.step();
                         unknownDialogsIds.remove(did);
@@ -18047,7 +18061,7 @@ public class MessagesStorage extends BaseController {
                     if (folderId == 1) {
                         hasFolderId1 = true;
                     }
-                    state.bindInteger(2, 0);
+                    state.bindInteger(2, Math.max(0, pinnedNum));
                     state.bindLong(3, dialogId);
                     state.step();
                 }
@@ -18273,14 +18287,23 @@ public class MessagesStorage extends BaseController {
     }
 
     public void setDialogsPinned(ArrayList<Long> dids, ArrayList<Integer> pinned) {
+        setDialogsPinned(dids, pinned, -1);
+    }
+
+    public void setDialogsPinned(ArrayList<Long> dids, ArrayList<Integer> pinned, int folderId) {
         storageQueue.postRunnable(() -> {
             SQLitePreparedStatement state = null;
             try {
-                state = database.executeFast("UPDATE dialogs SET pinned = ? WHERE did = ?");
+                state = database.executeFast(folderId < 0
+                        ? "UPDATE dialogs SET pinned = ? WHERE did = ?"
+                        : "UPDATE dialogs SET pinned = ?1, folder_id = ?3 WHERE did = ?2");
                 for (int a = 0, N = dids.size(); a < N; a++) {
                     state.requery();
                     state.bindInteger(1, pinned.get(a));
                     state.bindLong(2, dids.get(a));
+                    if (folderId >= 0) {
+                        state.bindInteger(3, folderId);
+                    }
                     state.step();
                 }
                 state.dispose();

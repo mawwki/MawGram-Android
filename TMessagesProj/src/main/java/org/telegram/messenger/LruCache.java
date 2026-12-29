@@ -125,6 +125,16 @@ public class LruCache<T> {
      *     to evict even 0-sized elements.
      */
     private void trimToSize(int maxSize, String justAdded) {
+        trim(maxSize, justAdded, Integer.MAX_VALUE, null);
+    }
+
+    /** Trim from the cold end while preserving active keys. True means another bounded pass may help. */
+    public boolean trimUnused(int target, int batch, java.util.function.BiPredicate<String, T> inUse) {
+        if (batch <= 0 || target < 0 || inUse == null) throw new IllegalArgumentException();
+        return trim(target, null, batch, inUse);
+    }
+
+    private boolean trim(int maxSize, String justAdded, int batch, java.util.function.BiPredicate<String, T> inUse) {
         synchronized (this) {
             Iterator<HashMap.Entry<String, T>> iterator = map.entrySet().iterator();
             while (iterator.hasNext()) {
@@ -138,6 +148,8 @@ public class LruCache<T> {
                     continue;
                 }
                 T value = entry.getValue();
+                if (inUse != null && inUse.test(key, value)) continue;
+                if (batch-- == 0) return true;
                 size -= safeSizeOf(key, value);
                 iterator.remove();
 
@@ -154,6 +166,7 @@ public class LruCache<T> {
 
                 entryRemoved(true, key, value, null);
             }
+            return false;
         }
     }
 

@@ -21,7 +21,6 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Color
 import android.os.CountDownTimer
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.TextView
 import androidx.core.net.toUri
@@ -37,7 +36,7 @@ import com.exteragram.messenger.components.SupporterBottomSheet
 import com.exteragram.messenger.components.supporter.SupportBannerCell
 import com.exteragram.messenger.export.ui.ExportActivity
 import com.exteragram.messenger.utils.network.RemoteUtils
-import com.exteragram.messenger.utils.system.VibratorUtils
+import com.exteragram.messenger.preferences.utils.SettingsRegistry
 import com.exteragram.messenger.utils.addIf
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
@@ -175,9 +174,18 @@ class OtherPreferencesActivity : BasePreferencesActivity(), NotificationCenter.N
     }
 
     override fun onLongClick(item: UItem, view: View, position: Int, x: Float, y: Float): Boolean {
-        val id = item.id
-        if (id >= OtherItem.DONATE.id && id < OtherItem.DONATE.id + donates.size)
-            return handleDonateLongClick(item, view)
+        val donate = getDonate(item.id)
+        if (donate != null && donate.details != DONATE_APP_DETAILS) {
+            val link = SettingsRegistry.getInstance().getFirstSettingLink(javaClass, item)
+            if (link != null) {
+                showCopyLinkOptions(view, link) {
+                    add(R.drawable.msg_copy, getString(R.string.MawCopyDonationDetails)) { copyDonateDetails(donate.details) }
+                }
+            } else {
+                copyDonateDetails(donate.details)
+            }
+            return true
+        }
         return super.onLongClick(item, view, position, x, y)
     }
 
@@ -402,16 +410,5 @@ class OtherPreferencesActivity : BasePreferencesActivity(), NotificationCenter.N
     private fun copyDonateDetails(details: String) {
         if (AndroidUtilities.addToClipboard(details))
             BulletinFactory.of(this).createCopyBulletin(getString(R.string.TextCopied)).show()
-    }
-
-    private fun handleDonateLongClick(item: UItem, view: View): Boolean {
-        val donate = getDonate(item.id) ?: return false
-        if (donate.details == DONATE_APP_DETAILS) return false
-        copyDonateDetails(donate.details)
-        view.performHapticFeedback(
-            VibratorUtils.getType(HapticFeedbackConstants.KEYBOARD_TAP),
-            HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-        )
-        return false
     }
 }

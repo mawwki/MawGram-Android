@@ -946,6 +946,10 @@ public class AnimatedEmojiDrawable extends Drawable {
         }
     }
 
+    public static void trimDetached() {
+        cleanup.run();
+    }
+
     private static final Runnable cleanup = () -> {
         AndroidUtilities.cancelRunOnUIThread(AnimatedEmojiDrawable.cleanup);
         try {

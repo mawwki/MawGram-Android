@@ -1,27 +1,30 @@
 package com.exteragram.messenger.maw
 
+import org.telegram.messenger.BuildVars
+import org.telegram.messenger.R
+
 /**
  * 1:1 port of Telegram/SourceFiles/extera/maw_side_rail.h & maw_side_rail.cpp
  * adapted for Android mobile bottom navigation & tablet side rail.
  */
 object MawSideRail {
 
-    data class ItemDef(val id: String, val title: String)
+    data class ItemDef(val id: String, val label: Int, val icon: Int)
 
     @JvmField
     val ALL_ITEMS: List<ItemDef> = listOf(
-        ItemDef("chats", "Все чаты"),
-        ItemDef("contacts", "Контакты"),
-        ItemDef("calls", "Звонки"),
-        ItemDef("saved", "Избранное"),
-        ItemDef("settings", "Настройки"),
-        ItemDef("search", "Поиск"),
-        ItemDef("archive", "Архив"),
-        ItemDef("plugins", "Плагины"),
-        ItemDef("ghost", "Режим призрака"),
-        ItemDef("ai", "Чат с ИИ"),
-        ItemDef("night", "Ночной режим")
-    )
+        ItemDef("chats", R.string.MainTabsChats, R.drawable.msg_discussion),
+        ItemDef("contacts", R.string.Contacts, R.drawable.msg_contacts),
+        ItemDef("calls", R.string.Calls, R.drawable.msg_calls),
+        ItemDef("saved", R.string.SavedMessages, R.drawable.msg_saved),
+        ItemDef("settings", R.string.MawPreferences, R.drawable.ic_mawgram_settings),
+        ItemDef("search", R.string.Search, R.drawable.msg_search),
+        ItemDef("archive", R.string.ArchivedChats, R.drawable.msg_archive),
+        ItemDef("plugins", R.string.MawPlugins, R.drawable.msg_plugins),
+        ItemDef("ghost", R.string.MawRailGhost, R.drawable.msg_stories_stealth),
+        ItemDef("ai", R.string.MawAiChat, R.drawable.maw_ic_sparkles),
+        ItemDef("night", R.string.Theme, R.drawable.msg_theme)
+    ).filterNot { it.id == "plugins" && BuildVars.IS_LITE_VERSION }
 
     @JvmStatic
     fun findItem(id: String): ItemDef? = ALL_ITEMS.firstOrNull { it.id == id }

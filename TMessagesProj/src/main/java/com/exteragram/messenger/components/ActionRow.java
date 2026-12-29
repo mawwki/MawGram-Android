@@ -40,17 +40,21 @@ import java.util.List;
 @SuppressLint("ViewConstructor")
 public class ActionRow extends FrameLayout {
 
+    public static final int MESSAGE_TARGET_DP = 48;
     private final int HORIZONTAL_PADDING_DP = 10;
     private final int ITEM_SIZE_DP = 40;
     private final int GAP_DP = 8;
 
     private final FrameLayout buttonsView;
+    private final boolean messageShortcuts;
     private final List<ActionItem> currentItems = new ArrayList<>();
 
     public static class ActionItem {
         @DrawableRes
         public int icon;
         public boolean enabled;
+        @Nullable
+        public CharSequence description;
         public View.OnClickListener action;
         @Nullable
         public View.OnLongClickListener longAction;
@@ -81,16 +85,28 @@ public class ActionRow extends FrameLayout {
     }
 
     public ActionRow(Context context, Theme.ResourcesProvider resourcesProvider, List<ActionItem> items) {
+        this(context, resourcesProvider, items, false);
+    }
+
+    public ActionRow(Context context, Theme.ResourcesProvider resourcesProvider, List<ActionItem> items, boolean messageShortcuts) {
         super(context);
+        this.messageShortcuts = messageShortcuts;
 
         buttonsView = new FrameLayout(context) {
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (messageShortcuts) {
+                        int center = (right - left) * (2 * i + 1) / (2 * getChildCount());
+                        int x = center - child.getMeasuredWidth() / 2;
+                        int y = (bottom - top - child.getMeasuredHeight()) / 2;
+                        child.layout(x, y, x + child.getMeasuredWidth(), y + child.getMeasuredHeight());
+                        continue;
+                    }
                     int dist = ((right - left) - dp(HORIZONTAL_PADDING_DP * 2 + ITEM_SIZE_DP * getChildCount())) / (getChildCount() - 1 > 0 ? getChildCount() - 1 : 1);
                     int l = dp(HORIZONTAL_PADDING_DP + ITEM_SIZE_DP * i) + dist * i;
                     int t = dp(GAP_DP);
-                    View child = getChildAt(i);
                     child.layout(l, t, l + child.getMeasuredWidth(), t + child.getMeasuredHeight());
                 }
             }
@@ -106,9 +122,10 @@ public class ActionRow extends FrameLayout {
 
         List<ActionItem> disabledItems = new ArrayList<>();
         int addedCount = 0;
+        int limit = messageShortcuts ? 5 : 4;
 
         for (ActionItem item : items) {
-            if (item.enabled && addedCount < 4) {
+            if (item.enabled && addedCount < limit) {
                 addImageButton(getContext(), resourcesProvider, buttonsView, item, addedCount);
                 currentItems.add(item);
                 addedCount++;
@@ -118,7 +135,7 @@ public class ActionRow extends FrameLayout {
         }
 
         for (ActionItem item : disabledItems) {
-            if (addedCount < 4) {
+            if (addedCount < limit) {
                 addImageButton(getContext(), resourcesProvider, buttonsView, item, addedCount);
                 currentItems.add(item);
                 addedCount++;
@@ -139,6 +156,7 @@ public class ActionRow extends FrameLayout {
         ScaleStateListAnimator.apply(button, .15f, 1.5f);
         button.setScaleType(ImageView.ScaleType.CENTER);
         button.setEnabled(item.enabled);
+        button.setContentDescription(item.description);
         button.setImageDrawable(ContextCompat.getDrawable(context, item.icon).mutate());
         button.setColorFilter(new PorterDuffColorFilter(
                 Theme.getColor(Theme.key_actionBarDefaultSubmenuItemIcon, resourcesProvider),
@@ -158,7 +176,8 @@ public class ActionRow extends FrameLayout {
         button.setAlpha(0f);
         button.setTranslationX(dp(12));
 
-        buttonsView.addView(button, LayoutHelper.createFrame(ITEM_SIZE_DP, ITEM_SIZE_DP, Gravity.LEFT | Gravity.TOP));
+        int size = messageShortcuts ? MESSAGE_TARGET_DP : ITEM_SIZE_DP;
+        buttonsView.addView(button, LayoutHelper.createFrame(size, size, Gravity.LEFT | Gravity.TOP));
 
         button.post(() -> button.animate()
                 .alpha(item.enabled ? 1f : 0.5f)

@@ -15,14 +15,11 @@
 package com.exteragram.messenger.preferences.chats.components;
 
 import android.animation.ValueAnimator;
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Rect;
+import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.drawable.ShapeDrawable;
-import android.graphics.drawable.shapes.RoundRectShape;
 import android.text.TextPaint;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -101,6 +98,11 @@ public class StickerShapeCell extends LinearLayout implements CustomPreferenceCe
         private final boolean isRoundedAsMsg;
         private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private final Path messageShape = new Path();
+        private final float[] radii = new float[8];
+        private final Paint mockPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private ValueAnimator selectionAnimator;
+        private float targetProgress;
         private final PreviewBackgroundDrawable backgroundDrawable = new PreviewBackgroundDrawable(10);
         private float progress;
 
@@ -127,19 +129,18 @@ public class StickerShapeCell extends LinearLayout implements CustomPreferenceCe
             canvas.drawText(text, (getMeasuredWidth() - width) >> 1, AndroidUtilities.dp(102), textPaint);
 
             rect.set(AndroidUtilities.dp(10), AndroidUtilities.dp(10), getMeasuredWidth() - AndroidUtilities.dp(10), AndroidUtilities.dp(70));
-            Theme.dialogs_onlineCirclePaint.setColor(PreviewColors.getMockColor(false));
+            mockPaint.setColor(PreviewColors.getMockColor(false));
             if (!isRounded && !isRoundedAsMsg) {
-                canvas.drawRoundRect(rect, AndroidUtilities.dp(0), AndroidUtilities.dp(0), Theme.dialogs_onlineCirclePaint);
+                canvas.drawRoundRect(rect, AndroidUtilities.dp(0), AndroidUtilities.dp(0), mockPaint);
             } else if (isRounded) {
-                canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), Theme.dialogs_onlineCirclePaint);
+                canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), mockPaint);
             } else {
-                @SuppressLint("DrawAllocation") Rect rect1 = new Rect();
-                rect.round(rect1);
                 int rad = AndroidUtilities.dp(SharedConfig.bubbleRadius);
-                @SuppressLint("DrawAllocation") ShapeDrawable defaultDrawable = new ShapeDrawable(new RoundRectShape(new float[]{rad, rad, rad, rad, rad, rad, rad / 3, rad / 3}, null, null));
-                defaultDrawable.getPaint().setColor(Theme.dialogs_onlineCirclePaint.getColor());
-                defaultDrawable.setBounds(rect1);
-                defaultDrawable.draw(canvas);
+                java.util.Arrays.fill(radii, 0, 6, rad);
+                radii[6] = radii[7] = rad / 3;
+                messageShape.rewind();
+                messageShape.addRoundRect(rect, radii, Path.Direction.CW);
+                canvas.drawPath(messageShape, mockPaint);
             }
         }
 
@@ -154,18 +155,29 @@ public class StickerShapeCell extends LinearLayout implements CustomPreferenceCe
 
         private void setSelected(boolean selected, boolean animate) {
             float to = selected ? 1 : 0;
-            if (to == progress && animate) {
-                return;
-            }
-
-            if (animate) {
-                ValueAnimator animator = ValueAnimator.ofFloat(progress, to).setDuration(250);
-                animator.setInterpolator(Easings.easeInOutQuad);
-                animator.addUpdateListener(animation -> setProgress((Float) animation.getAnimatedValue()));
-                animator.start();
+            targetProgress = to;
+            if (selectionAnimator != null) selectionAnimator.cancel();
+            if (animate && isAttachedToWindow() && to != progress) {
+                if (selectionAnimator == null) {
+                    selectionAnimator = new ValueAnimator();
+                    selectionAnimator.setDuration(250);
+                    selectionAnimator.setInterpolator(Easings.easeInOutQuad);
+                    selectionAnimator.addUpdateListener(animation -> setProgress((Float) animation.getAnimatedValue()));
+                }
+                selectionAnimator.setFloatValues(progress, to);
+                selectionAnimator.start();
             } else {
                 setProgress(to);
             }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (selectionAnimator != null && selectionAnimator.isStarted()) {
+                selectionAnimator.cancel();
+                setProgress(targetProgress);
+            }
+            super.onDetachedFromWindow();
         }
     }
 }

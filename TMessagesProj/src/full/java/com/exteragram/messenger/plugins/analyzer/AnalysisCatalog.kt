@@ -94,7 +94,9 @@ class AnalysisCatalog private constructor(loadEntries: () -> Map<String, Entry>)
         return texts[language] ?: FALLBACK_LOCALES[language]?.let(texts::get) ?: texts["en"]
     }
 
-    fun category(statement: AnalyzerReport.Statement): Category = entries[statement.id]?.category ?: Category.OTHER
+    internal fun categoryFor(id: String): Category = entries[id]?.category ?: Category.OTHER
+
+    fun category(statement: AnalyzerReport.Statement): Category = categoryFor(statement.id)
 
     fun icon(statement: AnalyzerReport.Statement): Int = ICONS[statement.id] ?: category(statement).iconRes
 

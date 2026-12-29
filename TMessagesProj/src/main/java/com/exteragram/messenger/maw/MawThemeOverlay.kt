@@ -67,19 +67,28 @@ object MawThemeOverlay {
             map.put(Theme.key_chat_outBubbleShadow, Color.TRANSPARENT)
             map.put(Theme.key_chat_messagePanelShadow, Color.TRANSPARENT)
             map.put(Theme.key_windowBackgroundGrayShadow, Color.TRANSPARENT)
-        } else if (mode == MawGlass.STYLE_GLASS_MD3E) {
+        } else if (MawGlass.enabled()) {
             map.put(Theme.key_divider, if (dark) Color.argb(26, 255, 255, 255) else Color.argb(28, 0, 0, 0))
             map.put(Theme.key_windowBackgroundGrayShadow, Color.TRANSPARENT)
             map.put(Theme.key_chat_messagePanelShadow, Color.TRANSPARENT)
         }
 
         val primaryColor = if (mode == MawGlass.STYLE_BASE_MD3) accent else pal.primary
+        if (MawGlass.enabled() || mode == MawGlass.STYLE_MD3E) {
+            val text = if (dark) 0xfff3f0f6.toInt() else 0xff211f25.toInt()
+            map.put(Theme.key_glass_tabSelectedText, primaryColor)
+            map.put(Theme.key_glass_tabUnselected, MawGlass.withAlpha(text, 205))
+            map.put(Theme.key_actionBarTabActiveText, primaryColor)
+            map.put(Theme.key_actionBarTabLine, primaryColor)
+            map.put(Theme.key_actionBarDefaultSearch, text)
+            map.put(Theme.key_actionBarDefaultSearchPlaceholder, MawGlass.withAlpha(text, 165))
+        }
         val pressedColor = MawGlass.blendColors(primaryColor, if (dark) Color.WHITE else Color.BLACK, 0.14)
 
         // Use the generated tonal pair, not white-on-bright-accent: contrast is
         // >=6.5:1 for every preset accent in both light and dark themes.
         val badgeActiveBg = pal.primaryContainer
-        val badgeActiveFg = pal.onPrimaryContainer
+        val badgeActiveFg = org.telegram.ui.Cells.DialogCell.counterInk(badgeActiveBg)
         val bannerCheckedBg = pal.primaryContainer
         val bannerUncheckedBg = if (dark) {
             MawGlass.withAlpha(MawGlass.blendColors(Color.rgb(44, 40, 52), accent, 0.14), 215)
@@ -163,8 +172,8 @@ object MawThemeOverlay {
                 map.put(Theme.key_actionBarDefault, pal.surfaceContainerLow)
                 map.put(Theme.key_actionBarDefaultArchived, pal.surfaceContainerLow)
                 map.put(Theme.key_dialogTopBackground, pal.surfaceContainerLow)
-                map.put(Theme.key_actionBarDefaultSubmenuBackground, pal.surfaceContainerHigh)
-                map.put(Theme.key_chat_messagePanelBackground, pal.surfaceContainerHigh)
+                map.put(Theme.key_actionBarDefaultSubmenuBackground, pal.surfaceContainer)
+                map.put(Theme.key_chat_messagePanelBackground, pal.surfaceContainer)
                 map.put(Theme.key_chat_inBubble, pal.surfaceContainerHigh)
                 map.put(Theme.key_chat_inBubbleSelected, pal.surfaceContainerHighest)
                 map.put(Theme.key_chat_outBubble, pal.primaryContainer)
@@ -178,7 +187,7 @@ object MawThemeOverlay {
                 map.put(Theme.key_windowBackgroundWhiteBlackText, fg)
 
                 // Search results: rows in a light accent tint (a bit lighter than the accent plate), headers a step deeper
-                map.put(Theme.key_maw_searchRow, if (dark) MawGlass.blendColors(pal.surfaceContainerLow, accent, 0.12) else MawGlass.blendColors(accent, Color.WHITE, 0.72))
+                map.put(Theme.key_maw_searchRow, pal.surfaceContainer)
                 map.put(Theme.key_graySection, MawGlass.blendColors(pal.surfaceContainerHigh, accent, 0.10))
             }
 

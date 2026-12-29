@@ -23,7 +23,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.Gravity;
@@ -143,8 +142,6 @@ public class SupporterArrowView extends FrameLayout {
         private final Paint logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint numberPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path logoPath = buildLogoPath();
-        private final RectF logoBounds = new RectF();
-        private final int color1, color2;
         private String number;
         private float animScale = 1f;
         private float animRotation = 0f;
@@ -152,8 +149,8 @@ public class SupporterArrowView extends FrameLayout {
 
         MawLogoView(Context context, int color1, int color2) {
             super(context);
-            this.color1 = color1;
-            this.color2 = color2;
+            // The canvas already scales the 24-unit logo path and its shader together.
+            logoPaint.setShader(new LinearGradient(0f, 5.58f, 0f, 18.15f, color1, color2, Shader.TileMode.CLAMP));
             numberPaint.setTypeface(Typeface.DEFAULT_BOLD);
             numberPaint.setTextAlign(Paint.Align.CENTER);
             numberPaint.setColor(Color.argb(170, 0, 0, 0));
@@ -212,6 +209,18 @@ public class SupporterArrowView extends FrameLayout {
         }
 
         @Override
+        protected void onDetachedFromWindow() {
+            if (enterAnimator != null) {
+                enterAnimator.cancel();
+                enterAnimator = null;
+                animScale = 1f;
+                animRotation = 0f;
+                setAlpha(1f);
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
         protected void onDraw(Canvas canvas) {
             final float w = getWidth();
             final float h = getHeight();
@@ -222,9 +231,6 @@ public class SupporterArrowView extends FrameLayout {
             final float scale = size * 0.78f / 24f;
             final float cx = w / 2f;
             final float cy = h / 2f;
-
-            logoBounds.set(cx - 10f * scale, cy - 7.3f * scale, cx + 10f * scale, cy + 7.3f * scale);
-            logoPaint.setShader(new LinearGradient(0f, logoBounds.top, 0f, logoBounds.bottom, color1, color2, Shader.TileMode.CLAMP));
 
             canvas.save();
             canvas.translate(cx, cy);

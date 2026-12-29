@@ -141,7 +141,7 @@ public class SuggestEmojiView extends FrameLayout implements NotificationCenter.
                     if (!UserConfig.getInstance(UserConfig.selectedAccount).isPremium()) {
                         return null;
                     }
-                    TLRPC.User user = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+                    TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
                     if (user == null) {
                         return null;
                     }
@@ -163,7 +163,7 @@ public class SuggestEmojiView extends FrameLayout implements NotificationCenter.
                         }
                         emojiStatus = status;
                     }
-                    final TLRPC.User user = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+                    final TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
                     final TLRPC.EmojiStatus previousEmojiStatus = user == null ? new TLRPC.TL_emojiStatusEmpty() : user.emoji_status;
                     MessagesController.getInstance(currentAccount).updateEmojiStatus(emojiStatus);
 
@@ -188,18 +188,18 @@ public class SuggestEmojiView extends FrameLayout implements NotificationCenter.
                 public void setAsBadge(TLRPC.Document document) {
                     if (document == null) return;
 
-                    var oldBadge = BadgesController.INSTANCE.getBadge();
+                    var oldBadge = BadgesController.INSTANCE.getBadge(UserConfig.getInstance(currentAccount).getCurrentUser());
                     final BaseFragment fragment = enterView == null ? null : enterView.getParentFragment();
 
                     final Runnable undoAction = () ->
-                            BadgesController.INSTANCE.updateBadge(oldBadge, (res) ->
+                            BadgesController.INSTANCE.updateBadge(currentAccount, oldBadge, (res) ->
                                     AndroidUtilities.runOnUIThread(() -> {
                                         if (res == null || !res.equals("ok")) {
                                             BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
                                         }
                                     }));
 
-                    BadgesController.INSTANCE.updateBadge(new BadgeDTO(document.id, oldBadge != null ? oldBadge.getText() : null), (res) ->
+                    BadgesController.INSTANCE.updateBadge(currentAccount, new BadgeDTO(document.id, oldBadge != null ? oldBadge.getText() : null), (res) ->
                             AndroidUtilities.runOnUIThread(() -> {
                                 if (res == null || !res.equals("ok")) {
                                     BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();

@@ -1,5 +1,6 @@
 package org.telegram.ui.Components;
 
+import com.exteragram.messenger.maw.MawGlass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -138,6 +139,7 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
     private GlassSourceColor iBlur3SourceColor;
     private BlurredBackgroundDrawable iBlur3Background;
 
+    private android.graphics.Paint mawRim;
     private Drawable themedBackground;
     private int themedIconColor;
     private boolean themedIconColorSet;
@@ -240,6 +242,17 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
             iBlur3Background.draw(canvas);
         }
         super.draw(canvas);
+        if (!isSubButton && MawGlass.borderEnabled()) {
+            if (mawRim == null) {
+                mawRim = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                mawRim.setStyle(android.graphics.Paint.Style.STROKE);
+                mawRim.setColor(MawGlass.RIM);
+                mawRim.setStrokeWidth(dpf2(1));
+            }
+            float inset = mawRim.getStrokeWidth() / 2;
+            float radius = Math.max(0, dp(FabUiHelper.getFabCornerRadiusDp()) - inset);
+            canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, mawRim);
+        }
     }
 
     @Override

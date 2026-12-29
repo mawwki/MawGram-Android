@@ -26,7 +26,14 @@ class CustomSetting private constructor(
     onLongClickCallback: PyObject?,
     linkAlias: String?,
 ) : SettingItem(PluginsConstants.Settings.TYPE_CUSTOM, null, onLongClickCallback, linkAlias) {
+    // The adapter writes its row ID back into the UItem. Keep the ID supplied by the plugin.
+    internal var sourceItemId: Int = 0
+        private set
     var item: UItem? = null
+        set(value) {
+            if (field !== value) sourceItemId = value?.id ?: 0
+            field = value
+        }
 
     var factory: Factory<*>? = null
 

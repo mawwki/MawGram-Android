@@ -8,6 +8,7 @@
 
 package org.telegram.ui.ActionBar;
 
+import com.exteragram.messenger.maw.MawGlass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.find;
@@ -3105,12 +3106,17 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         } else if (chatAvatarContainer != null) {
             chatAvatarContainer.setTranslationX(0);
         }
-        if (glassDrawableBack != null && hasBackButton) {
+        if (MawGlass.enabled() && hasBackButton && !drawBackButton) {
+            MawChrome.button(canvas, backButtonImageView, 0, 0, 1, glassDrawableBack, p);
+        } else if (glassDrawableBack != null && hasBackButton) {
             final int o = Math.round(sideButtonsOffset);
             glassDrawableBack.setBounds(o, t, s + p * 2 + o, b);
             glassDrawableBack.draw(canvas);
         }
-        if (glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !searchMorph && !isMenuPillInOverlay()) {
+        boolean splitMenu = !glassOnlyBack && !doNotDrawGlassMenu && !searchMorph && !isMenuPillInOverlay()
+                && !isSearchFieldVisible && !actionModeVisible && !hasForcedMenuWidth
+                && MawChrome.menu(canvas, menu, glassDrawableMenu, p);
+        if (!splitMenu && glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !searchMorph && !isMenuPillInOverlay()) {
             final int o = Math.round(sideButtonsOffset);
             glassDrawableMenu.setBounds(getWidth() - Math.max(s, menuWidth) - p * 2 - o, t, getWidth() - o, b);
             glassDrawableMenu.setAlpha(hasForcedMenuWidth ? 255 : (int) (255 * animatorHasMenuItems.getFloatValue()));

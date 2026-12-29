@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -17,7 +18,6 @@ import android.graphics.Shader
 import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
-import android.media.PlaybackParams
 import android.os.Build
 import android.view.Surface
 import android.view.TextureView
@@ -44,7 +44,9 @@ import kotlin.math.min
  */
 class MawVideoBgView @JvmOverloads constructor(
     context: Context,
-    private val blurredBackdropMode: Boolean = false
+    private val blurredBackdropMode: Boolean = false,
+    private val account: Int = -1,
+    private val dialogId: Long = 0L
 ) : FrameLayout(context), TextureView.SurfaceTextureListener {
 
     private val textureView = TextureView(context).apply { isOpaque = false }
@@ -56,6 +58,10 @@ class MawVideoBgView @JvmOverloads constructor(
     private var videoW = 0
     private var videoH = 0
     private var isPausedExternally = false
+    private val profile = MawChatVideoActivity.profile(account, dialogId)
+    private val profileListener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+        if (isAttachedToWindow && (changed == null || changed == profile?.key)) syncFromConfig()
+    }
 
     // Lightweight cached first-frame bitmap for zero-cost seamless crossfade looping
     @Volatile private var loopBridgeBmp: Bitmap? = null
@@ -84,7 +90,7 @@ class MawVideoBgView @JvmOverloads constructor(
         if (key.startsWith("maw_video_bg_") || key == "maw_accent_color" || key == "maw_live_wallpaper" || key.startsWith("maw_glass")) {
             invalidateCachedFrame()
             MawGlass.invalidateCache()
-            AndroidUtilities.runOnUIThread { syncFromConfig() }
+            AndroidUtilities.runOnUIThread { if (isAttachedToWindow) syncFromConfig() }
         }
     }
 
@@ -97,6 +103,7 @@ class MawVideoBgView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         MawConfig.addListener(configListener)
+        if (profile != null) MawChatVideoActivity.preferences.registerOnSharedPreferenceChangeListener(profileListener)
         syncFromConfig()
     }
 
@@ -104,34 +111,43 @@ class MawVideoBgView @JvmOverloads constructor(
         removeCallbacks(loopWatcher)
         cancelBridge()
         MawConfig.removeListener(configListener)
+        if (profile != null) MawChatVideoActivity.preferences.unregisterOnSharedPreferenceChangeListener(profileListener)
+        loopBridgePath = ""
+        loopBridgeBmp = null
         releasePlayer(keepSurface = false)
         super.onDetachedFromWindow()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (visibility != VISIBLE) {
-            setPaused(true)
-        } else if (isAttachedToWindow) {
-            setPaused(false)
-        }
+        if (isAttachedToWindow) updatePlayback()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (isAttachedToWindow) updatePlayback()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (MawConfig.boolValue("maw_video_bg_pause_inactive")) {
-            setPaused(!hasWindowFocus)
-        }
+        updatePlayback()
     }
 
     fun setPaused(paused: Boolean) {
         isPausedExternally = paused
+        updatePlayback()
+    }
+
+    private fun updatePlayback() {
         val mp = mediaPlayer ?: return
+        if (!prepared) return
         try {
-            if (paused) {
+            if (!shouldPlayNow()) {
                 removeCallbacks(loopWatcher)
+                cancelBridge()
                 if (mp.isPlaying) mp.pause()
-            } else if (shouldPlayNow() && prepared) {
+            } else {
+                applySpeed()
                 if (!mp.isPlaying) mp.start()
                 startLoopWatcher()
             }
@@ -139,9 +155,9 @@ class MawVideoBgView @JvmOverloads constructor(
     }
 
     private fun shouldPlayNow(): Boolean {
-        if (!isActive()) return false
-        if (blurredBackdropMode && !MawGlass.unifiedBackground()) return false
-        return true
+        return isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+            !isPausedExternally && currentPath.isNotEmpty() &&
+            (!MawConfig.boolValue("maw_video_bg_pause_inactive") || hasWindowFocus())
     }
 
     private fun startLoopWatcher() {
@@ -152,26 +168,38 @@ class MawVideoBgView @JvmOverloads constructor(
     }
 
     fun syncFromConfig() {
-        val enabled = shouldPlayNow()
-        val path = resolveActivePathAndDownloadIfNeeded()
-        visibility = if (enabled && path.isNotEmpty()) VISIBLE else GONE
-        if (!enabled || path.isEmpty()) {
+        val local = profile?.takeIf { it.key == MawChatVideoActivity.profile(account, dialogId)?.key }
+            ?.let(MawChatVideoActivity::resolve)
+        val path = when {
+            blurredBackdropMode && !MawGlass.unifiedBackground() -> ""
+            local != null -> local
+            // A chat never downloads a wallpaper or changes the global selection.
+            account >= 0 -> resolveActiveVideoPath()
+            MawConfig.boolValue("maw_video_bg_enabled") -> resolveActivePathAndDownloadIfNeeded()
+            else -> ""
+        }
+        if (path.isEmpty()) {
+            visibility = GONE
             removeCallbacks(loopWatcher)
             cancelBridge()
+            currentPath = ""
+            loopBridgePath = ""
+            loopBridgeBmp = null
             releasePlayer(keepSurface = true)
             return
         }
-        getCachedVideoFrame(null)
+        // Per-chat frames must never reach the global glass preview cache.
+        if (local == null) getCachedVideoFrame(null)
         ensureLoopBridgeFrame(path)
         applyVisualParams()
         if (path != currentPath || mediaPlayer == null) {
             currentPath = path
             startPlaybackIfSurfaceReady()
         } else {
-            applySpeed()
             applyTransform()
-            startLoopWatcher()
         }
+        visibility = VISIBLE
+        updatePlayback()
         invalidate()
     }
 
@@ -192,6 +220,7 @@ class MawVideoBgView @JvmOverloads constructor(
     private fun ensureLoopBridgeFrame(path: String) {
         if (loopBridgePath == path && loopBridgeBmp?.isRecycled == false) return
         loopBridgePath = path
+        loopBridgeBmp = null
         Utilities.globalQueue.postRunnable {
             var retriever: MediaMetadataRetriever? = null
             try {
@@ -251,7 +280,7 @@ class MawVideoBgView @JvmOverloads constructor(
         if (!prepared) return
         try {
             val speed = (MawConfig.intValue("maw_video_bg_speed").coerceIn(25, 250) / 100f)
-            val params: PlaybackParams = mp.playbackParams ?: PlaybackParams()
+            val params = mp.playbackParams
             if (params.speed != speed) {
                 params.speed = speed
                 mp.playbackParams = params
@@ -290,12 +319,15 @@ class MawVideoBgView @JvmOverloads constructor(
     private fun startPlaybackIfSurfaceReady() {
         val surf = surface ?: return
         val path = currentPath
-        if (path.isEmpty() || !File(path).exists()) return
+        if (path.isEmpty() || !File(path).isFile || !isAttachedToWindow) return
         cancelBridge()
+        removeCallbacks(loopWatcher)
+        textureView.alpha = 0f
         releasePlayer(keepSurface = true)
         var mp: MediaPlayer? = null
         try {
-            mp = MediaPlayer().apply {
+            mp = MediaPlayer()
+            mp.apply {
                 setSurface(surf)
                 setDataSource(path)
                 isLooping = true
@@ -310,16 +342,24 @@ class MawVideoBgView @JvmOverloads constructor(
                     if (player !== mediaPlayer) return@setOnPreparedListener
                     prepared = true
                     durationMs = try { player.duration } catch (_: Throwable) { 0 }
-                    try {
-                        applySpeed()
-                        applyTransform()
-                        if (!isPausedExternally && shouldPlayNow()) {
-                            player.start()
-                            startLoopWatcher()
-                        }
-                    } catch (_: Throwable) {}
+                    applyTransform()
+                    updatePlayback()
                 }
-                setOnErrorListener { _, _, _ -> true }
+                setOnInfoListener { player, event, _ ->
+                    if (player === mediaPlayer && event == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        textureView.alpha = 1f
+                    }
+                    false
+                }
+                setOnErrorListener { player, _, _ ->
+                    if (player === mediaPlayer) {
+                        removeCallbacks(loopWatcher)
+                        cancelBridge()
+                        releasePlayer(keepSurface = true)
+                        visibility = GONE
+                    }
+                    true
+                }
                 prepareAsync()
             }
             mediaPlayer = mp
@@ -400,6 +440,7 @@ class MawVideoBgView @JvmOverloads constructor(
             try { old.setOnPreparedListener(null) } catch (_: Throwable) {}
             try { old.setOnVideoSizeChangedListener(null) } catch (_: Throwable) {}
             try { old.setOnErrorListener(null) } catch (_: Throwable) {}
+            try { old.setOnInfoListener(null) } catch (_: Throwable) {}
             try { old.stop() } catch (_: Throwable) {}
             try { old.release() } catch (_: Throwable) {}
         }
@@ -455,11 +496,17 @@ class MawVideoBgView @JvmOverloads constructor(
     }
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-        releasePlayer(keepSurface = false)
+        removeCallbacks(loopWatcher)
+        cancelBridge()
+        releasePlayer(keepSurface = true)
+        try { surface?.release() } catch (_: Throwable) {}
+        surface = null
         return true
     }
 
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+        if (prepared && textureView.alpha == 0f) textureView.alpha = 1f
+    }
 
     companion object {
         private val frameLock = Any()

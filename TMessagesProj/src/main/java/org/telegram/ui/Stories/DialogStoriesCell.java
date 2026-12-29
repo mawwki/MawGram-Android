@@ -651,6 +651,31 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
 
     Comparator<StoryCell> comparator = (o1, o2) -> o2.position - o1.position;
 
+    private float storiesTitleRight;
+
+    private float getStoriesTitleRight() {
+        if (actionBar.menu == null || actionBar.menu.getVisibility() != VISIBLE
+                || actionBar.menu.getAlpha() <= 0 || actionBar.menu.getWidth() == 0) {
+            return getWidth();
+        }
+        // The menu also hosts custom views. Use its laid-out edge in this sibling's coordinates.
+        float menuLeft = actionBar.getX() + actionBar.menu.getX() - getX();
+        return Math.max(0, Math.min(getWidth(), menuLeft - dp(4)));
+    }
+
+    @Override
+    protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (child != titleView && child != titleViewOut && child != emojiStatusView && child != subtitleOverlayContainer) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        // Avatars expand to full width, but the fading title must always stop before the menu.
+        canvas.save();
+        canvas.clipRect(0, 0, storiesTitleRight, getHeight());
+        boolean drawn = super.drawChild(canvas, child, drawingTime);
+        canvas.restore();
+        return drawn;
+    }
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         canvas.save();
@@ -891,7 +916,8 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
 
         float progress = Math.min(collapsedProgress, collapsedProgress2);
 
-        final float clipRightPadding = actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress - dp(6);
+        storiesTitleRight = getStoriesTitleRight();
+        final float clipRightPadding = (getWidth() - storiesTitleRight) * progress;
         final boolean needSaveLayer = progress != 0 && clipRightPadding > 0;
         if (needSaveLayer) {
             final float clipWidth = getWidth() - clipRightPadding;
@@ -916,7 +942,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
             float titleAmplitude = dp(10) * (titleOverrideForward ? -1 : 1);
             float titleInOffset = titleOverrideAnimator != null ? -titleAmplitude * (1f - titleOverrideProgress) : 0;
             titleView.setTranslationX(titleBaseX + titleInOffset);
-            titleView.getDrawable().setRightPadding(lastViewRight - dp(12) + actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress);
+            titleView.setRightPadding(Math.min(getWidth(), getWidth() - storiesTitleRight + titleView.getTranslationX()));
             titleView.setAlpha(progress * titleOverrideProgress);
 
             titleViewOut.setPivotX(0);
@@ -925,7 +951,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
             titleViewOut.setTranslationY(titleBaseY);
             if (titleOverrideAnimator != null) {
                 titleViewOut.setTranslationX(titleBaseX + titleAmplitude * titleOverrideProgress);
-                titleViewOut.getDrawable().setRightPadding(lastViewRight - dp(12) + actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress);
+                titleViewOut.setRightPadding(Math.min(getWidth(), getWidth() - storiesTitleRight + titleViewOut.getTranslationX()));
                 titleViewOut.setAlpha(progress * (1f - titleOverrideProgress));
                 titleViewOut.setVisibility(VISIBLE);
             } else {

@@ -269,6 +269,7 @@ public class UserConfig extends BaseController {
     public void setCurrentUser(TLRPC.User user) {
         synchronized (sync) {
             TLRPC.User oldUser = currentUser;
+            if (oldUser == null || oldUser.id != user.id) SmartCacheCleaner.invalidateScan();
             currentUser = user;
             clientUserId = user.id;
             checkPremiumSelf(oldUser, user);
@@ -468,11 +469,15 @@ public class UserConfig extends BaseController {
     }
 
     public void clearConfig() {
+        SmartCacheCleaner.invalidateScan();
         getPreferences().edit().clear().apply();
 
         sharingMyLocationUntil = 0;
         lastMyLocationShareTime = 0;
         currentUser = null;
+        com.exteragram.messenger.maw.MawProfileBanner.clearAccount(currentAccount, clientUserId);
+        com.exteragram.messenger.maw.MawGiftStore.clearAccount(currentAccount, clientUserId);
+        com.exteragram.messenger.maw.MawStreaks.clear(currentAccount);
         clientUserId = 0;
         registeredForPush = false;
         contactsSavedCount = 0;

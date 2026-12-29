@@ -203,6 +203,14 @@ public class SettingsRegistry {
         createEntriesIfNeeded();
 
         var entry = entriesStringAlias.get(alias);
+        if (entry == null && alias.startsWith("row-")) {
+            for (Entry candidate : preparedEntries.values()) {
+                if (alias.equals(rowAlias(candidate))) {
+                    entry = candidate;
+                    break;
+                }
+            }
+        }
         if (entry == null) {
             onSettingNotFound();
             return;
@@ -221,11 +229,24 @@ public class SettingsRegistry {
         BulletinFactory.of(fragment).createEmojiBulletin(SHRUG_MAN, LocaleController.getString(R.string.NoSuchSetting)).show();
     }
 
+    private static String rowAlias(Entry entry) {
+        return "row-" + entry.fragmentClass.getSimpleName() + "-" + entry.itemId;
+    }
+
     public String getFirstSettingLink(Class<? extends BaseFragment> fragmentClass, UItem item) {
-        var alias = primaryAliases.get(generateGUIDForUItem(fragmentClass, item));
+        createEntriesIfNeeded();
+        return getLinkForGuid(generateGUIDForUItem(fragmentClass, item));
+    }
+
+    private String getLinkForGuid(int guid) {
+        var alias = primaryAliases.get(guid);
+        if (alias == null || !alias.matches("[A-Za-z0-9_-]{1,100}")) {
+            Entry indexed = preparedEntries.get(guid);
+            alias = indexed == null ? null : rowAlias(indexed);
+        }
         if (alias == null)
             return null;
-        return "https://t.me/" + deeplinkPrefix + "?" + deeplinkSettingQueryKey + "=" + alias;
+        return "https://t.me/MawGram-Android/setup/setting/" + android.net.Uri.encode(alias);
     }
 
     public SearchAdapter.SearchResult[] getSearchResults(SearchAdapter searchAdapter) {
@@ -317,7 +338,7 @@ public class SettingsRegistry {
             return adapter.new SearchResult(
                     guid, title, String.valueOf(itemId), subtext, icon,
                     () -> SettingsRegistry.getInstance().openActivity(fragmentClass, itemId)
-            );
+            ).withLink(SettingsRegistry.getInstance().getLinkForGuid(guid));
         }
     }
 

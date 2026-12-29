@@ -238,6 +238,10 @@ class MawCatsOnComposerView(context: Context) : View(context) {
     private val pingQuitRect = RectF()
 
     private val tableFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val netDash = DashPathEffect(floatArrayOf(dpf2(9f), dpf2(8f)), 0f)
+    private var tableDark = false
+    private var tableTop = Float.NaN
+    private var tableBottom = Float.NaN
     private val tableStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -1584,6 +1588,16 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         MawBassSounds.play(if (playerScored) MawBassSounds.Sound.SEND else MawBassSounds.Sound.CLICK)
     }
 
+    private fun ensureTableGradient(tr: RectF, dark: Boolean) {
+        if (tableTop == tr.top && tableBottom == tr.bottom && tableDark == dark) return
+        tableTop = tr.top
+        tableBottom = tr.bottom
+        tableDark = dark
+        val cTop = if (dark) Color.rgb(0x22, 0x66, 0x5A) else Color.rgb(0x2F, 0x8A, 0x79)
+        val cBot = if (dark) Color.rgb(0x12, 0x3C, 0x35) else Color.rgb(0x1B, 0x59, 0x4F)
+        tableFillPaint.shader = LinearGradient(0f, tr.top, 0f, tr.bottom, cTop, cBot, Shader.TileMode.CLAMP)
+    }
+
     private fun drawPingTable(canvas: Canvas) {
         val tr = tableRectF
         pingTableRect(tr)
@@ -1596,11 +1610,8 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         canvas.drawRoundRect(uiRectF, dpf2(22f), dpf2(22f), shapePaint)
 
         // table body
-        val cTop = if (dark) Color.rgb(0x22, 0x66, 0x5A) else Color.rgb(0x2F, 0x8A, 0x79)
-        val cBot = if (dark) Color.rgb(0x12, 0x3C, 0x35) else Color.rgb(0x1B, 0x59, 0x4F)
-        tableFillPaint.shader = LinearGradient(0f, tr.top, 0f, tr.bottom, cTop, cBot, Shader.TileMode.CLAMP)
+        ensureTableGradient(tr, dark)
         canvas.drawRoundRect(tr, dpf2(22f), dpf2(22f), tableFillPaint)
-        tableFillPaint.shader = null
 
         // outer border
         tableStrokePaint.pathEffect = null
@@ -1619,7 +1630,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         val cx = (tr.left + tr.right) * 0.5f
         tableStrokePaint.strokeWidth = dpf2(2.2f)
         tableStrokePaint.color = Color.argb(150, 255, 255, 255)
-        tableStrokePaint.pathEffect = DashPathEffect(floatArrayOf(dpf2(9f), dpf2(8f)), 0f)
+        tableStrokePaint.pathEffect = netDash
         canvas.drawLine(tr.left + dpf2(10f), midY, tr.right - dpf2(10f), midY, tableStrokePaint)
         tableStrokePaint.pathEffect = null
         tableStrokePaint.strokeWidth = dpf2(2f)

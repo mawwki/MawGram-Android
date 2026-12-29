@@ -39,18 +39,19 @@ class BulletinHelper:
         The returned provider is the one that should be passed to factory methods
         that explicitly accept a Theme.ResourcesProvider.
         """
-        if fragment:
-            return BulletinFactory.of(fragment), fragment.getResourceProvider()
+        owner = fragment if fragment is not None else get_last_fragment()
+        provider = owner.getResourceProvider() if owner is not None else None
+        if hasattr(BulletinFactory, "forPlugin"):
+            return BulletinFactory.forPlugin(owner), provider
 
-        safe_fragment = get_last_fragment()
-        if safe_fragment:
-            provider = safe_fragment.getResourceProvider()
-            if safe_fragment.visibleDialog is not None and isinstance(safe_fragment.visibleDialog,
-                                                                      Bulletin.BottomSheet):
-                return BulletinFactory.of(safe_fragment.visibleDialog.container, provider), provider
-            return BulletinFactory.of(safe_fragment), provider
-
-        return BulletinFactory.global_(), None
+        # SDK compatibility with hosts predating per-window routing.
+        if owner is not None:
+            from org.telegram.ui.ActionBar import BottomSheet
+            dialog = owner.getVisibleDialog()
+            if isinstance(dialog, BottomSheet) and dialog.isShowing():
+                return BulletinFactory.of(dialog.container, provider), provider
+            return BulletinFactory.of(owner), provider
+        return getattr(BulletinFactory, "global")(), None
 
     @classmethod
     def show_info(cls, message: str, fragment: Optional[BaseFragment] = None):

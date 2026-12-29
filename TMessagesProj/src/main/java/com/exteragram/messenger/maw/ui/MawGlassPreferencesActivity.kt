@@ -1,5 +1,7 @@
 package com.exteragram.messenger.maw.ui
 
+import com.exteragram.messenger.maw.MawSetupLinks
+
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -26,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import com.exteragram.messenger.maw.MawAvatarShapes
+import com.exteragram.messenger.maw.MawAvatarFrames
 import com.exteragram.messenger.maw.MawConfig
 import com.exteragram.messenger.maw.MawGlass
 import com.exteragram.messenger.maw.MawMotion
@@ -119,7 +122,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         previewCard = preview
         root.addView(preview, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 168, 0f, 0f, 0f, 12f))
 
-        // 2. 4-way Style Mode Switcher card
+        // 2. Style
         val styleCard = createGroupedCard(context)
         addSectionHeader(styleCard, "Режим стиля")
         val sStrip = SpringSegmentStrip(
@@ -127,10 +130,14 @@ class MawGlassPreferencesActivity : BaseFragment() {
             arrayOf("Glass + MD3E", "MD3E", "baseMD3", "Telegram"),
             MawGlass.currentStyleMode()
         ) { idx ->
+            val changed = idx != MawGlass.currentStyleMode()
             MawGlass.setStyleMode(idx)
+            // Tab layout, sheet geometry and ActionBar blur factories are created with the fragment views.
+            if (changed) parentLayout?.rebuildAllFragmentViews(false, false)
             refreshAllVisuals()
         }
         styleStrip = sStrip
+        MawSetupLinks.bind(sStrip, "glass/style")
         styleCard.addView(sStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 12f, 4f, 12f, 12f))
         root.addView(styleCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
@@ -148,6 +155,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
             showCustomColorDialog(context)
         })
         swatchStrip = sw
+        MawSetupLinks.bind(sw, "glass/accent")
         accentCard.addView(sw, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 10f, 4f, 10f, 12f))
         root.addView(accentCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
@@ -189,6 +197,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
             refreshAllVisuals()
         }
         bgShapeStrip = bgStrip
+        MawSetupLinks.bind(bgStrip, "glass/shapes")
         bgCard.addView(bgStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 82, 0f, 2f, 0f, 4f))
         val bgHint = TextView(context).apply {
             text = "Форма фигур, которые вращаются на фоне чата, списка чатов и настроек. «Микс» — классический набор Material 3 Expressive."
@@ -223,6 +232,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
             refreshAllVisuals()
         }
         animStrip = aStrip
+        MawSetupLinks.bind(aStrip, "glass/motion")
         animCard.addView(aStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 12f, 4f, 12f, 8f))
         addSliderRow(animCard, "Скорость анимаций", "maw_anim_speed", 50, 180, "%") {
             refreshAllVisuals()
@@ -246,6 +256,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
             refreshAllVisuals()
         }
         shapeStrip = avStrip
+        MawSetupLinks.bind(avStrip, "glass/avatars")
         avatarCard.addView(avStrip, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 80, 8f, 4f, 8f, 8f))
         addToggleRow(avatarCard, "Вращение фигурных аватарок", "maw_avatar_rotate") {
             shapeStrip?.invalidate()
@@ -253,6 +264,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         }
         root.addView(avatarCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
+        MawSetupLinks.locate(this, glassRoot)
         fragmentView = glassRoot
         return glassRoot
     }
@@ -264,6 +276,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         accentHeaderLabel?.text = "Акцентный цвет · $hex"
         rootGlass?.invalidate()
         previewCard?.invalidate()
+        styleStrip?.setSelectedIndex(MawGlass.currentStyleMode(), false)
         styleStrip?.invalidate()
         swatchStrip?.invalidate()
         animStrip?.invalidate()
@@ -317,6 +330,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
         row.addView(sw, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
         row.setOnClickListener { sw.toggle(true) }
+        MawSetupLinks.bind(row, "glass/$key")
         parent.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
     }
 
@@ -355,6 +369,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         }
         box.addView(header, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 4f))
         box.addView(seek, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        MawSetupLinks.bind(box, "glass/$key")
         parent.addView(box, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
     }
 
@@ -450,6 +465,71 @@ class MawGlassPreferencesActivity : BaseFragment() {
         }
         private val clipPath = Path()
         private val rectF = RectF()
+        private val listR = RectF()
+        private val chatR = RectF()
+        private val pillR = RectF()
+        private val avR = RectF()
+        private val inB = RectF()
+        private val outB = RectF()
+        private val composeR = RectF()
+        private val fabR = RectF()
+        private val line1 = RectF()
+        private val line2 = RectF()
+        private val listBorder = RectF()
+        private val topBlob = Path()
+        private val bottomCookie = Path()
+        private val halo = Path()
+        private val cookie = Path()
+        private var gradient: LinearGradient? = null
+        private var gradientAccent = 0
+        private var clipRadius = -1f
+
+        override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val pad = dpf2(10f)
+            val listW = w * 0.38f
+            listR.set(pad, pad, pad + listW, h - pad)
+            chatR.set(listR.right + pad, pad, w - pad, h - pad)
+            pillR.set(listR.left + dp(6f), listR.top + dp(34f), listR.right - dp(6f), listR.top + dp(68f))
+            avR.set(pillR.left + dp(7f), pillR.top + dp(6f), pillR.left + dp(29f), pillR.top + dp(28f))
+            inB.set(chatR.left + dp(4f), chatR.top + dp(14f), chatR.left + dp(4f) + chatR.width() * 0.62f, chatR.top + dp(46f))
+            outB.set(chatR.right - chatR.width() * 0.65f - dp(4f), chatR.top + dp(56f), chatR.right - dp(4f), chatR.top + dp(90f))
+            composeR.set(chatR.left + dp(4f), chatR.bottom - dp(32f), chatR.right - dp(38f), chatR.bottom - dp(6f))
+            fabR.set(composeR.right + dp(6f), composeR.top, composeR.right + dp(32f), composeR.bottom)
+            line1.set(pillR.left + dp(35f), pillR.top + dp(10f), max(pillR.left + dp(45f), pillR.right - dp(13f)), pillR.top + dp(15f))
+            line2.set(pillR.left + dp(35f), pillR.top + dp(20f), max(pillR.left + dp(42f), pillR.right - dp(27f)), pillR.top + dp(24f))
+            listBorder.set(listR)
+            listBorder.inset(0.5f, 0.5f)
+            rectF.set(w - dpf2(78f), -dpf2(22f), w + dpf2(30f), dpf2(86f))
+            MawAvatarShapes.organicBlobPath(rectF, 5, 0.16, 0.06, 18.0, topBlob)
+            rectF.set(w - dp(48f), h - dp(46f), w + dp(6f), h + dp(8f))
+            MawAvatarShapes.scallopedCookiePath(rectF, 10, 0.09, 10.0, bottomCookie)
+            rectF.set(avR)
+            rectF.offset(dpf2(1.5f), -dpf2(1.5f))
+            MawAvatarShapes.scallopedCookiePath(rectF, 10, 0.11, 18.0, halo)
+            MawAvatarShapes.scallopedCookiePath(avR, 10, 0.09, 0.0, cookie)
+            rectF.set(0f, 0f, w, h)
+            gradient = null
+            clipRadius = -1f
+        }
+
+        private fun previewGradient(accent: Int, w: Float, h: Float): LinearGradient {
+            if (gradient == null || gradientAccent != accent) {
+                gradientAccent = accent
+                gradient = LinearGradient(
+                    0f, 0f, w, h,
+                    intArrayOf(
+                        MawGlass.blendColors(Color.rgb(46, 38, 54), accent, 0.35),
+                        MawGlass.blendColors(Color.rgb(82, 66, 78), accent, 0.45),
+                        MawGlass.blendColors(Color.rgb(34, 30, 42), accent, 0.25)
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            return gradient!!
+        }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
@@ -462,9 +542,11 @@ class MawGlassPreferencesActivity : BaseFragment() {
             val pal = MawPalette.compute(accent, dark)
             val rad = dpf2((if (md3e) max(MawGlass.cornerRadius(), 20) else MawGlass.cornerRadius()).toFloat())
 
-            rectF.set(0f, 0f, w, h)
-            clipPath.reset()
-            clipPath.addRoundRect(rectF, rad, rad, Path.Direction.CW)
+            if (clipRadius != rad) {
+                clipRadius = rad
+                clipPath.rewind()
+                clipPath.addRoundRect(rectF, rad, rad, Path.Direction.CW)
+            }
             canvas.save()
             canvas.clipPath(clipPath)
 
@@ -473,34 +555,15 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 paint.color = pal.surface
                 canvas.drawRect(rectF, paint)
                 paint.color = MawGlass.withAlpha(pal.primaryContainer, if (dark) 150 else 170)
-                canvas.drawPath(
-                    MawAvatarShapes.organicBlobPath(RectF(w - dpf2(78f), -dpf2(22f), w + dpf2(30f), dpf2(86f)), 5, 0.16, 0.06, 18.0),
-                    paint
-                )
+                canvas.drawPath(topBlob, paint)
                 paint.color = MawGlass.withAlpha(pal.tertiaryContainer, if (dark) 140 else 165)
-                canvas.drawPath(
-                    MawAvatarShapes.scallopedCookiePath(RectF(w - dp(48f), h - dp(46f), w + dp(6f), h + dp(8f)), 10, 0.09, 10.0),
-                    paint
-                )
+                canvas.drawPath(bottomCookie, paint)
             } else {
-                paint.shader = LinearGradient(
-                    0f, 0f, w, h,
-                    intArrayOf(
-                        MawGlass.blendColors(Color.rgb(46, 38, 54), accent, 0.35),
-                        MawGlass.blendColors(Color.rgb(82, 66, 78), accent, 0.45),
-                        MawGlass.blendColors(Color.rgb(34, 30, 42), accent, 0.25)
-                    ),
-                    floatArrayOf(0f, 0.55f, 1f),
-                    Shader.TileMode.CLAMP
-                )
+                paint.shader = previewGradient(accent, w, h)
                 canvas.drawRect(rectF, paint)
                 paint.shader = null
             }
 
-            val pad = dpf2(10f)
-            val listW = w * 0.38f
-            val listR = RectF(pad, pad, pad + listW, h - pad)
-            val chatR = RectF(listR.right + pad, pad, w - pad, h - pad)
 
             val panelAlpha = MawGlass.panelOpacity() / 100f
             val glassTint = MawGlass.withAlphaF(Color.rgb(28, 25, 34), panelAlpha)
@@ -508,47 +571,40 @@ class MawGlassPreferencesActivity : BaseFragment() {
             canvas.drawRoundRect(listR, rad * 0.75f, rad * 0.75f, paint)
             if (!md3e && MawGlass.borderEnabled()) {
                 strokePaint.color = Color.argb(36, 255, 255, 255)
-                canvas.drawRoundRect(RectF(listR).apply { inset(0.5f, 0.5f) }, rad * 0.7f, rad * 0.7f, strokePaint)
+                canvas.drawRoundRect(listBorder, rad * 0.7f, rad * 0.7f, strokePaint)
             }
 
             // Active chat pill in preview
-            val pillR = RectF(listR.left + dp(6f), listR.top + dp(34f), listR.right - dp(6f), listR.top + dp(68f))
             MawGlass.paintGlassPill(canvas, pillR, if (md3e) dpf2(17f) else rad * 0.55f, accent, 1f, active = true, withBorder = true)
 
-            val avR = RectF(pillR.left + dp(7f), pillR.top + dp(6f), pillR.left + dp(29f), pillR.top + dp(28f))
             if (md3e) {
                 paint.color = MawGlass.withAlpha(pal.tertiary, 155)
-                val haloR = RectF(avR).apply { offset(dpf2(1.5f), -dpf2(1.5f)) }
-                canvas.drawPath(MawAvatarShapes.scallopedCookiePath(haloR, 10, 0.11, 18.0), paint)
+                canvas.drawPath(halo, paint)
                 paint.color = pal.primary
-                canvas.drawPath(MawAvatarShapes.scallopedCookiePath(avR, 10, 0.09, 0.0), paint)
+                canvas.drawPath(cookie, paint)
             } else {
                 paint.color = accent
-                canvas.drawPath(MawAvatarShapes.avatarShapePath(avR, MawGlass.avatarShape(), false), paint)
+                canvas.drawPath(MawAvatarShapes.getFastAvatarPath(avR.left, avR.top, avR.right, avR.bottom, MawGlass.avatarShape(), false), paint)
             }
 
             paint.color = if (md3e) pal.onPrimaryContainer else Color.argb(210, 255, 255, 255)
             canvas.drawRoundRect(
-                RectF(pillR.left + dp(35f), pillR.top + dp(10f), max(pillR.left + dp(45f), pillR.right - dp(13f)), pillR.top + dp(15f)),
+                line1,
                 dpf2(2.5f), dpf2(2.5f), paint
             )
             paint.color = MawGlass.withAlpha(if (md3e) pal.onPrimaryContainer else Color.WHITE, 125)
             canvas.drawRoundRect(
-                RectF(pillR.left + dp(35f), pillR.top + dp(20f), max(pillR.left + dp(42f), pillR.right - dp(27f)), pillR.top + dp(24f)),
+                line2,
                 dpf2(2f), dpf2(2f), paint
             )
 
             // Incoming & outgoing bubbles
-            val inB = RectF(chatR.left + dp(4f), chatR.top + dp(14f), chatR.left + dp(4f) + chatR.width() * 0.62f, chatR.top + dp(46f))
             MawGlass.paintGlassBubble(canvas, inB, dpf2(16f), dpf2(16f), dpf2(5f), dpf2(16f), outbg = false, selected = false, baseColor = Color.rgb(42, 40, 48))
-            val outB = RectF(chatR.right - chatR.width() * 0.65f - dp(4f), chatR.top + dp(56f), chatR.right - dp(4f), chatR.top + dp(90f))
             MawGlass.paintGlassBubble(canvas, outB, dpf2(16f), dpf2(16f), dpf2(16f), dpf2(5f), outbg = true, selected = false, baseColor = accent)
 
             // Floating compose pill + expressive squircle FAB
-            val composeR = RectF(chatR.left + dp(4f), chatR.bottom - dp(32f), chatR.right - dp(38f), chatR.bottom - dp(6f))
             paint.color = if (md3e) pal.surfaceContainerHigh else glassTint
             canvas.drawRoundRect(composeR, dpf2(13f), dpf2(13f), paint)
-            val fabR = RectF(composeR.right + dp(6f), composeR.top, composeR.right + dp(32f), composeR.bottom)
             paint.color = if (md3e) pal.primary else accent
             if (md3e) {
                 canvas.drawRoundRect(fabR, dpf2(9f), dpf2(9f), paint)
@@ -567,7 +623,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         initialIdx: Int,
         private val onSelect: (Int) -> Unit
     ) : View(context) {
-        private var selectedIdx = initialIdx.coerceIn(0, labels.lastIndex)
+        private var selectedIdx = initialIdx.takeIf { it in labels.indices } ?: -1
         private var animPos = selectedIdx.toFloat()
         private var animator: ValueAnimator? = null
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -577,11 +633,11 @@ class MawGlassPreferencesActivity : BaseFragment() {
         private val rectF = RectF()
 
         fun setSelectedIndex(idx: Int, animated: Boolean) {
-            val clamped = idx.coerceIn(0, labels.lastIndex)
+            val clamped = idx.takeIf { it in labels.indices } ?: -1
             if (selectedIdx == clamped) return
             selectedIdx = clamped
             animator?.cancel()
-            if (animated && MawMotion.enabled()) {
+            if (animated && animPos >= 0f && clamped >= 0 && MawMotion.enabled()) {
                 val from = animPos
                 animator = ValueAnimator.ofFloat(0f, 1f).apply {
                     duration = MawMotion.duration(300L)
@@ -612,8 +668,10 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 MawGlass.paintGlassPill(canvas, rectF, r, accent, 0.30f, active = false, withBorder = false)
             }
 
-            rectF.set(animPos * cellW + dpf2(2.5f), dpf2(2f), (animPos + 1f) * cellW - dpf2(2.5f), h - dpf2(2f))
-            MawGlass.paintGlassPill(canvas, rectF, r, accent, 1f, active = true, withBorder = false)
+            if (selectedIdx >= 0) {
+                rectF.set(animPos * cellW + dpf2(2.5f), dpf2(2f), (animPos + 1f) * cellW - dpf2(2.5f), h - dpf2(2f))
+                MawGlass.paintGlassPill(canvas, rectF, r, accent, 1f, active = true, withBorder = false)
+            }
 
             val subFg = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText)
             val mainFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
@@ -659,35 +717,13 @@ class MawGlassPreferencesActivity : BaseFragment() {
             color = Color.argb(240, 255, 255, 255)
         }
 
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            val presets = MawGlass.ACCENT_PRESETS
-            val curHex = MawConfig.stringValue("maw_accent_color").uppercase()
-            val total = presets.size + 1
-            val cellW = w / total
+        private val colors = IntArray(MawGlass.ACCENT_PRESETS.size) { Color.parseColor(MawGlass.ACCENT_PRESETS[it].hex) }
+        private var rainbow: SweepGradient? = null
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            val cx = (colors.size + 0.5f) * (w.toFloat() / (colors.size + 1))
             val cy = h * 0.5f
-            var matched = false
-
-            for (i in presets.indices) {
-                val cx = (i + 0.5f) * cellW
-                val sel = presets[i].hex.uppercase() == curHex
-                if (sel) matched = true
-                val rad = dpf2(if (sel) 14f else 12f)
-                fillPaint.shader = null
-                fillPaint.color = Color.parseColor(presets[i].hex)
-                canvas.drawCircle(cx, cy, rad, fillPaint)
-                if (sel) {
-                    canvas.drawCircle(cx, cy, rad, ringPaint)
-                }
-            }
-
-            // 7th rainbow '+' custom picker
-            val cx = (presets.size + 0.5f) * cellW
-            val sel = !matched
-            val rad = dpf2(if (sel) 14f else 12f)
-            fillPaint.shader = SweepGradient(
+            rainbow = SweepGradient(
                 cx, cy,
                 intArrayOf(
                     Color.rgb(255, 90, 95),
@@ -699,6 +735,37 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 ),
                 null
             )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val presets = MawGlass.ACCENT_PRESETS
+            val curHex = MawConfig.stringValue("maw_accent_color")
+            val total = presets.size + 1
+            val cellW = w / total
+            val cy = h * 0.5f
+            var matched = false
+
+            for (i in presets.indices) {
+                val cx = (i + 0.5f) * cellW
+                val sel = presets[i].hex.equals(curHex, ignoreCase = true)
+                if (sel) matched = true
+                val rad = dpf2(if (sel) 14f else 12f)
+                fillPaint.shader = null
+                fillPaint.color = colors[i]
+                canvas.drawCircle(cx, cy, rad, fillPaint)
+                if (sel) {
+                    canvas.drawCircle(cx, cy, rad, ringPaint)
+                }
+            }
+
+            // 7th rainbow '+' custom picker
+            val cx = (presets.size + 0.5f) * cellW
+            val sel = !matched
+            val rad = dpf2(if (sel) 14f else 12f)
+            fillPaint.shader = rainbow
             canvas.drawCircle(cx, cy, rad, fillPaint)
             fillPaint.shader = null
             if (sel) {
@@ -740,7 +807,17 @@ class MawGlassPreferencesActivity : BaseFragment() {
         }
         private val cellR = RectF()
         private val iconR = RectF()
-        private val shapePath = Path()
+        private val pill = RectF()
+
+        override fun onDetachedFromWindow() {
+            MawAvatarFrames.forget(this)
+            super.onDetachedFromWindow()
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            if (isVisible) invalidate()
+        }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
@@ -758,20 +835,23 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 cellR.set(i * cellW, 0f, (i + 1) * cellW, h)
                 val sel = i == current
                 if (sel) {
-                    val pill = RectF(cellR).apply { inset(dpf2(1.5f), dp(2f).toFloat()) }
+                    pill.set(cellR)
+                    pill.inset(dpf2(1.5f), dp(2f).toFloat())
                     MawGlass.paintGlassPill(canvas, pill, dpf2(10f), accent, 1f, active = true, withBorder = true)
                 }
                 val iconSz = min(dpf2(26f), cellW - dp(6f))
                 val cx = cellR.centerX()
                 iconR.set(cx - iconSz * 0.5f, dpf2(10f), cx + iconSz * 0.5f, dpf2(10f) + iconSz)
                 fillPaint.color = if (sel) accent else subFg
-                canvas.drawPath(MawAvatarShapes.avatarShapePath(iconR, i, rot, shapePath), fillPaint)
+                canvas.drawPath(MawAvatarShapes.getFastAvatarPath(
+                    iconR.left, iconR.top, iconR.right, iconR.bottom, i, rot && current > 0
+                ), fillPaint)
 
                 labelPaint.color = if (sel) mainFg else subFg
                 canvas.drawText(MawAvatarShapes.SHAPE_NAMES_RU[i], cx, h - dp(12f), labelPaint)
             }
             if (rot && current > 0 && windowVisibility == View.VISIBLE) {
-                postInvalidateDelayed(33L)
+                MawAvatarFrames.request(this)
             }
         }
 
@@ -804,6 +884,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         private val cellR = RectF()
         private val iconR = RectF()
         private val shapePath = Path()
+        private val pill = RectF()
         private val labels = arrayOf(
             "Микс", "Круг", "Сквиркл", "Квадрат", "Печенька",
             "Клевер", "Вспышка", "Солнце", "Пятиуг.", "Шестиуг."
@@ -872,7 +953,8 @@ class MawGlassPreferencesActivity : BaseFragment() {
                 if (screenRight < 0f || screenLeft > w) continue
                 val sel = i == current
                 if (sel) {
-                    val pill = RectF(cellR).apply { inset(dpf2(3f), dp(2f).toFloat()) }
+                    pill.set(cellR)
+                    pill.inset(dpf2(3f), dp(2f).toFloat())
                     MawGlass.paintGlassPill(canvas, pill, dpf2(10f), accent, 1f, active = true, withBorder = true)
                 }
                 val iconSz = min(dpf2(26f), cellW - dp(8f))

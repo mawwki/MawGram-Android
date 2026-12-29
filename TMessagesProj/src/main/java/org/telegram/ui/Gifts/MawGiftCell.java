@@ -4,15 +4,27 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
+import android.graphics.drawable.Animatable;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.R;
+import org.telegram.messenger.UserObject;
+import org.telegram.messenger.Utilities;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.AlertDialog;
+import java.util.Locale;
+import static org.telegram.messenger.LocaleController.getString;
+import com.exteragram.messenger.maw.MawGiftApi;
+import com.exteragram.messenger.maw.MawMotion;
+import com.exteragram.messenger.maw.MawProfileGift;
 import android.graphics.Canvas;
 import android.graphics.ImageDecoder;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.TextUtils;
@@ -27,7 +39,6 @@ import androidx.annotation.RequiresApi;
 
 import com.exteragram.messenger.maw.MawControlBadges;
 import com.exteragram.messenger.maw.MawGiftTierDrawable;
-import com.exteragram.messenger.maw.MawGiftTiers;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
@@ -41,15 +52,7 @@ import org.telegram.ui.Components.UniversalRecyclerView;
 
 import java.nio.ByteBuffer;
 
-/**
- * Gift card for a MawGram gift issued through the second API (MawGram Control).
- *
- * Shown as a separate gift in the profile's "Gifts" tab next to real Telegram gifts.
- * Everything visual is server-driven: the catalog provides the tier name, accent colours
- * and the art/animation URLs (see MawControlBadges / GET /v1/client/gifts/catalog); the
- * PNG art (and animation, when the tier has one) is downloaded from the same API through
- * the proxy-only client. Local vector medal is only a placeholder until art arrives.
- */
+/** Control gifts stay in the regular grid; Desktop supporter gifts use a dedicated full row. */
 public class MawGiftCell extends FrameLayout {
 
     public final static int HEIGHT_DP = 176;
@@ -59,7 +62,7 @@ public class MawGiftCell extends FrameLayout {
     private final TextView subtitleView;
     private final TextView messageView;
 
-    private MawControlBadges.Badge lastBadge;
+    private MawProfileGift lastBadge;
     private final Runnable mediaListener = () -> {
         if (lastBadge != null) {
             set(lastBadge);
@@ -111,7 +114,7 @@ public class MawGiftCell extends FrameLayout {
         super.onAttachedToWindow();
         MawControlBadges.addListener(mediaListener);
         if (lastBadge != null) {
-            artView.set(lastBadge.getTier());
+            artView.set(lastBadge);
         }
     }
 
@@ -119,7 +122,6 @@ public class MawGiftCell extends FrameLayout {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         MawControlBadges.removeListener(mediaListener);
-        artView.stopAnimation();
     }
 
     @Override
@@ -132,169 +134,177 @@ public class MawGiftCell extends FrameLayout {
         );
     }
 
-    public void set(MawControlBadges.Badge badge) {
-        if (badge == null) return;
-        lastBadge = badge;
-        final String tier = badge.getTier();
-        final String message = badge.getMessage();
-        final String name = MawControlBadges.giftName(tier);
-        artView.set(tier);
-        titleView.setText(name);
-        String sub = "Подарок MawGram";
-        if (badge.getNumber() > 0) {
-            sub += " · №" + badge.getNumber();
-        }
-        subtitleView.setText(sub);
-        if (TextUtils.isEmpty(message)) {
-            messageView.setVisibility(GONE);
-        } else {
-            messageView.setVisibility(VISIBLE);
-            messageView.setText(message);
-        }
-        setContentDescription(
-            name + (badge.getNumber() > 0 ? " №" + badge.getNumber() : "")
-                + (TextUtils.isEmpty(message) ? "" : ", " + message)
-        );
+    private static String serial(MawProfileGift gift) {
+        return gift.getNumber() > 0 ? String.format(Locale.US, " · #%04d", gift.getNumber()) : "";
     }
 
-    /** Tier-coloured rounded panel with the server-provided gift art (or a local placeholder). */
-    private static class GiftArtView extends View {
+    public void set(MawProfileGift gift) {
+        lastBadge = gift;
+        artView.set(gift);
+        titleView.setText(MawControlBadges.giftName(gift.getTier()));
+        subtitleView.setText(getString(R.string.MawGiftTitle) + serial(gift));
+        messageView.setVisibility(TextUtils.isEmpty(gift.getMessage()) ? GONE : VISIBLE);
+        messageView.setText(gift.getMessage());
+        setContentDescription(MawControlBadges.giftName(gift.getTier()) + serial(gift) + " " + gift.getMessage());
+    }
 
+    private static String peerName(int account, long id) {
+        final TLRPC.User user = MessagesController.getInstance(account).getUser(id);
+        return user == null ? Long.toString(id) : UserObject.getUserName(user);
+    }
+
+    public static void showDetails(Context context, int account, MawProfileGift gift, Theme.ResourcesProvider provider) {
+        if (gift.getSupporter() != null) {
+            MawSupporterGiftDialog.show(context, account, gift.getSupporter(), provider);
+            return;
+        }
+        final LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(22), 0, dp(22), dp(8));
+        final GiftArtView art = new GiftArtView(context);
+        art.set(gift);
+        content.addView(art, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 174));
+        final TextView name = new TextView(context);
+        name.setText(MawControlBadges.giftName(gift.getTier()) + serial(gift));
+        name.setGravity(Gravity.CENTER);
+        name.setTypeface(AndroidUtilities.bold());
+        name.setTextSize(17);
+        ThemeBind.textColor(name, Theme.key_dialogTextBlack, provider);
+        content.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 10));
+
+        final String date = gift.getControlDate();
+        final StringBuilder text = new StringBuilder(gift.getMessage());
+        if (text.length() > 0) text.append("\n\n");
+        text.append(LocaleController.formatString(R.string.MawGiftRecipient, peerName(account, gift.getRecipientId())));
+        if (!date.isEmpty()) {
+            final int t = date.indexOf('T');
+            text.append("\n").append(LocaleController.formatString(R.string.MawGiftDate, t > 0 ? date.substring(0, t) : date));
+        }
+        final TextView details = new TextView(context);
+        details.setText(text);
+        details.setTextSize(15);
+        details.setGravity(Gravity.CENTER);
+        details.setTextIsSelectable(true);
+        ThemeBind.textColor(details, Theme.key_dialogTextBlack, provider);
+        content.addView(details, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        new AlertDialog.Builder(context, provider)
+            .setTitle(getString(R.string.MawGiftTitle))
+            .setView(content).setPositiveButton(getString(R.string.Done), null).show();
+    }
+
+    private static final class GiftArtView extends ImageView {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
-        private final Rect srcRect = new Rect();
-        private final Rect dstRect = new Rect();
-        private Drawable medal;
-        private Bitmap bitmap;
-        private Drawable animDrawable;
-        private int startColor = 0xFFF2F4F8;
-        private int endColor = 0xFF9AA4B5;
-        private int ribbonColor = 0xFF6E788A;
+        private int[] colors;
+        private LinearGradient background;
+        private int generation;
+        private boolean animate;
+        private int mediaVersion = -1;
+        private String tier;
 
         GiftArtView(Context context) {
             super(context);
-            textPaint.setColor(0xCCFFFFFF);
-            textPaint.setTextSize(dp(10));
-            textPaint.setTypeface(AndroidUtilities.bold());
-            textPaint.setTextAlign(Paint.Align.CENTER);
+            setScaleType(ScaleType.FIT_CENTER);
+            setPadding(dp(6), dp(6), dp(6), dp(6));
         }
 
-        void set(String tier) {
-            final String t = tier == null ? "silver" : tier;
-            startColor = MawControlBadges.giftColor(t, false);
-            endColor = MawControlBadges.giftColor(t, true);
-            ribbonColor = MawGiftTiers.ribbon(t);
-            medal = new MawGiftTierDrawable(t, dp(68));
+        void set(MawProfileGift gift) {
+            final String t = gift.getTier();
+            final int version = MawControlBadges.mediaVersion();
+            if (t.equals(tier) && mediaVersion == version) return;
+            tier = t;
+            mediaVersion = version;
+            final int token = ++generation;
+            if (getDrawable() instanceof Animatable old) old.stop();
+            colors = new int[]{MawControlBadges.giftColor(t, false), MawControlBadges.giftColor(t, true)};
+            updateGradients();
             MawControlBadges.ensureGiftMedia(t);
-            bitmap = null;
-            animDrawable = null;
-
-            final byte[] anim = MawControlBadges.giftAnimation(t);
-            if (anim != null && anim.length > 0 && Build.VERSION.SDK_INT >= 28) {
-                Drawable d = decodeAnimation(anim);
-                if (d != null) {
-                    animDrawable = d;
-                    startAnimation();
-                }
-            }
-            if (animDrawable == null) {
-                final byte[] img = MawControlBadges.giftImage(t);
-                if (img != null && img.length > 0) {
-                    try {
-                        bitmap = BitmapFactory.decodeByteArray(img, 0, img.length);
-                    } catch (Throwable ignored) {
-                        bitmap = null;
-                    }
-                }
-            }
-            invalidate();
+            setImageDrawable(new MawGiftTierDrawable(t, dp(68)));
+            final byte[] animation = MawControlBadges.giftAnimation(t);
+            final byte[] image = MawControlBadges.giftImage(t);
+            if (animation == null && image == null) return;
+            Utilities.globalQueue.postRunnable(() -> {
+                final Drawable decoded = animation != null && Build.VERSION.SDK_INT >= 28 ? decodeAnimation(animation) : null;
+                final Bitmap bitmap = decoded == null && image != null
+                    ? MawGiftApi.INSTANCE.decodeBoundedBitmap(image, 160) : null;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (generation != token) return;
+                    if (decoded != null) setImageDrawable(decoded);
+                    else if (bitmap != null) setImageBitmap(bitmap);
+                    updatePlayback();
+                });
+            });
         }
 
         @RequiresApi(28)
         private static Drawable decodeAnimation(byte[] bytes) {
             try {
-                final ImageDecoder.Source source = ImageDecoder.createSource(ByteBuffer.wrap(bytes));
-                final Drawable d = ImageDecoder.decodeDrawable(source);
-                if (d instanceof AnimatedImageDrawable) {
-                    ((AnimatedImageDrawable) d).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
-                    return d;
-                }
-                return d;
-            } catch (Throwable t) {
+                return ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), (decoder, info, source) -> {
+                    int size = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                    if (size <= 0 || size > MawGiftApi.MAX_IMAGE_DIM) throw new IllegalArgumentException();
+                    decoder.setTargetSampleSize(Math.max(1, (size + 383) / 384));
+                });
+            } catch (Exception ignored) {
                 return null;
             }
         }
 
-        private void startAnimation() {
-            if (animDrawable instanceof android.graphics.drawable.Animatable) {
-                try {
-                    ((android.graphics.drawable.Animatable) animDrawable).start();
-                } catch (Throwable ignored) {
-                }
+        private void updatePlayback() {
+            animate = isAttachedToWindow() && isShown() && hasWindowFocus() && getWindowVisibility() == VISIBLE
+                && MawMotion.enabled() && !MawMotion.systemReducedMotion();
+            if (getDrawable() instanceof Animatable) {
+                Animatable animation = (Animatable) getDrawable();
+                if (animate) animation.start();
+                else animation.stop();
             }
+            if (animate) invalidate();
         }
 
-        void stopAnimation() {
-            if (animDrawable instanceof android.graphics.drawable.Animatable) {
-                try {
-                    ((android.graphics.drawable.Animatable) animDrawable).stop();
-                } catch (Throwable ignored) {
-                }
-            }
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            updatePlayback();
         }
 
-        @Override
-        protected void onDraw(@NonNull Canvas canvas) {
-            final float w = getWidth();
-            final float h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            final float r = dp(12);
+        @Override protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            updatePlayback();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            updatePlayback();
+        }
+
+        @Override public void onWindowFocusChanged(boolean focused) {
+            super.onWindowFocusChanged(focused);
+            updatePlayback();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            animate = false;
+            if (getDrawable() instanceof Animatable) ((Animatable) getDrawable()).stop();
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
             rect.set(0, 0, w, h);
+            updateGradients();
+        }
 
-            paint.setShader(new LinearGradient(0, 0, w, h, startColor, endColor, Shader.TileMode.CLAMP));
+        private void updateGradients() {
+            background = null;
+            if (colors == null || rect.isEmpty()) return;
+            final float w = rect.width(), h = rect.height();
+            background = new LinearGradient(0, 0, w, h, colors, null, Shader.TileMode.CLAMP);
+        }
+
+        @Override protected void onDraw(@NonNull Canvas canvas) {
+            if (background == null) return;
+            final int r = dp(14);
+            paint.setShader(background);
             canvas.drawRoundRect(rect, r, r, paint);
-            paint.setShader(null);
-
-            // Soft glow behind the art.
-            paint.setColor(0x33FFFFFF);
-            canvas.drawCircle(w / 2f, h / 2f - dp(2), Math.min(w, h) * 0.36f, paint);
-            // Thin highlight along the top edge.
-            paint.setColor(0x40FFFFFF);
-            rect.set(dp(10), dp(5), w - dp(10), dp(6));
-            canvas.drawRoundRect(rect, dp(1), dp(1), paint);
-
-            if (animDrawable != null) {
-                final int size = (int) (h * 0.84f);
-                final int left = (int) ((w - size) / 2f);
-                final int top = (int) ((h - size) / 2f - dp(3));
-                animDrawable.setBounds(left, top, left + size, top + size);
-                animDrawable.draw(canvas);
-                startAnimation();
-            } else if (bitmap != null) {
-                final float size = h * 0.84f;
-                final float left = (w - size) / 2f;
-                final float top = (h - size) / 2f - dp(3);
-                dstRect.set((int) left, (int) top, (int) (left + size), (int) (top + size));
-                srcRect.set(0, 0, bitmap.getWidth(), bitmap.getHeight());
-                canvas.drawBitmap(bitmap, srcRect, dstRect, null);
-            } else {
-                // Local placeholder until the server art is downloaded.
-                if (medal != null) {
-                    final int size = dp(68);
-                    final int left = (int) ((w - size) / 2f);
-                    final int top = (int) ((h - size) / 2f - dp(6));
-                    medal.setBounds(left, top, left + size, top + size);
-                    medal.draw(canvas);
-                }
-                paint.setColor(0xCCFFFFFF);
-                canvas.drawCircle(w * 0.16f, h * 0.26f, dp(1.6f), paint);
-                canvas.drawCircle(w * 0.83f, h * 0.32f, dp(1.2f), paint);
-                canvas.drawCircle(w * 0.76f, h * 0.72f, dp(1.5f), paint);
-            }
-
-            // Small brand caption.
-            canvas.drawText("MawGram", w / 2f, h - dp(9), textPaint);
+            super.onDraw(canvas);
         }
     }
 
@@ -310,25 +320,18 @@ public class MawGiftCell extends FrameLayout {
 
         @Override
         public void bindView(View view, UItem item, boolean divider, UniversalAdapter adapter, UniversalRecyclerView listView) {
-            if (view instanceof MawGiftCell && item.object instanceof MawControlBadges.Badge) {
-                ((MawGiftCell) view).set((MawControlBadges.Badge) item.object);
+            if (view instanceof MawGiftCell && item.object instanceof MawProfileGift) {
+                ((MawGiftCell) view).set((MawProfileGift) item.object);
             }
         }
 
         @Override
         public boolean equals(UItem a, UItem b) {
-            if (a.object instanceof MawControlBadges.Badge && b.object instanceof MawControlBadges.Badge) {
-                final MawControlBadges.Badge ag = (MawControlBadges.Badge) a.object;
-                final MawControlBadges.Badge bg = (MawControlBadges.Badge) b.object;
-                return TextUtils.equals(ag.getTier(), bg.getTier())
-                    && TextUtils.equals(ag.getMessage(), bg.getMessage())
-                    && TextUtils.equals(ag.getIssuedAt(), bg.getIssuedAt())
-                    && ag.getNumber() == bg.getNumber();
-            }
-            return false;
+            return a.object instanceof MawProfileGift && a.object.equals(b.object);
         }
 
-        public static UItem asMawGift(MawControlBadges.Badge badge) {
+        public static UItem asMawGift(MawProfileGift badge) {
+            if (badge.getSupporter() != null) return MawSupporterGiftCard.Factory.asCard(badge);
             final UItem item = UItem.ofFactory(Factory.class).setSpanCount(1);
             item.object = badge;
             return item;

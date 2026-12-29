@@ -103,6 +103,7 @@ public class CacheByChatsController {
     }
 
     public void saveKeepMediaExceptions(int type, ArrayList<KeepMediaException> exceptions) {
+        SmartCacheCleaner.invalidateScan();
         String key = "keep_media_exceptions_" + type;
         if (exceptions.isEmpty()) {
             UserConfig.getInstance(currentAccount).getPreferences().edit().remove(key).apply();
@@ -133,6 +134,7 @@ public class CacheByChatsController {
     }
 
     public void setKeepMedia(int type, int keepMedia) {
+        SmartCacheCleaner.invalidateScan();
         if (!gotKeepMediaByTypes) {
             gotKeepMediaByTypes = true;
             for (int i = 0; i < 4; i++) {

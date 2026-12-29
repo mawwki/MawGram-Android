@@ -172,6 +172,16 @@ public class Client {
     }
 
     public String getResponse(String prompt, boolean saveHistory, boolean stream, String imagePath, GenerationCallback callback) {
+        return getResponse(prompt, saveHistory, stream, imagePath, callback, null);
+    }
+
+    /** Caller owns this conversation. Never read or write the editor's global history. */
+    public String getChatResponse(String prompt, List<Message> history, boolean stream, GenerationCallback callback) {
+        return getResponse(prompt, false, stream, null, callback, new ArrayList<>(history));
+    }
+
+    private String getResponse(String prompt, boolean saveHistory, boolean stream, String imagePath,
+                               GenerationCallback callback, ArrayList<Message> chatHistory) {
         String requestId = UUID.randomUUID().toString();
         FutureTask<Void> task = new FutureTask<>(() -> {
             isGenerating.set(true);
@@ -193,9 +203,8 @@ public class Client {
                         imagePayload != null ? imagePayload.data() : null,
                         imagePayload != null ? imagePayload.mimeType() : null);
 
-                List<Message> history = saveHistory
-                        ? historyForRequest(AiConfig.getConversationHistory(), backend)
-                        : new ArrayList<>();
+                ArrayList<Message> source = saveHistory ? AiConfig.getConversationHistory() : chatHistory;
+                List<Message> history = source == null ? new ArrayList<>() : historyForRequest(source, backend);
 
                 if (!activeRequests.containsKey(requestId)) {
                     return;

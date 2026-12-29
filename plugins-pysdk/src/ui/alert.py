@@ -139,6 +139,8 @@ class AlertDialogBuilder:
                  resources_provider: Optional[Theme.ResourcesProvider] = None):
         self._context = context
         self._java_builder: AlertDialog.Builder = AlertDialog.Builder(context, progress_style, resources_provider)
+        if hasattr(self._java_builder, "forPlugin"):
+            self._java_builder.forPlugin()
         self._alert_dialog: Optional[AlertDialog] = None
         self._red_buttons: List[int] = []
         self._progress_style = progress_style

@@ -2205,7 +2205,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             if (selectorView != null && highlightPosition != NO_POSITION) {
                 positionSelector(highlightPosition, selectorView);
                 if (selectorDrawable != null) {
-                    selectorDrawable.setState(new int[]{});
+                    selectorDrawable.setState(StateSet.NOTHING);
                     invalidateDrawable(selectorDrawable);
                 }
                 selectorView = null;
@@ -3500,6 +3500,15 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     /** The redesigned simple screens are the only ones without it, see {@link #setCaptureSectionsDecoratorAllowed}, {@link #setSectionsDrawBackground}. */
     private boolean legacySections = true;
     private boolean bitmapSectionsDrawBackground;
+    private boolean useThemeSections;
+
+    /** Keep the theme's section colors on screens hosting independently styled views. */
+    public void setUseThemeSections(boolean enabled) {
+        if (useThemeSections != enabled) {
+            useThemeSections = enabled;
+            invalidate();
+        }
+    }
     private SectionsDrawingMode bitmapSectionsDrawingMode = SectionsDrawingMode.OPTIMIZED_BACKGROUND;
     private int bitmapSectionsBackgroundColorKey = Theme.key_windowBackgroundGray;
 
@@ -3803,7 +3812,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         private final Paint backgroundPaint = new Paint();
 
         private void drawListBackground(Canvas canvas) {
-            if (!parent.bitmapSectionsDrawBackground || MawGlass.unifiedBackground()) {
+            if (!parent.bitmapSectionsDrawBackground || (!parent.useThemeSections && MawGlass.unifiedBackground())) {
                 return;
             }
             backgroundPaint.setColor(parent.getSectionsBackgroundColorForDecoration());
@@ -3963,6 +3972,17 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     private ArrayList<SectionsDrawer.Section> sections;
     private ArrayList<SectionsDrawer.Section> removedSections;
+    private ArrayList<SectionsDrawer.Section> sectionPool;
+
+    private SectionsDrawer.Section obtainSection(float from, float to, float alpha, boolean round) {
+        final int index = sections.size() + removedSections.size();
+        if (index == sectionPool.size()) {
+            sectionPool.add(new SectionsDrawer.Section(from, to, alpha, round));
+        } else {
+            sectionPool.get(index).set(from, to, alpha, round);
+        }
+        return sectionPool.get(index);
+    }
     public boolean isInsideForcedSection(int position) {
         if (forcedSections == null || position < 0) return false;
         for (int j = 0; j < forcedSections.size(); ++j) {
@@ -4003,6 +4023,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (isAnimating()) {
             if (sections == null) sections = new ArrayList<>();
             if (removedSections == null) removedSections = new ArrayList<>();
+            if (sectionPool == null) sectionPool = new ArrayList<>();
 
             for (int i = 0; i < getChildCount(); ++i) {
                 final View child = getChildAt(i);
@@ -4023,7 +4044,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                         continue;
                     }
                     // Genuine remove: add to separate removed list
-                    removedSections.add(new SectionsDrawer.Section(
+                    removedSections.add(obtainSection(
                         useSegmentedSections() ? from : from - sectionRadius,
                         to,
                         child.getAlpha(),
@@ -4037,7 +4058,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     if (!viewHolder.isRemoved() && alpha < 0.99f && hasSectionChildAt(child, i, true)) {
                         alpha = 1f;
                     }
-                    sections.add(new SectionsDrawer.Section(from, to, alpha, isRoundSectionView(child)));
+                    sections.add(obtainSection(from, to, alpha, isRoundSectionView(child)));
                 }
             }
 
@@ -4148,6 +4169,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             MawGlass.paintGlassSectionCard(canvas, rect, topRadius, bottomRadius, alpha);
             return;
         }
+        drawThemeSection(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
+    }
+
+    private static void drawThemeSection(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha, Theme.ResourcesProvider resourcesProvider) {
         sectionBackgroundPaint.setShadowLayer(0, 0, 0, 0);
         sectionBackgroundPaint.setColor(multAlpha(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider), alpha));
         if (topRadius <= 0 && bottomRadius <= 0) {
@@ -4163,7 +4188,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         }
     }
     public void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha) {
-        drawBackgroundRect(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
+        if (useThemeSections) {
+            drawThemeSection(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
+        } else {
+            drawBackgroundRect(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
+        }
     }
 
     private final Path clipPath = new Path();
@@ -4365,6 +4394,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             }
 
             public Section(float from, float to, float alpha, boolean round) {
+                set(from, to, alpha, round);
+            }
+
+            private void set(float from, float to, float alpha, boolean round) {
                 this.from = from;
                 this.to = to;
                 this.alpha = alpha;
@@ -4386,13 +4419,13 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
             Collections.sort(sections, (a, b) -> Float.compare(a.from, b.from));
 
-            groups.clear();
-
             if (segmentedSections) {
                 drawSegmentedSections(sections, roundRadius, drawRoundRect);
                 return;
             }
 
+            // Reuse the scratch arrays across frames. Only the current prefix contains visible groups.
+            int groupCount = 0;
             int groupStart = 0;
             while (groupStart < sections.size()) {
                 float groupTo = sections.get(groupStart).to;
@@ -4403,15 +4436,15 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     groupEnd++;
                 }
 
-                float[] groupData = calculateGroup(sections, groupStart, groupEnd, roundRadius);
-                if (groupData != null) {
-                    groups.add(groupData);
+                if (groupCount == groups.size()) groups.add(new float[5]);
+                if (calculateGroup(sections, groupStart, groupEnd, roundRadius, groups.get(groupCount))) {
+                    groupCount++;
                 }
 
                 groupStart = groupEnd;
             }
 
-            for (int i = 0; i < groups.size(); i++) {
+            for (int i = 0; i < groupCount; i++) {
                 float[] g = groups.get(i);
                 float drawFrom = g[0];
                 float drawTo = g[1];
@@ -4428,7 +4461,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     }
                 }
 
-                if (i < groups.size() - 1) {
+                if (i < groupCount - 1) {
                     float[] next = groups.get(i + 1);
                     float gap = next[0] - drawTo;
                     if (gap < roundRadius * 0.2f) {
@@ -4471,8 +4504,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             }
         }
 
-        //
-        private static float[] calculateGroup(List<Section> sections, int start, int end, float roundRadius) {
+        private static boolean calculateGroup(List<Section> sections, int start, int end, float roundRadius, float[] out) {
             float stableFrom = Float.MAX_VALUE;
             float stableTo = Float.MIN_VALUE;
             for (int i = start; i < end; i++) {
@@ -4494,7 +4526,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 maxAlpha = Math.max(maxAlpha, s.alpha);
             }
 
-            if (maxAlpha < 0.001f) return null;
+            if (maxAlpha < 0.001f) return false;
 
             float drawFrom, drawTo;
             float topRadius, bottomRadius;
@@ -4558,13 +4590,18 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 }
             }
 
-            if (drawTo <= drawFrom) return null;
+            if (drawTo <= drawFrom) return false;
 
             if (end - start == 1 && sections.get(start).round) {
                 topRadius = bottomRadius = (drawTo - drawFrom) / 2f;
             }
 
-            return new float[]{drawFrom, drawTo, topRadius, bottomRadius, alpha};
+            out[0] = drawFrom;
+            out[1] = drawTo;
+            out[2] = topRadius;
+            out[3] = bottomRadius;
+            out[4] = alpha;
+            return true;
         }
     }
 

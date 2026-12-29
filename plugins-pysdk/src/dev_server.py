@@ -329,6 +329,10 @@ class DevServer:
 
     @classmethod
     def _handle_reload_plugin(cls, command: Dict[str, Any]):
+        from com.exteragram.messenger.plugins import MawPluginGuard
+        if MawPluginGuard.required():
+            return {"error": str(MawPluginGuard.unverifiedMessage())}
+
         plugin_id = command.get("plugin_id")
         if not plugin_id:
             log("Missing plugin_id in reload_plugin command")
@@ -345,6 +349,10 @@ class DevServer:
 
     @classmethod
     def _handle_write_plugin(cls, command: Dict[str, Any]):
+        from com.exteragram.messenger.plugins import MawPluginGuard
+        if MawPluginGuard.required():
+            return {"error": str(MawPluginGuard.unverifiedMessage())}
+
         plugin_id = command.get("plugin_id")
         content = command.get("content")
 

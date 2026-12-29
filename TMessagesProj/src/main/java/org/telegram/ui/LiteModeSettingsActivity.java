@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.animation.Animator;
@@ -170,6 +171,42 @@ public class LiteModeSettingsActivity extends BaseFragment {
 
         fragmentView = contentView;
         FLAGS_CHAT = AndroidUtilities.isTablet() ? (LiteMode.FLAGS_CHAT & ~LiteMode.FLAG_CHAT_FORUM_TWOCOLUMN) : LiteMode.FLAGS_CHAT;
+        String target = MawNativeSettings.target(this);
+        if (target.startsWith("stickers-")) expanded[0] = true;
+        if (target.startsWith("emoji-")) expanded[1] = true;
+        if (target.startsWith("chat-")) expanded[2] = true;
+        MawNativeSettings.POWER.bind(this, listView, rows -> {
+            for (int i = 0; i < items.size(); i++) {
+                Item item = items.get(i);
+                if (item.viewType == VIEW_TYPE_SLIDER) rows.add(i, "level");
+                else if (item.viewType == VIEW_TYPE_SWITCH2) {
+                    if (item.type == SWITCH_TYPE_FOLLOW_SYSTEM) rows.add(i, "system");
+                    if (item.type == SWITCH_TYPE_SMOOTH_TRANSITIONS) rows.add(i, "transitions");
+                } else if (item.viewType == VIEW_TYPE_SWITCH || item.viewType == VIEW_TYPE_CHECKBOX) {
+                    if (item.flags == FLAGS_CHAT) rows.add(i, "chat");
+                    else switch (item.flags) {
+                        case LiteMode.FLAGS_ANIMATED_STICKERS -> rows.add(i, "stickers");
+                        case LiteMode.FLAG_ANIMATED_STICKERS_KEYBOARD -> rows.add(i, "stickers-keyboard");
+                        case LiteMode.FLAG_ANIMATED_STICKERS_CHAT -> rows.add(i, "stickers-chat");
+                        case LiteMode.FLAGS_ANIMATED_EMOJI -> rows.add(i, "emoji");
+                        case LiteMode.FLAG_ANIMATED_EMOJI_KEYBOARD -> rows.add(i, "emoji-keyboard");
+                        case LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS -> rows.add(i, "emoji-reactions");
+                        case LiteMode.FLAG_ANIMATED_EMOJI_CHAT -> rows.add(i, "emoji-chat");
+                        case LiteMode.FLAG_CHAT_BACKGROUND -> rows.add(i, "chat-background");
+                        case LiteMode.FLAG_CHAT_FORUM_TWOCOLUMN -> rows.add(i, "chat-topics");
+                        case LiteMode.FLAG_CHAT_SPOILER -> rows.add(i, "chat-spoiler");
+                        case LiteMode.FLAG_CHAT_BLUR -> rows.add(i, "chat-blur");
+                        case LiteMode.FLAG_LIQUID_GLASS -> rows.add(i, "chat-glass");
+                        case LiteMode.FLAG_CHAT_SCALE -> rows.add(i, "chat-scale");
+                        case LiteMode.FLAG_CHAT_THANOS -> rows.add(i, "chat-disintegration");
+                        case LiteMode.FLAG_CALLS_ANIMATIONS -> rows.add(i, "calls");
+                        case LiteMode.FLAG_AUTOPLAY_VIDEOS -> rows.add(i, "videos");
+                        case LiteMode.FLAG_AUTOPLAY_GIFS -> rows.add(i, "gifs");
+                        case LiteMode.FLAG_PARTICLES -> rows.add(i, "particles");
+                    }
+                }
+            }
+        });
 
         updateItems();
 

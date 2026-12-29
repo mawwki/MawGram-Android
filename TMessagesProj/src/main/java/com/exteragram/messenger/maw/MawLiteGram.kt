@@ -8,7 +8,7 @@ object MawLiteGram {
 
     @JvmStatic fun hideWallet(): Boolean = MawConfig.boolValue("maw_lite_hide_wallet")
     @JvmStatic fun hideStars(): Boolean = MawConfig.boolValue("maw_lite_hide_stars")
-    @JvmStatic fun hideGifts(): Boolean = MawConfig.boolValue("maw_lite_hide_gifts")
+    @JvmStatic fun hidePremiumGifting(): Boolean = MawConfig.boolValue("maw_lite_hide_gifts")
     @JvmStatic fun hidePremium(): Boolean = MawConfig.boolValue("maw_lite_hide_premium")
     @JvmStatic fun hideBusiness(): Boolean = MawConfig.boolValue("maw_lite_hide_business")
     @JvmStatic fun hideCalls(): Boolean = MawConfig.boolValue("maw_lite_hide_calls")

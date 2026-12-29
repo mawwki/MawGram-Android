@@ -52,7 +52,7 @@ import org.telegram.ui.Components.Premium.PremiumGradient;
 public class HintDialogCell extends FrameLayout implements Theme.Colorable {
 
     private BackupImageView imageView;
-    private TextView nameTextView;
+    private com.exteragram.messenger.maw.MawGiftLabel nameTextView;
     private AvatarDrawable avatarDrawable = new AvatarDrawable();
     private RectF rect = new RectF();
     private Theme.ResourcesProvider resourcesProvider;
@@ -87,7 +87,7 @@ public class HintDialogCell extends FrameLayout implements Theme.Colorable {
         imageView.setRoundRadius(ExteraConfig.getAvatarCorners(54));
         addView(imageView, LayoutHelper.createFrame(54, 54, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 7, 0, 0));
 
-        nameTextView = new TextView(context) {
+        nameTextView = new com.exteragram.messenger.maw.MawGiftLabel(context) {
             @Override
             public void setText(CharSequence text, BufferType type) {
                 text = Emoji.replaceEmoji(text, getPaint().getFontMetricsInt(), false);
@@ -199,6 +199,7 @@ public class HintDialogCell extends FrameLayout implements Theme.Colorable {
             invalidate();
         }
         dialogId = uid;
+        nameTextView.bindGift(currentAccount, DialogObject.isUserDialog(uid) ? uid : 0L, AndroidUtilities.dp(14));
         if (DialogObject.isUserDialog(uid)) {
             currentUser = MessagesController.getInstance(currentAccount).getUser(uid);
             if (name != null) {

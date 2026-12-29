@@ -104,8 +104,7 @@ object MawControlBadges {
     @JvmStatic
     fun giftTier(userId: Long): String? {
         if (userId !in 1L..9_999_999_999_999L) return null
-        ensure(userId)
-        return badge(userId)?.tier
+        return gift(userId)?.tier
     }
 
     /** Active second-API gift of the user (tier + message + issued_at), or null. */
@@ -114,13 +113,13 @@ object MawControlBadges {
         if (userId !in 1L..9_999_999_999_999L) return null
         ensure(userId)
         val b = badge(userId) ?: return null
-        return if (b.tier != null) b else null
+        return b.takeIf { it.tier != null && it.status == "active" }
     }
 
     @JvmStatic
     fun hasGift(userId: Long): Boolean = gift(userId) != null
 
-    fun giftMessage(userId: Long): String = badge(userId)?.message.orEmpty()
+    fun giftMessage(userId: Long): String = gift(userId)?.message.orEmpty()
 
     /** Forces a fresh badge lookup for the user (bypasses the retry window), e.g. when a profile opens. */
     @JvmStatic
@@ -381,7 +380,7 @@ object MawControlBadges {
                 }.toString()
                 MawControlPrefs.setBadgeJson(userId, json)
                 notifyUi()
-                if (b.tier != null) {
+                if (b.tier != null && b.status == "active") {
                     ensureCatalog()
                     ensureGiftMedia(b.tier)
                 }

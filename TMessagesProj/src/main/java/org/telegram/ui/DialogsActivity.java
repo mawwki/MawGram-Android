@@ -14,6 +14,7 @@ import com.exteragram.messenger.maw.MawOnboardingOverlay;
 import com.exteragram.messenger.maw.MawHeaderButtonsView;
 import com.exteragram.messenger.maw.MawQuickChatsBarView;
 import com.exteragram.messenger.maw.MawVideoBgView;
+import com.exteragram.messenger.maw.MawTransition;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
@@ -943,6 +944,23 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         private Rect blurBounds = new Rect();
+        private final android.graphics.Paint mawTopFade = new android.graphics.Paint();
+        private int fadeTint, fadeHeight;
+
+        private void drawTopFade(Canvas canvas, float edge) {
+            int color = mawChromeColor();
+            int height = dp(30);
+            if (fadeTint != color || fadeHeight != height) {
+                fadeTint = color;
+                fadeHeight = height;
+                mawTopFade.setShader(new android.graphics.LinearGradient(0, 0, 0, height,
+                        Theme.multAlpha(color, .72f), color & 0xffffff, android.graphics.Shader.TileMode.CLAMP));
+            }
+            canvas.save();
+            canvas.translate(0, edge);
+            canvas.drawRect(0, 0, getWidth(), height, mawTopFade);
+            canvas.restore();
+        }
 
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
@@ -971,6 +989,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
                 result = super.drawChild(canvas, child, drawingTime);
                 canvas.restore();
+                if (child == viewPages[0] && MawGlass.expressivePanels() && searchAnimationProgress == 0) {
+                    drawTopFade(canvas, -getY() + getActionBarTop() + getActionBarFullHeight());
+                }
             } else if (child == actionBar && slideFragmentProgress != 1f) {
                 canvas.save();
                 if (slideFragmentLite) {
@@ -1117,7 +1138,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 tabsYOffset -= rightSlidingProgress * (getMaxScrollYOffset() + scrollYOffset);
                 storiesYOffset = tabsYOffset;
                 if (dialogStoriesCellVisible) {
-                    storiesAlpha = 1f - Utilities.clamp(rightSlidingProgress / 0.5f, 1f, 0f);
+                    storiesAlpha = MawTransition.tabAlpha(rightSlidingProgress, false);
                 }
                 if (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE) {
                     tabsYOffset -= (1f - animatorFilterTabsVisible.getFloatValue()) * filterTabsView.getMeasuredHeight();
@@ -5390,8 +5411,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (filterTabsView != null) {
             BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.mawTopPanel(resourceProvider));
-            filterTabsViewBackground.setRadius(dp(18));
-            filterTabsViewBackground.setPadding(dp(6.666f));
+            filterTabsViewBackground.setRadius(dp(MawGlass.expressivePanels() ? 24 : 18));
+            filterTabsViewBackground.setPadding(dp(MawGlass.enabled() ? 7 : 6.666f));
             filterTabsView.setPadding(0, dp(7), 0, dp(7));
             filterTabsView.setBlurredBackground(filterTabsViewBackground);
             contentView.addView(filterTabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36 + 7 + 7, Gravity.TOP, 4, 0, 4, 0));
@@ -5576,11 +5597,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT) {
                 // Pre-blurred video wallpaper keyframe is rendered at 120fps by MawGlass.paintUnifiedWindowBackground (zero GPU lag!)
                 try {
-                    mawQuickBar = new MawQuickChatsBarView(context, peerId -> {
+                    mawQuickBar = new MawQuickChatsBarView(context, currentAccount, peerId -> {
                         if (peerId == null || peerId == 0L) return;
                         Bundle qArgs = new Bundle();
-                        if (peerId > 0L) qArgs.putLong("user_id", peerId);
-                        else qArgs.putLong("chat_id", -peerId);
+                        if (DialogObject.isEncryptedDialog(peerId)) {
+                            qArgs.putInt("enc_id", DialogObject.getEncryptedChatId(peerId));
+                        } else if (DialogObject.isUserDialog(peerId)) {
+                            qArgs.putLong("user_id", peerId);
+                        } else if (DialogObject.isChatDialog(peerId)) {
+                            qArgs.putLong("chat_id", -peerId);
+                        } else {
+                            return;
+                        }
                         presentFragment(new ChatActivity(qArgs));
                     }, vis -> updateFloatingButtonOffset());
                     contentView.addView(mawQuickBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.BOTTOM, 12, 0, 12, 86));
@@ -7994,7 +8022,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             if (rightSlidingDialogContainer != null) {
                 rightSlidingDialogContainer.setVisibility(View.VISIBLE);
-                animators.add(ObjectAnimator.ofFloat(rightSlidingDialogContainer, View.ALPHA, show ? 0.0f : 1.0f));
+                if (!rightSlidingDialogContainer.hasFragment()) {
+                    animators.add(ObjectAnimator.ofFloat(rightSlidingDialogContainer, View.ALPHA, show ? 0.0f : 1.0f));
+                }
             }
             if (searchViewPager != null) {
                 animators.add(ObjectAnimator.ofFloat(searchViewPager, View.ALPHA, show ? 1.0f : 0.0f));
@@ -8101,6 +8131,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 viewPages[0].listView.show();
             }
             viewPages[0].setAlpha(show ? 0.0f : 1.0f);
+            if (rightSlidingDialogContainer != null) {
+                rightSlidingDialogContainer.setAlpha(show ? 0f : 1f);
+                rightSlidingDialogContainer.setVisibility(show ? View.GONE : View.VISIBLE);
+            }
             if (!budget) {
                 viewPages[0].setScaleX(show ? 0.95f : 1.0f);
                 viewPages[0].setScaleY(show ? 0.95f : 1.0f);
@@ -8201,7 +8235,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     rightSlidingDialogContainer.setVisibility(View.GONE);
                 } else {
                     rightSlidingDialogContainer.setVisibility(View.VISIBLE);
-                    rightSlidingDialogContainer.setAlpha(1f - progress);
+                    rightSlidingDialogContainer.setAlpha(rightSlidingDialogContainer.hasFragment()
+                            ? MawTransition.tabAlpha(progress, false) : 1f - progress);
                 }
             }
             if (searchViewPager != null) {
@@ -9284,8 +9319,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                     if (filter != null) {
                         FilterCreateActivity.saveFilterToServer(filter, filter.flags, filter.name, filter.entities, filter.title_noanimate, filter.color, filter.emoticon, filter.alwaysShow, filter.neverShow, filter.pinnedDialogs, false, false, true, true, false, DialogsActivity.this, null);
+                    } else {
+                        getMessagesController().reorderPinnedDialogs(folderId, null, 0);
                     }
-                    getMessagesController().reorderPinnedDialogs(folderId, null, 0);
                     updateCounters(true);
                     if (viewPages != null) {
                         for (ViewPage viewPage : viewPages) {
@@ -10113,12 +10149,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
-        if (getMessagesController().isForum(did) || getMessagesController().isMonoForumWithManageRights(did)) {
-            getMessagesController().markAllTopicsAsRead(did);
-        }
-
-        getMessagesController().markMentionsAsRead(did, 0);
-        getMessagesController().markDialogAsRead(did, dialog.top_message, dialog.top_message, dialog.last_message_date, false, 0, 0, true, 0);
+        getMessagesController().markDialogAsReadExplicitly(dialog);
 
         if (selectedDialogIndex >= 0) {
             frozenDialogsList.remove(selectedDialogIndex);
@@ -10138,13 +10169,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         setDialogsListFrozen(true);
         checkAnimationFinished();
         for (int i = 0; i < dialogs.size(); i++) {
-            long did = dialogs.get(i).id;
-            TLRPC.Dialog dialog = dialogs.get(i);
-            if (getMessagesController().isForum(did) || getMessagesController().isMonoForumWithManageRights(did)) {
-                getMessagesController().markAllTopicsAsRead(did);
-            }
-            getMessagesController().markMentionsAsRead(did, 0);
-            getMessagesController().markDialogAsRead(did, dialog.top_message, dialog.top_message, dialog.last_message_date, false, 0, 0, true, 0);
+            getMessagesController().markDialogAsReadExplicitly(dialogs.get(i));
         }
         if (selectedDialogIndex >= 0) {
             frozenDialogsList.remove(selectedDialogIndex);
@@ -14373,6 +14398,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return parentLayout != null && (parentLayout.isInPreviewMode() || parentLayout.isPreviewOpenAnimationInProgress());
     }
 
+    private float getSearchHeaderVisibility() {
+        final float visibility = animatorSearchVisible.getFloatValue();
+        return getRightSlidingProgress() > 0f ? MawTransition.tabAlpha(visibility, true) : visibility;
+    }
+
     private void checkUi_searchFieldVisibility() {
         if (fragmentSearchField == null) {
             return;
@@ -14382,11 +14412,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final float alphaByScrollOffset = 1f - MathUtils.clamp((-scrollYOffset - maxScrollWithoutSearch) / dp(SEARCH_FIELD_HEIGHT), 0, 1);
 
         final float actionModeVisible = Math.max(progressToActionMode, animatorActionModeVisible.getFloatValue());
-        final float searchFieldVisible = animatorSearchVisible.getFloatValue();
+        final float searchFieldVisible = getSearchHeaderVisibility();
 
         final float factor0 = isSupportSearch() ? 1 : 0;
         final float factor1 = (1f - actionModeVisible) * (1f - animatorDoneButtonVisible.getFloatValue());
-        final float factor2 = Math.max(searchFieldVisible, alphaByScrollOffset * (1f - getRightSlidingProgress()));
+        final float factor2 = Math.max(searchFieldVisible, alphaByScrollOffset * MawTransition.tabAlpha(getRightSlidingProgress(), false));
 
         float alpha = factor0 * factor1 * factor2;
         if (ExteraConfig.getHideDialogsSearchBar() && !searching) {
@@ -14427,6 +14457,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void checkUi_menuItems() {
+        // Fade the whole header, including the glass that ActionBar draws behind the buttons.
+        // Search in a forum uses the parent search UI, so it can take over the header again.
+        final float header = MawTransition.tabAlpha(getRightSlidingProgress(), false);
+        final float search = getSearchHeaderVisibility();
+        if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
+            rightSlidingDialogContainer.setAlpha(MawTransition.tabAlpha(animatorSearchVisible.getFloatValue(), false));
+        }
+        if (actionBar != null) {
+            actionBar.setAlpha(Math.max(header, search));
+        }
+        if (mawHeaderButtons != null) {
+            mawHeaderButtons.setHostVisibility(header * (1f - search)
+                    * (1f - animatorActionModeVisible.getFloatValue())
+                    * (1f - animatorDoneButtonVisible.getFloatValue()));
+        }
         checkUi_itemBackButtonVisibility();
         checkUi_itemOptionsVisibility();
         checkUi_itemDownloadsVisibility();

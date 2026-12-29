@@ -1,5 +1,6 @@
 package com.exteragram.messenger.maw
 
+import android.util.AtomicFile
 import android.util.Base64
 import org.json.JSONObject
 import org.telegram.messenger.ApplicationLoader
@@ -16,7 +17,7 @@ import java.util.zip.Inflater
  *
  * Uses the exact same qz_base64_v1 wire format as Qt's qCompress(..., 9).toBase64():
  *   [4-byte big-endian uncompressed length] + [zlib deflate stream] -> Base64
- * And the exact same key exclusion rules (IsLocalKey, IsSecretKey) and chunk size (3000)
+ * The same chunk size (3000) and secret filtering, with Android device preferences kept local
  * so backups exported on PC MawGram restore 1:1 on Android MawGram and vice-versa!
  */
 object MawSettingsSync {
@@ -28,12 +29,19 @@ object MawSettingsSync {
     const val ENCODING_KEY = "exd_settings_encoding"
     const val ENCODING_V1 = "qz_base64_v1"
     const val CHUNK_SIZE = 3000
+    internal const val MAX_SYNC_BYTES = 8 * 1024 * 1024
 
     private val SECRET_PARTS = arrayOf("token", "secret", "password", "api_key", "apikey", "_key")
 
+    // A downloaded preset must not weaken the installer or opt a device into storing message text.
+    internal fun requiresLocalChoice(key: String): Boolean =
+        key.startsWith("maw_guard_") || key == "ayu_edit_history" || key == "maw_document_preview" ||
+            key == "maw_protect_screen" || key == "maw_share_other_account"
+
     @JvmStatic
     fun isLocalKey(key: String): Boolean {
-        return key.startsWith("exd_sync_") ||
+        return requiresLocalChoice(key) ||
+            key.startsWith("exd_sync_") ||
             key.startsWith("ws_proxy") ||
             key.startsWith("fast_start") ||
             key == "maw_installed_tag" ||
@@ -45,6 +53,8 @@ object MawSettingsSync {
     @JvmStatic
     fun isSecretKey(key: String): Boolean {
         val lower = key.lowercase()
+        // These boolean flags describe features. None contains credentials.
+        if (lower == "maw_secret_typing_hint" || lower == "exd_keyword_radar" || lower == "sbx_leak_tokens") return false
         return SECRET_PARTS.any { lower.contains(it) }
     }
 
@@ -54,24 +64,64 @@ object MawSettingsSync {
     }
 
     @JvmStatic
+    @Synchronized
     fun readPresets(): JSONObject {
         val f = presetsFile() ?: return JSONObject()
-        if (!f.exists()) return JSONObject()
         return try {
-            JSONObject(f.readText(Charsets.UTF_8))
-        } catch (_: Throwable) {
+            JSONObject(String(AtomicFile(f).readFully(), Charsets.UTF_8))
+        } catch (_: java.io.FileNotFoundException) {
+            JSONObject()
+        } catch (e: Exception) {
+            FileLog.e("MawSettingsSync readPresets error", e)
             JSONObject()
         }
     }
 
     @JvmStatic
+    @Synchronized
     fun writePresets(obj: JSONObject) {
-        val f = presetsFile() ?: return
+        persistPresets(obj)
+    }
+
+    @Synchronized
+    internal fun persistPresets(obj: JSONObject): Boolean {
+        val file = AtomicFile(presetsFile() ?: return false)
+        var stream: java.io.FileOutputStream? = null
         try {
-            f.writeText(obj.toString(), Charsets.UTF_8)
-        } catch (e: Throwable) {
+            val bytes = obj.toString().toByteArray(Charsets.UTF_8)
+            stream = file.startWrite()
+            stream.write(bytes)
+            file.finishWrite(stream)
+            return true
+        } catch (e: Exception) {
+            file.failWrite(stream)
             FileLog.e("MawSettingsSync writePresets error", e)
+            return false
         }
+    }
+
+    @Synchronized
+    internal fun storeImportedPresets(presets: JSONObject, replace: Boolean): Boolean {
+        if (replace) return persistPresets(presets)
+        val merged = readPresets()
+        for (name in presets.keys()) merged.put(name, presets.optJSONObject(name))
+        return persistPresets(merged)
+    }
+
+    /** A desktop import can contain its own presets. Apply the same exclusions to nested keys. */
+    internal fun filteredPresets(source: JSONObject, includeSecrets: Boolean): JSONObject {
+        val out = JSONObject()
+        for (name in source.keys()) {
+            val preset = source.optJSONObject(name) ?: continue
+            val clean = JSONObject()
+            for (key in preset.keys()) {
+                if (!isLocalKey(key) && (includeSecrets || !isSecretKey(key))) {
+                    clean.put(key, preset.opt(key))
+                }
+            }
+            out.put(name, clean)
+        }
+        return out
     }
 
     @JvmStatic
@@ -94,18 +144,20 @@ object MawSettingsSync {
     @JvmStatic
     fun encodeQzBase64V1(plainUtf8: ByteArray): String {
         val deflater = Deflater(9)
-        deflater.setInput(plainUtf8)
-        deflater.finish()
-        val out = ByteArrayOutputStream(plainUtf8.size + 16)
-        val header = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(plainUtf8.size).array()
-        out.write(header)
-        val buf = ByteArray(4096)
-        while (!deflater.finished()) {
-            val n = deflater.deflate(buf)
-            if (n > 0) out.write(buf, 0, n)
+        try {
+            deflater.setInput(plainUtf8)
+            deflater.finish()
+            val out = ByteArrayOutputStream(plainUtf8.size + 16)
+            out.write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(plainUtf8.size).array())
+            val buf = ByteArray(4096)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n > 0) out.write(buf, 0, n)
+            }
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            deflater.end()
         }
-        deflater.end()
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     /**
@@ -114,21 +166,27 @@ object MawSettingsSync {
     @JvmStatic
     fun decodeQzBase64V1(encoded: String): ByteArray? {
         return try {
+            if (encoded.length > MAX_SYNC_BYTES * 2) return null
             val raw = Base64.decode(encoded.trim(), Base64.DEFAULT)
             if (raw.size < 6) return null
             val expectedSize = ByteBuffer.wrap(raw, 0, 4).order(ByteOrder.BIG_ENDIAN).int
-            if (expectedSize < 0 || expectedSize > 8 * 1024 * 1024) return null
+            if (expectedSize !in 0..MAX_SYNC_BYTES) return null
             val inflater = Inflater()
-            inflater.setInput(raw, 4, raw.size - 4)
-            val out = ByteArrayOutputStream(expectedSize)
-            val buf = ByteArray(4096)
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buf)
-                if (n == 0 && inflater.needsInput()) break
-                if (n > 0) out.write(buf, 0, n)
+            try {
+                inflater.setInput(raw, 4, raw.size - 4)
+                val out = ByteArrayOutputStream(minOf(expectedSize, 8192))
+                val buf = ByteArray(4096)
+                while (!inflater.finished()) {
+                    val n = inflater.inflate(buf)
+                    if (n == 0 && !inflater.finished()) return null
+                    if (out.size() + n > expectedSize) return null
+                    if (n > 0) out.write(buf, 0, n)
+                }
+                if (out.size() != expectedSize) return null
+                out.toByteArray()
+            } finally {
+                inflater.end()
             }
-            inflater.end()
-            out.toByteArray()
         } catch (e: Throwable) {
             FileLog.e("MawSettingsSync decodeQzBase64V1 error", e)
             null
@@ -140,42 +198,17 @@ object MawSettingsSync {
         val envelope = JSONObject()
             .put("v", 1)
             .put("settings", currentFilteredSettings(includeSecrets))
-            .put("presets", readPresets())
+            .put("presets", filteredPresets(readPresets(), includeSecrets))
         return encodeQzBase64V1(envelope.toString().toByteArray(Charsets.UTF_8))
     }
 
     @JvmStatic
     fun importSyncEnvelope(encodedOrJson: String): Boolean {
-        val trimmed = encodedOrJson.trim()
-        val jsonText = if (trimmed.startsWith("{")) {
-            trimmed
-        } else {
-            val decoded = decodeQzBase64V1(trimmed) ?: return false
-            String(decoded, Charsets.UTF_8)
-        }
-        return try {
-            val root = JSONObject(jsonText)
-            val settingsObj = root.optJSONObject("settings") ?: root
-            val filtered = JSONObject()
-            val keys = settingsObj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                if (!isLocalKey(k)) {
-                    filtered.put(k, settingsObj.opt(k))
-                }
-            }
-            MawConfig.importJsonObject(filtered)
-            root.optJSONObject("presets")?.let { writePresets(it) }
-            MawConfig.setInt("exd_sync_date", (System.currentTimeMillis() / 1000L).toInt())
-            MawGlass.notifyStyleChanged()
-            true
-        } catch (e: Throwable) {
-            FileLog.e("MawSettingsSync import error", e)
-            false
-        }
+        return MawConfigBackup.prepareImport(encodedOrJson, sync = true)?.applyToDevice() ?: false
     }
 
     @JvmStatic
+    @Synchronized
     fun savePreset(name: String) {
         if (name.isBlank()) return
         val all = readPresets()
@@ -187,12 +220,15 @@ object MawSettingsSync {
     fun applyPreset(name: String): Boolean {
         val all = readPresets()
         val obj = all.optJSONObject(name) ?: return false
-        MawConfig.importJsonObject(obj)
+        val values = MawConfig.parseSettings(obj, portable = true)
+        if (values.isEmpty()) return false
+        MawConfig.applySettings(values, replace = false)
         MawGlass.notifyStyleChanged()
         return true
     }
 
     @JvmStatic
+    @Synchronized
     fun deletePreset(name: String) {
         val all = readPresets()
         all.remove(name)

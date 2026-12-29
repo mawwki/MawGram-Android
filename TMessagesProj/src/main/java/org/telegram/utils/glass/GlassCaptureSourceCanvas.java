@@ -61,7 +61,7 @@ public class GlassCaptureSourceCanvas {
 
     private View rootView;
 
-    private final RenderNode debugRenderNode = new RenderNode("debug");
+    private RenderNode debugRenderNode;
     private final Source blurredSource = new SourceImpl(SourceIndex.BLURRED);
     private final Source sharpSource = new SourceImpl(SourceIndex.SHARP);
     private final Source glassSource = new SourceImpl(SourceIndex.GLASS);
@@ -186,6 +186,7 @@ public class GlassCaptureSourceCanvas {
             position.capture(capture, frostedFilteredRequested, rootView.getWidth(), rootView.getHeight());
         }
 
+        if (debugRenderNode == null) return;
         debugRenderNode.setPosition(0, 0, rootView.getWidth(), rootView.getHeight());
         final RecordingCanvas recordingCanvas = debugRenderNode.beginRecording();
         for (int a = 0; a < positionsCount; a++) {
@@ -358,6 +359,7 @@ public class GlassCaptureSourceCanvas {
 
 
     public View createDebugView(Context context) {
+        if (debugRenderNode == null) debugRenderNode = new RenderNode("debug");
         return new GlassCaptureDebugView(context, debugRenderNode);
     }
 

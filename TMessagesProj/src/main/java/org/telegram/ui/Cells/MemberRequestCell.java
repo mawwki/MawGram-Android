@@ -35,8 +35,16 @@ public class MemberRequestCell extends FrameLayout {
     private TLRPC.TL_chatInviteImporter importer;
     private boolean isNeedDivider;
 
+    private final int currentAccount;
+
     public MemberRequestCell(@NonNull Context context, OnClickListener clickListener, boolean isChannel) {
+        this(context, clickListener, isChannel, org.telegram.messenger.UserConfig.selectedAccount);
+    }
+
+    public MemberRequestCell(@NonNull Context context, OnClickListener clickListener, boolean isChannel, int account) {
         super(context);
+        currentAccount = account;
+        avatarImageView.getImageReceiver().setCurrentAccount(account);
 
         avatarImageView.setRoundRadius(ExteraConfig.getAvatarCorners(46));
         addView(avatarImageView, LayoutHelper.createFrame(46, 46, LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT, 12, 8, 12, 0));
@@ -99,9 +107,14 @@ public class MemberRequestCell extends FrameLayout {
         setWillNotDraw(!isNeedDivider);
 
         TLRPC.User user = users.get(importer.user_id);
-        avatarDrawable.setInfo(user);
-        avatarImageView.setForUserOrChat(user, avatarDrawable);
+        if (user == null) {
+            avatarImageView.clearImage();
+        } else {
+            avatarDrawable.setInfo(currentAccount, user);
+            avatarImageView.setForUserOrChat(user, avatarDrawable);
+        }
         nameTextView.setText(UserObject.getUserName(user));
+        nameTextView.setMawGift(currentAccount, user == null ? 0 : user.id, org.telegram.messenger.AndroidUtilities.dp(17));
         String dateText = LocaleController.formatDateAudio(importer.date, false);
         if (importer.via_chatlist) {
             statusTextView.setText(LocaleController.getString(R.string.JoinedViaFolder));

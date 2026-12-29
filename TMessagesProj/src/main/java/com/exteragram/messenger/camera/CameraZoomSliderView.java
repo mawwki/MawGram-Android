@@ -26,6 +26,7 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -159,6 +160,11 @@ public class CameraZoomSliderView extends View {
             Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG
     );
     private final Paint edgeFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint.FontMetricsInt textMetrics = new Paint.FontMetricsInt();
+    private final Matrix edgeFadeMatrix = new Matrix();
+    private final LinearGradient edgeFade = new LinearGradient(0f, 0f, 1f, 0f,
+            new int[]{EDGE_FADE_COLOR, Color.BLACK, Color.BLACK, EDGE_FADE_COLOR},
+            new float[]{0f, 1f / 3f, 2f / 3f, 1f}, Shader.TileMode.CLAMP);
     private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bubbleTextPaint = new Paint(
             Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG
@@ -663,7 +669,8 @@ public class CameraZoomSliderView extends View {
                     : alpha;
             paint.setColor(multAlpha(color, labelAlpha));
             float centerX = compactBounds.left + (i + 0.5f) * dp(TOGGLE_SIZE_DP);
-            Paint.FontMetricsInt metrics = paint.getFontMetricsInt();
+            Paint.FontMetricsInt metrics = textMetrics;
+            paint.getFontMetricsInt(metrics);
             int textHeight = metrics.descent - metrics.ascent;
             float textTop = compactBounds.top
                     + (int) ((compactBounds.height() - textHeight) / 2.0f);
@@ -703,7 +710,8 @@ public class CameraZoomSliderView extends View {
                 intervalCount,
                 (int) Math.ceil(currentTick + rulerBounds.width() / 2.0f / tickSpacing) + 1
         );
-        Paint.FontMetricsInt labelMetrics = rulerLabelPaint.getFontMetricsInt();
+        Paint.FontMetricsInt labelMetrics = textMetrics;
+        rulerLabelPaint.getFontMetricsInt(labelMetrics);
         int labelHeight = labelMetrics.descent - labelMetrics.ascent;
         float labelTop = controlBounds.bottom - dp(LABEL_BOTTOM_PADDING_DP) - labelHeight;
         float labelBaseline = labelTop - labelMetrics.ascent;
@@ -733,16 +741,9 @@ public class CameraZoomSliderView extends View {
                 markerPaint
         );
 
-        edgeFadePaint.setShader(new LinearGradient(
-                rulerBounds.left,
-                0.0f,
-                rulerBounds.right,
-                0.0f,
-                new int[]{EDGE_FADE_COLOR, Color.BLACK, Color.BLACK, EDGE_FADE_COLOR},
-                new float[]{0.0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f},
-                Shader.TileMode.CLAMP
-        ));
-        edgeFadePaint.setXfermode(DST_IN_XFERMODE);
+        edgeFadeMatrix.setScale(Math.max(1f, rulerBounds.width()), 1f);
+        edgeFadeMatrix.postTranslate(rulerBounds.left, 0f);
+        edgeFade.setLocalMatrix(edgeFadeMatrix);
         canvas.drawRect(
                 rulerBounds.left,
                 controlBounds.top,
@@ -750,8 +751,6 @@ public class CameraZoomSliderView extends View {
                 controlBounds.bottom,
                 edgeFadePaint
         );
-        edgeFadePaint.setShader(null);
-        edgeFadePaint.setXfermode(null);
         canvas.restoreToCount(rulerLayer);
     }
 
@@ -760,7 +759,8 @@ public class CameraZoomSliderView extends View {
         if (text.isEmpty()) {
             return;
         }
-        Paint.FontMetricsInt metrics = bubbleTextPaint.getFontMetricsInt();
+        Paint.FontMetricsInt metrics = textMetrics;
+        bubbleTextPaint.getFontMetricsInt(metrics);
         float horizontalPadding = dp(BUBBLE_HORIZONTAL_PADDING_DP);
         float width = Math.max(
                 dp(BUBBLE_MIN_WIDTH_DP),
@@ -1529,6 +1529,8 @@ public class CameraZoomSliderView extends View {
         tickPaint.setStrokeCap(Paint.Cap.ROUND);
         markerPaint.setStrokeCap(Paint.Cap.ROUND);
 
+        edgeFadePaint.setShader(edgeFade);
+        edgeFadePaint.setXfermode(DST_IN_XFERMODE);
         toggleTextPaint.setTextAlign(Paint.Align.CENTER);
         toggleTextPaint.setTextSize(dp(14.0f));
         toggleTextPaint.setTypeface(AndroidUtilities.bold());
@@ -1637,7 +1639,8 @@ public class CameraZoomSliderView extends View {
     }
 
     private float getBubbleHeight() {
-        Paint.FontMetricsInt metrics = bubbleTextPaint.getFontMetricsInt();
+        Paint.FontMetricsInt metrics = textMetrics;
+        bubbleTextPaint.getFontMetricsInt(metrics);
         return metrics.descent - metrics.ascent
                 + dp(BUBBLE_VERTICAL_PADDING_DP) * 2.0f;
     }

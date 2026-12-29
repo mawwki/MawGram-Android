@@ -17,6 +17,9 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.exteragram.messenger.config.BottomNavigationBar;
 
+import com.exteragram.messenger.maw.MawMotion;
+import com.exteragram.messenger.maw.MawTransition;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -492,6 +495,39 @@ public abstract class ViewPagerActivity extends BaseFragment {
         private final Path clipPath = new Path();
 
         @Override
+        protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+            if (!(child instanceof ViewPagerFragmentRootLayout)) {
+                return super.drawChild(canvas, child, drawingTime);
+            }
+            // A restored page can still be attached while the pager is settling or rebuilding.
+            // Its header and any drawing outside the page must move with its own content.
+            if (child != viewPages[0] && child != viewPages[1]) return false;
+            if (viewPages[1] != null && nextPosition >= 0 && usesMaterialTransitions()) {
+                final boolean incoming = child == viewPages[1];
+                final float alpha = MawTransition.tabAlpha(getNextPositionAlpha(), incoming);
+                if (alpha <= 0f) return false;
+                int layer = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * alpha));
+                if (incoming) {
+                    float scale = MawTransition.scale(alpha);
+                    canvas.scale(scale, scale, getWidth() * .5f, getHeight() * .5f);
+                }
+                // The pager still tracks physical displacement for touch, fling and cancel.
+                canvas.translate(-child.getTranslationX(), 0);
+                boolean result = super.drawChild(canvas, child, drawingTime);
+                canvas.restoreToCount(layer);
+                return result;
+            }
+            final float left = child.getX() + child.getPivotX() * (1f - child.getScaleX());
+            final float right = left + child.getWidth() * child.getScaleX();
+            if (right <= 0 || left >= getWidth()) return false;
+            final int save = canvas.save();
+            canvas.clipRect(left, 0, right, getHeight());
+            final boolean drawn = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(save);
+            return drawn;
+        }
+
+        @Override
         protected void dispatchDraw(@NonNull Canvas canvas) {
             if (tabletLayout) {
                 clipPath.rewind();
@@ -528,6 +564,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
         @Override
         public void onTabAnimationUpdate(boolean manual) {
             super.onTabAnimationUpdate(manual);
+            if (usesMaterialTransitions()) invalidate();
             onViewPagerTabAnimationUpdate(manual);
             checkFragmentsVisibility();
             checkSystemBarColors();
@@ -541,6 +578,11 @@ public abstract class ViewPagerActivity extends BaseFragment {
         @Override
         protected boolean canScrollForward(MotionEvent e) {
             return ViewPagerActivity.this.canScrollForward(e);
+        }
+
+        @Override
+        protected boolean usesMaterialTransitions() {
+            return MawMotion.usesMaterialTransitions();
         }
 
         @Override

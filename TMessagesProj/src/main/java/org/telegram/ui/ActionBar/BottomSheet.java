@@ -83,11 +83,13 @@ import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.PluginViewLayout;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.utils.glass.GlassEngine;
 
 import com.exteragram.messenger.security.SensitiveRequestConfirmation;
+import com.exteragram.messenger.maw.MawMotion;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.utils.system.VibratorUtils;
 import com.exteragram.messenger.utils.ui.predictiveback.PredictiveBackAnimationHelper;
@@ -131,6 +133,8 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     private CharSequence[] items;
     private int[] itemIcons;
     private View customView;
+    private View customContent;
+    private boolean customViewFromBuilder;
     private CharSequence title;
     private boolean bigTitle;
     private boolean multipleLinesTitle;
@@ -237,28 +241,6 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     protected Drawable shadowDrawable;
 
-    /**
-     * NinePatchDrawable does not report the color filter it was given (getColorFilter() returns null), which made the
-     * "is the sheet background still the themed one" check fail, so default sheet backgrounds never followed theme switches.
-     */
-    private static class FilterTrackingDrawable extends android.graphics.drawable.DrawableWrapper {
-        private ColorFilter colorFilter;
-
-        FilterTrackingDrawable(Drawable drawable) {
-            super(drawable);
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            this.colorFilter = colorFilter;
-            super.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public ColorFilter getColorFilter() {
-            return colorFilter;
-        }
-    }
     protected int backgroundPaddingTop;
     protected int backgroundPaddingLeft;
 
@@ -1496,7 +1478,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         touchSlop = vc.getScaledTouchSlop();
 
         Rect padding = new Rect();
-        shadowDrawable = new FilterTrackingDrawable(context.getResources().getDrawable(R.drawable.sheet_shadow_round).mutate());
+        shadowDrawable = new MawChrome.Panel(context.getResources().getDrawable(R.drawable.sheet_shadow_round).mutate(), 28, true);
         shadowDrawable.setColorFilter(themedBackgroundFilter = new PorterDuffColorFilter(internalBackgroundColor = getThemedColor(Theme.key_dialogBackground), PorterDuff.Mode.MULTIPLY));
         shadowDrawable.getPadding(padding);
         backgroundPaddingLeft = padding.left;
@@ -1733,8 +1715,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
                     if (multipleLinesTitle) {
                         int topOffset = getMeasuredHeight();
-                        if (customView != null) {
-                            ((ViewGroup.MarginLayoutParams) customView.getLayoutParams()).topMargin = topOffset;
+                        if (customContent != null) {
+                            ((ViewGroup.MarginLayoutParams) customContent.getLayoutParams()).topMargin =
+                                    topOffset - (useBackgroundTopPadding ? 0 : backgroundPaddingTop);
                         } else if (containerView != null) {
                             for (int i = 1; i < containerView.getChildCount(); ++i) {
                                 View child = containerView.getChildAt(i);
@@ -1778,15 +1761,20 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 ViewGroup viewGroup = (ViewGroup) customView.getParent();
                 viewGroup.removeView(customView);
             }
+            // SDK callers use the public Builder directly. Preserve explicitly supplied
+            // dimensions inside a separate host, so a multiline sheet title only moves the host.
+            customContent = customViewFromBuilder && customView.getLayoutParams() != null
+                    ? PluginViewLayout.wrap(customView, LayoutHelper.WRAP_CONTENT, customViewGravity)
+                    : customView;
             if (!useBackgroundTopPadding) {
                 containerView.setClipToPadding(false);
                 containerView.setClipChildren(false);
                 container.setClipToPadding(false);
                 container.setClipChildren(false);
-                containerView.addView(customView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, customViewGravity, 0, topOffset, 0, 0));
-                ((ViewGroup.MarginLayoutParams) customView.getLayoutParams()).topMargin = -backgroundPaddingTop + dp(topOffset);
+                containerView.addView(customContent, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, customViewGravity, 0, topOffset, 0, 0));
+                ((ViewGroup.MarginLayoutParams) customContent.getLayoutParams()).topMargin = -backgroundPaddingTop + dp(topOffset);
             } else {
-                containerView.addView(customView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, customViewGravity, 0, topOffset, 0, 0));
+                containerView.addView(customContent, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, customViewGravity, 0, topOffset, 0, 0));
             }
         } else {
             if (items != null) {
@@ -1918,15 +1906,25 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         if (attachedFragment != null) {
             onCreateInternal();
         } else {
+            if (getWindow() != null && com.exteragram.messenger.maw.MawConfig.boolValue("maw_protect_screen")) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
             super.show();
             SensitiveRequestConfirmation.onDialogShown(this);
         }
         setShowing(true);
+        if (customViewFromBuilder) BulletinFactory.onPluginWindowShown(this);
         if (focusable) {
             getWindow().setSoftInputMode(focusableSoftInputMode);
         }
         dismissed = false;
         cancelSheetAnimation();
+        if (resetMaterialTransforms) {
+            containerView.setScaleX(1f);
+            containerView.setScaleY(1f);
+            containerView.setAlpha(1f);
+            resetMaterialTransforms = false;
+        }
         containerView.measure(
             View.MeasureSpec.makeMeasureSpec(AndroidUtilities.displaySize.x + backgroundPaddingLeft * 2, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(AndroidUtilities.displaySize.y, View.MeasureSpec.AT_MOST)
@@ -1941,7 +1939,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         layoutCount = 2;
         containerView.setTranslationY(AndroidUtilities.statusBarHeight * (1f - hideSystemVerticalInsetsProgress) + containerView.getMeasuredHeight() + (scrollNavBar ? Math.max(0, Math.min(AndroidUtilities.navigationBarHeight, getBottomInset())) : 0));
         onContainerViewTranslation();
-        long delay = openNoDelay ? 0 : 150;
+        long delay = openNoDelay || MawMotion.usesMaterialTransitions() ? 0 : 150;
         if (waitingKeyboard) {
             delay = 500;
         }
@@ -2064,6 +2062,29 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         return 0;
     }
 
+    private boolean resetMaterialTransforms;
+
+    private long configureMaterialSheet(boolean opening) {
+        resetMaterialTransforms = true;
+        final long duration = MawMotion.transitionDuration(opening);
+        if (containerView != null) {
+            if (opening) {
+                containerView.setAlpha(0f);
+                containerView.setScaleX(0.96f);
+                containerView.setScaleY(0.96f);
+            }
+            final float scale = opening ? 1f : 0.96f;
+            currentSheetAnimation.playTogether(
+                    ObjectAnimator.ofFloat(containerView, View.SCALE_X, scale),
+                    ObjectAnimator.ofFloat(containerView, View.SCALE_Y, scale),
+                    ObjectAnimator.ofFloat(containerView, View.ALPHA, opening ? 1f : 0f));
+        }
+        currentSheetAnimation.setDuration(duration);
+        currentSheetAnimation.setInterpolator(MawMotion.transitionInterpolator(opening));
+        if (useHardwareLayer) MawMotion.cacheDuring(currentSheetAnimation, containerView);
+        return duration;
+    }
+
     private void startOpenAnimation() {
         if (dismissed) {
             return;
@@ -2071,9 +2092,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         containerView.setVisibility(View.VISIBLE);
 
         if (!onCustomOpenAnimation()) {
-            if (useHardwareLayer) {
-                container.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            }
+            final boolean material = MawMotion.usesMaterialTransitions();
             if (transitionFromRight) {
                 containerView.setTranslationX(dp(48));
                 containerView.setAlpha(0);
@@ -2099,7 +2118,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             currentSheetAnimation = new AnimatorSet();
             ArrayList<Animator> animators = new ArrayList<>();
             animators.add(ObjectAnimator.ofFloat(containerView, View.TRANSLATION_X, 0));
-            animators.add(ObjectAnimator.ofFloat(containerView, View.ALPHA, 1f));
+            if (!material) animators.add(ObjectAnimator.ofFloat(containerView, View.ALPHA, 1f));
             final ObjectAnimator anim = ObjectAnimator.ofFloat(containerView, View.TRANSLATION_Y, 0);
             anim.addUpdateListener(a -> onContainerViewTranslation());
             animators.add(anim);
@@ -2107,16 +2126,14 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             animators.add(navigationBarAnimation);
             appendOpenAnimator(true, animators);
             currentSheetAnimation.playTogether(animators);
-            if (transitionFromRight) {
-                currentSheetAnimation.setDuration(250);
-                currentSheetAnimation.setInterpolator(CubicBezierInterpolator.DEFAULT);
+            if (material) {
+                configureMaterialSheet(true);
             } else {
-                currentSheetAnimation.setDuration(openDuration);
+                currentSheetAnimation.setDuration(transitionFromRight ? 250 : openDuration);
                 currentSheetAnimation.setInterpolator(openInterpolator);
+                currentSheetAnimation.setStartDelay(waitingKeyboard ? 0 : 20);
+                if (useHardwareLayer) MawMotion.cacheDuring(currentSheetAnimation, container);
             }
-            currentSheetAnimation.setStartDelay(waitingKeyboard ? 0 : 20);
-            currentSheetAnimation.setInterpolator(openInterpolator);
-            int finalAccount = currentAccount;
             notificationsLocker.lock();
             currentSheetAnimation.addListener(new AnimatorListenerAdapter() {
                 @Override
@@ -2125,13 +2142,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                         currentSheetAnimation = null;
                         currentSheetAnimationType = 0;
                         onOpenAnimationEnd();
-                        if (delegate != null) {
+                        if (delegate != null && delegate != BottomSheet.this) {
                             delegate.onOpenAnimationEnd();
                         }
-                        if (useHardwareLayer) {
-                            container.setLayerType(View.LAYER_TYPE_NONE, null);
-                        }
-
                         if (isFullscreen) {
                             WindowManager.LayoutParams params = getWindow().getAttributes();
                             params.flags &= ~WindowManager.LayoutParams.FLAG_FULLSCREEN;
@@ -2239,8 +2252,12 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 anim,
                 ObjectAnimator.ofInt(backDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, 0)
         );
-        currentSheetAnimation.setDuration(cellType == Builder.CELL_TYPE_CALL ? 330 : 180);
-        currentSheetAnimation.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+        if (MawMotion.usesMaterialTransitions()) {
+            configureMaterialSheet(false);
+        } else {
+            currentSheetAnimation.setDuration(cellType == Builder.CELL_TYPE_CALL ? 330 : 180);
+            currentSheetAnimation.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+        }
         currentSheetAnimation.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
@@ -2378,13 +2395,14 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     }
                 });
                 currentSheetAnimation = new AnimatorSet();
+                final boolean material = MawMotion.usesMaterialTransitions();
                 ArrayList<Animator> animators = new ArrayList<>();
                 if (containerView != null) {
                     if (transitionFromRight) {
                         final ObjectAnimator anim = ObjectAnimator.ofFloat(containerView, View.TRANSLATION_X, dp(48));
                         anim.addUpdateListener(a -> onContainerViewTranslation());
                         animators.add(anim);
-                        animators.add(ObjectAnimator.ofFloat(containerView, View.ALPHA, 0));
+                        if (!material) animators.add(ObjectAnimator.ofFloat(containerView, View.ALPHA, 0));
                     } else {
                         final ObjectAnimator anim = ObjectAnimator.ofFloat(containerView, View.TRANSLATION_Y, getContainerViewHeight()
                             + (forceKeyboardOnDismiss ? lastKeyboardHeight : keyboardHeight)
@@ -2400,7 +2418,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 appendOpenAnimator(false, animators);
                 currentSheetAnimation.playTogether(animators);
 
-                if (transitionFromRight) {
+                if (material) {
+                    duration = configureMaterialSheet(false);
+                } else if (transitionFromRight) {
                     currentSheetAnimation.setDuration(200);
                     currentSheetAnimation.setInterpolator(CubicBezierInterpolator.DEFAULT);
                 } else {
@@ -2581,11 +2601,13 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         }
 
         public Builder setCustomView(View view) {
+            bottomSheet.customViewFromBuilder = view != null && view.getParent() == null;
             bottomSheet.customView = view;
             return this;
         }
 
         public Builder setCustomView(View view, int gravity) {
+            bottomSheet.customViewFromBuilder = view != null && view.getParent() == null;
             bottomSheet.customView = view;
             bottomSheet.customViewGravity = gravity;
             return this;

@@ -2,6 +2,7 @@ package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.app.Dialog;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
@@ -79,6 +80,55 @@ public final class BulletinFactory {
 
     public static final int ICON_TYPE_NOT_FOUND = 0;
     public static final int ICON_TYPE_WARNING = 1;
+
+    // Dialog.Builder.show() does not populate BaseFragment.visibleDialog. Track only
+    // independently shown SDK containers, weakly and on the UI thread, without replacing
+    // the application's dismiss listeners. A nested sheet may cover an earlier alert.
+    private static final java.util.ArrayList<java.lang.ref.WeakReference<Dialog>> pluginWindows = new java.util.ArrayList<>();
+
+    public static void onPluginWindowShown(Dialog dialog) {
+        for (int i = pluginWindows.size() - 1; i >= 0; i--) {
+            Dialog previous = pluginWindows.get(i).get();
+            if (previous == null || previous == dialog || !previous.isShowing()) pluginWindows.remove(i);
+        }
+        pluginWindows.add(new java.lang.ref.WeakReference<>(dialog));
+    }
+
+    private static FrameLayout pluginContainer(Dialog dialog) {
+        if (dialog == null || !dialog.isShowing()) return null;
+        View root;
+        if (dialog instanceof BottomSheet sheet) {
+            // The sheet owns a translated, touch-aware area just above the card.
+            // Tall sheets with no free headroom use the normal in-sheet overlay.
+            root = sheet.topBulletinContainer != null && sheet.getContainerView() != null
+                    && sheet.getContainerView().getY() > AndroidUtilities.statusBarHeight + AndroidUtilities.dp(96)
+                    ? sheet.topBulletinContainer : sheet.container;
+        } else {
+            root = dialog.getWindow() == null ? null : dialog.getWindow().peekDecorView();
+        }
+        return root instanceof FrameLayout frame && frame.isAttachedToWindow() && frame.isShown() ? frame : null;
+    }
+
+    public static BulletinFactory forPlugin(BaseFragment owner) {
+        BaseFragment fragment = owner != null && !owner.isFinished ? owner : LaunchActivity.getSafeLastFragment();
+        Theme.ResourcesProvider provider = fragment == null ? null : fragment.getResourceProvider();
+        FrameLayout visible = pluginContainer(fragment == null ? null : fragment.getVisibleDialog());
+        if (visible != null && visible.hasWindowFocus()) return of(visible, provider);
+        for (int i = pluginWindows.size() - 1; i >= 0; i--) {
+            Dialog dialog = pluginWindows.get(i).get();
+            if (dialog == null || !dialog.isShowing()) {
+                pluginWindows.remove(i);
+                continue;
+            }
+            FrameLayout root = pluginContainer(dialog);
+            if (root == null) continue;
+            if (fragment != null && fragment.getParentActivity() != null
+                    && AndroidUtilities.findActivity(dialog.getContext()) != fragment.getParentActivity()) continue;
+            if (root.hasWindowFocus() || visible == null || root == visible) return of(root, provider);
+        }
+        if (visible != null) return of(visible, provider);
+        return canShowBulletin(fragment) ? of(fragment) : global();
+    }
 
     public static BulletinFactory global() {
         BaseFragment baseFragment = LaunchActivity.getSafeLastFragment();

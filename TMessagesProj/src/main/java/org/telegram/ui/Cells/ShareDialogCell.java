@@ -73,7 +73,7 @@ import org.telegram.ui.Stars.StarsIntroActivity;
 public class ShareDialogCell extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
 
     private final BackupImageView imageView;
-    private final TextView nameTextView;
+    private final com.exteragram.messenger.maw.MawGiftLabel nameTextView;
     private final SimpleTextView topicTextView;
     private final CheckBox2 checkBox;
     private final AvatarDrawable avatarDrawable;
@@ -134,7 +134,7 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
             addView(imageView, LayoutHelper.createFrame(56, 56, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 7, 0, 0));
         }
 
-        nameTextView = new TextView(context) {
+        nameTextView = new com.exteragram.messenger.maw.MawGiftLabel(context) {
             @Override
             public void setText(CharSequence text, BufferType type) {
                 text = Emoji.replaceEmoji(text, getPaint().getFontMetricsInt(), false);
@@ -209,6 +209,7 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
     }
 
     public void setDialog(long uid, boolean checked, CharSequence name) {
+        nameTextView.bindGift(currentAccount, 0L, AndroidUtilities.dp(14));
         avatarDrawable.setScaleSize(1f);
         if (uid == Long.MAX_VALUE) {
             nameTextView.setText(repostToCustomName());
@@ -235,6 +236,7 @@ public class ShareDialogCell extends FrameLayout implements NotificationCenter.N
                 avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_SAVED);
                 imageView.setImage(null, null, avatarDrawable, user);
             } else {
+                nameTextView.bindGift(currentAccount, user == null ? 0L : user.id, AndroidUtilities.dp(14));
                 if (name != null) {
                     nameTextView.setText(name);
                 } else if (user != null) {

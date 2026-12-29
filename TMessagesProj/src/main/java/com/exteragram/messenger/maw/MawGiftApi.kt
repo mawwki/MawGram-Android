@@ -6,6 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.SharedConfig
+import org.telegram.utils.proxy.ProxySettings
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -23,8 +25,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
  *
  * Security model: the server is trusted, but every response is still treated as untrusted data —
  * strict schema validation, whitelisted values, bounded sizes and no execution of anything that
- * comes from the network. Networking is fail-closed: without a configured proxy no connection is
- * ever opened, and there is no fallback to a direct connection.
+ * comes from the network. Only the fixed, public Desktop profile lookup can use the system
+ * connection. The configured API, moderation, capabilities and asset requests require a proxy.
  */
 object MawGiftApi {
 
@@ -48,17 +50,6 @@ object MawGiftApi {
         val accentSoft: String,
         val assetKey: String,
         val assetUrl: String
-    )
-
-    data class Gift(
-        val number: Int,
-        val recipientId: Long,
-        val issuerId: Long,
-        val tier: String,
-        val message: String,
-        val issuedAt: Long,
-        val status: String,
-        val revision: Int
     )
 
     data class Moderation(
@@ -91,8 +82,8 @@ object MawGiftApi {
     data class TiersResponse(val code: Int, val tiers: List<Tier>?, val etag: String?, val error: String?) {
         val ok: Boolean get() = code in 200..299
     }
-    data class GiftResponse(val code: Int, val gift: Gift?, val etag: String?, val error: String?) {
-        val ok: Boolean get() = code in 200..299
+    data class GiftResponse(val code: Int, val gift: MawSupporterGift?, val etag: String?, val error: String?) {
+        val ok: Boolean get() = code in 200..299 && error == null
     }
     data class ModerationResponse(val code: Int, val moderation: Moderation?, val etag: String?, val error: String?) {
         val ok: Boolean get() = code in 200..299
@@ -158,6 +149,9 @@ object MawGiftApi {
         }
     }
 
+    // The fixed build-time proxy never changes during the lifetime of the process.
+    private val sharedClient by lazy { buildClient() }
+
     private fun buildClient(): OkHttpClient? {
         if (!isNetworkEnabled()) return null
         val host = MawGiftPrefs.proxyHost()
@@ -214,12 +208,13 @@ object MawGiftApi {
         url: URL,
         body: String? = null,
         headers: Map<String, String> = emptyMap(),
-        maxBytes: Int = MAX_JSON_BYTES
+        maxBytes: Int = MAX_JSON_BYTES,
+        client: OkHttpClient? = sharedClient
     ): JsonResponse {
-        val client = buildClient() ?: return JsonResponse(-2, null, null, "disabled")
+        client ?: return JsonResponse(-2, null, null, "disabled")
         var response: okhttp3.Response? = null
         try {
-            val builder = Request.Builder().url(url)
+            val builder = Request.Builder().url(url).header("User-Agent", "MawGram")
             for ((k, v) in headers) builder.header(k, v)
             if (method == "GET") {
                 builder.get()
@@ -325,35 +320,6 @@ object MawGiftApi {
         }
     }
 
-    fun parseGiftObject(o: JSONObject?): Gift? {
-        o ?: return null
-        val number = o.optInt("number", 0)
-        val recipientId = o.optLong("recipient_id", 0L)
-        val issuerId = o.optLong("issuer_id", 0L)
-        val tier = o.optString("tier", "").trim().lowercase(Locale.US)
-        val status = o.optString("status", "").trim().lowercase(Locale.US)
-        val revision = o.optInt("revision", 0)
-        val issuedAt = o.optLong("issued_at", 0L)
-        if (number < 1 || recipientId !in 1L..9_999_999_999_999L || issuerId !in 1L..9_999_999_999_999L) return null
-        if (tier !in TIERS || status != "active") return null
-        if (revision < 0 || issuedAt < 0L) return null
-        val message = sanitizeText(o.optString("message", "").orEmpty(), MAX_MESSAGE_LENGTH)
-        return Gift(number, recipientId, issuerId, tier, message, issuedAt, status, revision)
-    }
-
-    fun giftToJson(g: Gift): String {
-        return JSONObject().apply {
-            put("number", g.number)
-            put("recipient_id", g.recipientId)
-            put("issuer_id", g.issuerId)
-            put("tier", g.tier)
-            put("message", g.message)
-            put("issued_at", g.issuedAt)
-            put("status", g.status)
-            put("revision", g.revision)
-        }.toString()
-    }
-
     fun parseModeration(o: JSONObject?, expectedUserId: Long): Moderation? {
         o ?: return null
         val userId = o.optLong("user_id", 0L)
@@ -411,29 +377,52 @@ object MawGiftApi {
         }
     }
 
-    fun fetchGift(recipientId: Long, etag: String? = null): GiftResponse {
+    // Desktop public profile GET only. No issuer credentials, moderation or asset redirects.
+    private const val DESKTOP_URL = "https://79-174-81-218.sslip.io/mawgift"
+
+    @JvmStatic
+    fun allowsDesktopLookup(): Boolean = !BuildConfig.MAWGIFT_DISABLED &&
+        baseUrl() == "https://example.com/mawgift" && MawGiftPrefs.proxyHost().isEmpty()
+
+    private val desktopHttps by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+            .connectTimeout(6, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
+    }
+
+    /** Only SOCKS5 transports HTTPS. MTProto and Web are Telegram-specific transports. */
+    private fun desktopProxy(): ProxySettings? = SharedConfig.currentProxy?.settings?.takeIf {
+        SharedConfig.isProxyEnabled() && it.type == ProxySettings.Type.SOCKS5
+    }
+
+    fun desktopRoute(): String {
+        val proxy = desktopProxy() ?: return "HTTPS"
+        return if (proxy.isValid && proxy.port in 1..65535 && proxy.user.isEmpty() &&
+            proxy.password.isEmpty()) "SOCKS5" else "BLOCKED"
+    }
+
+    private fun desktopClient(): OkHttpClient? {
+        if (!allowsDesktopLookup()) return null
+        val proxy = desktopProxy() ?: return desktopHttps
+        // An active SOCKS proxy is never bypassed on failure or unsupported authentication.
+        if (!proxy.isValid || proxy.port !in 1..65535 || proxy.user.isNotEmpty() ||
+            proxy.password.isNotEmpty()) return null
+        return desktopHttps.newBuilder()
+            .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxy.address, proxy.port))).build()
+    }
+
+    fun fetchGift(recipientId: Long, etag: String? = null, desktop: Boolean = false): GiftResponse {
         if (recipientId !in 1L..9_999_999_999_999L) return GiftResponse(-3, null, null, "bad_id")
-        val url = apiUrl("/api/v1/gifts/$recipientId") ?: return GiftResponse(-2, null, null, "disabled")
+        val path = "/api/v1/gifts/$recipientId"
+        val url = if (desktop) URL(DESKTOP_URL + path) else apiUrl(path)
+            ?: return GiftResponse(-2, null, null, "disabled")
         val headers = HashMap<String, String>()
         if (!etag.isNullOrEmpty()) headers["If-None-Match"] = etag
-        val resp = execute("GET", url, headers = headers)
+        val resp = execute("GET", url, headers = headers, client = if (desktop) desktopClient() else sharedClient)
         if (resp.code == 304) return GiftResponse(304, null, etag, null)
-        if (!resp.ok) return GiftResponse(resp.code, null, resp.etag, resp.error ?: parseErrorCode(resp.body))
+        if (!resp.ok || resp.error != null) return GiftResponse(resp.code, null, resp.etag, resp.error ?: parseErrorCode(resp.body))
         return try {
-            val obj = JSONObject(resp.body ?: "")
-            if (!obj.optBoolean("ok", false)) return GiftResponse(resp.code, null, resp.etag, "api_error")
-            if (obj.optLong("recipient_id", 0L) != recipientId) return GiftResponse(resp.code, null, resp.etag, "recipient_mismatch")
-            val arr = obj.optJSONArray("gifts")
-            var gift: Gift? = null
-            if (arr != null) {
-                for (i in 0 until arr.length().coerceAtMost(8)) {
-                    val g = parseGiftObject(arr.optJSONObject(i))
-                    if (g != null && g.recipientId == recipientId) {
-                        gift = g
-                        break
-                    }
-                }
-            }
+            val gift = MawSupporterGift.select(JSONObject(resp.body.orEmpty()), recipientId)
             GiftResponse(resp.code, gift, resp.etag, null)
         } catch (_: Throwable) {
             GiftResponse(resp.code, null, resp.etag, "bad_json")
@@ -477,7 +466,7 @@ object MawGiftApi {
 
     fun fetchAssetBytes(assetUrl: String, etag: String? = null): AssetResponse {
         val url = validateRemoteUrl(assetUrl) ?: return AssetResponse(-3, null, null, null, "bad_url")
-        val client = buildClient() ?: return AssetResponse(-2, null, null, null, "disabled")
+        val client = sharedClient ?: return AssetResponse(-2, null, null, null, "disabled")
         var response: okhttp3.Response? = null
         try {
             val builder = Request.Builder().url(url).get()

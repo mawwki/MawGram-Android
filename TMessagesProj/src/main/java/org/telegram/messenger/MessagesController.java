@@ -8,7 +8,9 @@
 
 package org.telegram.messenger;
 
+import com.exteragram.messenger.maw.MawStreaks;
 import com.exteragram.messenger.maw.MawAyuController;
+import com.exteragram.messenger.maw.MawKeepUnread;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -381,7 +383,9 @@ public class MessagesController extends BaseController implements NotificationCe
     private boolean resetingDialogs;
     private TLRPC.TL_messages_peerDialogs resetDialogsPinned;
     private TLRPC.messages_Dialogs resetDialogsAll;
-    private SparseIntArray loadingPinnedDialogs = new SparseIntArray();
+    // UI thread, per folder. Zero means this account has synced the folder this session.
+    private final SparseIntArray loadingPinnedDialogs = new SparseIntArray();
+    private int lastPinnedDialogsRequest;
 
     public ArrayList<FaqSearchResult> faqSearchArray = new ArrayList<>();
     public TLRPC.WebPage faqWebPage;
@@ -1075,12 +1079,20 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markAllTopicsAsRead(long did) {
+        markAllTopicsAsRead(did, false);
+    }
+
+    private void markAllTopicsAsRead(long did, boolean explicit) {
+        final long ownerId = getUserConfig().getClientUserId();
         getMessagesStorage().loadTopics(did, topics -> {
             AndroidUtilities.runOnUIThread(() -> {
+                if (ownerId != getUserConfig().getClientUserId() || MawKeepUnread.isEnabled(currentAccount, did)) {
+                    return;
+                }
                 if (topics != null) {
                     for (int i = 0; i < topics.size(); i++) {
                         TLRPC.TL_forumTopic topic = topics.get(i);
-                        getMessagesController().markDialogAsRead(did, topic.top_message, 0, topic.topMessage != null ? topic.topMessage.date : 0, false, isMonoForum(did) ? DialogObject.getPeerDialogId(topic.from_id) : topic.id, 0, true, 0);
+                        markDialogAsRead(did, topic.top_message, 0, topic.topMessage != null ? topic.topMessage.date : 0, false, isMonoForum(did) ? DialogObject.getPeerDialogId(topic.from_id) : topic.id, 0, true, 0, explicit);
                         getMessagesStorage().updateRepliesMaxReadId(-did, isMonoForum(did) ? DialogObject.getPeerDialogId(topic.from_id) : topic.id, topic.top_message, 0, true);
                     }
                 }
@@ -2318,6 +2330,7 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
                         }
 
+                        mergeDialogPin(currentDialog, newDialog);
                         ArrayList<MessageObject> newMsgs = new_dialogMessage.get(newDialog.id);
                         if (currentDialog == null) {
                             dialogs_dict.put(key, newDialog);
@@ -2335,8 +2348,6 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
                             getTranslateController().checkDialogMessage(key);
                         } else {
-                            currentDialog.pinned = newDialog.pinned;
-                            currentDialog.pinnedNum = newDialog.pinnedNum;
                             ArrayList<MessageObject> oldMsgs = dialogMessage.get(key);
                             boolean oldMsgsDeleted = false;
                             for (int i = 0; oldMsgs != null && i < oldMsgs.size(); ++i) {
@@ -6471,6 +6482,9 @@ public class MessagesController extends BaseController implements NotificationCe
             Integer msgId = (Integer) args[0];
             Integer newMsgId = (Integer) args[1];
             Long did = (Long) args[3];
+            if (args[2] instanceof TLRPC.Message confirmed) {
+                MawStreaks.received(currentAccount, did, null, confirmed);
+            }
             ArrayList<MessageObject> dialogMessages = dialogMessage.get(did);
             for (int i = 0; dialogMessages != null && i < dialogMessages.size(); ++i) {
                 MessageObject obj = dialogMessages.get(i);
@@ -12376,6 +12390,9 @@ public class MessagesController extends BaseController implements NotificationCe
                     first_unread_final = first_unread;
                 }
             }
+            if (mode == ChatActivity.MODE_DEFAULT && threadMessageId == 0 && needProcess) {
+                MawStreaks.received(currentAccount, dialogId, objects, null);
+            }
             if (mode == 1 && count == 1) {
                 getNotificationCenter().postNotificationName(NotificationCenter.scheduledMessagesUpdated, dialogId, objects.size(), false);
             }
@@ -12576,6 +12593,8 @@ public class MessagesController extends BaseController implements NotificationCe
                     continue;
                 }
                 added = true;
+                cancelPinnedDialogsLoad(dialog.folder_id);
+                cancelPinnedDialogsLoad(folderId);
                 dialog.folder_id = folderId;
                 if (pinnedNum > 0) {
                     dialog.pinned = true;
@@ -12590,7 +12609,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     ensureFolderDialogExists(folderId, folderCreated);
                 }
                 if (DialogObject.isEncryptedDialog(dialogId)) {
-                    getMessagesStorage().setDialogsFolderId(null, null, dialogId, folderId);
+                    getMessagesStorage().setDialogsFolderId(null, null, dialogId, folderId, pinnedNum);
                 } else {
                     TLRPC.TL_inputFolderPeer folderPeer = new TLRPC.TL_inputFolderPeer();
                     folderPeer.folder_id = folderId;
@@ -12635,7 +12654,11 @@ public class MessagesController extends BaseController implements NotificationCe
                     getMessagesStorage().removePendingTask(newTaskId);
                 }
             });
-            getMessagesStorage().setDialogsFolderId(null, req.folder_peers, 0, folderId);
+            getMessagesStorage().setDialogsFolderId(null, req.folder_peers, 0, folderId, pinnedNum);
+            if (taskId == 0 && pinnedNum > 0) {
+                // Undoing archive also restores the global pin on the server.
+                reorderPinnedDialogs(folderId, null, 0);
+            }
         }
         return folderCreated == null ? 0 : (folderCreated[0] ? 2 : 1);
     }
@@ -13784,8 +13807,10 @@ public class MessagesController extends BaseController implements NotificationCe
                     long key = new_dialogs_dict.keyAt(a);
                     TLRPC.Dialog value = new_dialogs_dict.valueAt(a);
                     TLRPC.Dialog currentDialog = dialogs_dict.get(key);
-                    if (migrate && currentDialog != null) {
+                    if (migrate && currentDialog != null && currentDialog.folder_id != value.folder_id) {
                         currentDialog.folder_id = value.folder_id;
+                        currentDialog.pinned = value.pinned;
+                        currentDialog.pinnedNum = value.pinned ? Math.max(1, value.pinnedNum) : 0;
                     }
                     if (migrate && lastDialogDate != 0 && value.last_message_date < lastDialogDate) {
                         continue;
@@ -13796,6 +13821,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (value.folder_id != folderId) {
                         archivedDialogsCount++;
                     }
+                    mergeDialogPin(currentDialog, value);
                     ArrayList<MessageObject> newMsgs = new_dialogMessage.get(value.id);
                     if (currentDialog == null) {
                         added = true;
@@ -13819,8 +13845,6 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (loadType != DIALOGS_LOAD_TYPE_CACHE) {
                             currentDialog.notify_settings = value.notify_settings;
                         }
-                        currentDialog.pinned = value.pinned;
-                        currentDialog.pinnedNum = value.pinnedNum;
                         ArrayList<MessageObject> oldMsgs = dialogMessage.get(key);
 
                         boolean oldMsgsDeleted = false;
@@ -14337,6 +14361,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                     TLRPC.Dialog value = new_dialogs_dict.valueAt(a);
                     TLRPC.Dialog currentDialog = dialogs_dict.get(key);
+                    mergeDialogPin(currentDialog, value);
                     ArrayList<MessageObject> newMsgs = new_dialogMessage.get(value.id);
                     if (currentDialog == null) {
                         if (BuildVars.LOGS_ENABLED) {
@@ -14631,7 +14656,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageContentAsRead(MessageObject messageObject) {
-        if (messageObject.scheduled) {
+        if (messageObject.scheduled || (!messageObject.isEphemeral() && !messageObject.isSecretMedia() &&
+                messageObject.messageOwner.ttl == 0 && messageObject.messageOwner.ttl_period == 0 &&
+                MawKeepUnread.blocks(currentAccount, messageObject.getDialogId(), messageObject.getId()))) {
             return;
         }
         ArrayList<Integer> arrayList = new ArrayList<>();
@@ -14669,6 +14696,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMentionMessageAsRead(int mid, long channelId, long did) {
+        if (MawKeepUnread.blocks(currentAccount, did, mid)) {
+            return;
+        }
         getMessagesStorage().markMentionMessageAsRead(did, mid, did);
         if (channelId != 0) {
             TLRPC.TL_channels_readMessageContents req = new TLRPC.TL_channels_readMessageContents();
@@ -14796,6 +14826,10 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void completeReadTask(ReadTask task) {
+        // The user may have enabled Keep Unread during the five-second batching window.
+        if (MawKeepUnread.blocks(currentAccount, task.dialogId, task.maxId)) {
+            return;
+        }
         if (task.replyId != 0 && task.monoForumPeerId == 0) {
             TLRPC.TL_messages_readDiscussion req = new TLRPC.TL_messages_readDiscussion();
             req.msg_id = (int) task.replyId;
@@ -14911,8 +14945,31 @@ public class MessagesController extends BaseController implements NotificationCe
         getConnectionsManager().sendRequest(req, null);
     }
 
+    /** User-selected "Mark as read" ends Keep Unread for this chat only. */
+    public void markDialogAsReadExplicitly(TLRPC.Dialog dialog) {
+        if (dialog == null) {
+            return;
+        }
+        final long did = dialog.id;
+        boolean wasKeeping = MawKeepUnread.blocks(currentAccount, did, dialog.top_message);
+        if (wasKeeping) {
+            MawKeepUnread.setEnabled(currentAccount, did, false);
+        }
+        if (isForum(did) || isMonoForumWithManageRights(did)) {
+            markAllTopicsAsRead(did, wasKeeping);
+        }
+        markMentionsAsRead(did, 0);
+        markDialogAsRead(did, dialog.top_message, dialog.top_message, dialog.last_message_date, false, 0, 0, true, 0, wasKeeping);
+    }
+
     public void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup, long threadId, int countDiff, boolean readNow, int scheduledCount) {
-        if (MawAyuController.shouldBlockRead(dialogId)) {
+        markDialogAsRead(dialogId, maxPositiveId, maxNegativeId, maxDate, popup, threadId, countDiff, readNow, scheduledCount, false);
+    }
+
+    private void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup,
+                                  long threadId, int countDiff, boolean readNow, int scheduledCount, boolean explicit) {
+        if (MawKeepUnread.blocks(currentAccount, dialogId, maxPositiveId) ||
+                !explicit && MawAyuController.shouldBlockRead(currentAccount, dialogId)) {
             return;
         }
         boolean createReadTask;
@@ -14932,6 +14989,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
                 getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount);
                 getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
+                    if (MawKeepUnread.blocks(currentAccount, dialogId, maxPositiveId)) {
+                        return;
+                    }
                     TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
                     if (dialog != null) {
                         int prevCount = dialog.unread_count;
@@ -16390,6 +16450,9 @@ public class MessagesController extends BaseController implements NotificationCe
         } else {
             getConnectionsManager().cleanup(type == 2);
         }
+        com.exteragram.messenger.ai.ui.activities.MawAiChatActivity.clearAccount(getUserConfig().getClientUserId());
+        MawAyuController.clearDeletedMarkers(getUserConfig().getClientUserId());
+        MawKeepUnread.clearAccount(currentAccount);
         getUserConfig().clearConfig();
         SharedPrefsHelper.cleanupAccount(currentAccount);
 
@@ -17460,32 +17523,44 @@ public class MessagesController extends BaseController implements NotificationCe
         }));
     }
 
+    // Dialog pages exclude pins, and peer/filter replies never include the local rank.
+    // Only pin updates, folder moves and complete pin snapshots replace a known rank.
+    private static void mergeDialogPin(TLRPC.Dialog current, TLRPC.Dialog incoming) {
+        if (current != null && current.folder_id == incoming.folder_id) {
+            incoming.pinned = current.pinned;
+            incoming.pinnedNum = current.pinnedNum;
+        }
+        incoming.pinnedNum = incoming.pinned ? Math.max(1, incoming.pinnedNum) : 0;
+    }
+
+    // The visible page can be truncated by date, a collapsed community or a paused UI.
+    // A forced reorder must include every known pin in this folder.
+    private ArrayList<TLRPC.Dialog> getPinnedDialogsInOrder(int folderId) {
+        ArrayList<TLRPC.Dialog> result = new ArrayList<>();
+        for (int i = 0, n = dialogs_dict.size(); i < n; i++) {
+            TLRPC.Dialog dialog = dialogs_dict.valueAt(i);
+            if (dialog.folder_id == folderId && dialog.pinned && !(dialog instanceof TLRPC.TL_dialogFolder)) {
+                result.add(dialog);
+            }
+        }
+        Collections.sort(result, dialogComparator);
+        return result;
+    }
+
     public void reorderPinnedDialogs(int folderId, ArrayList<TLRPC.InputDialogPeer> order, long taskId) {
+        cancelPinnedDialogsLoad(folderId);
         TLRPC.TL_messages_reorderPinnedDialogs req = new TLRPC.TL_messages_reorderPinnedDialogs();
         req.folder_id = folderId;
         req.force = true;
 
         long newTaskId;
         if (taskId == 0) {
-            ArrayList<TLRPC.Dialog> dialogs = getDialogs(folderId);
-            if (dialogs.isEmpty()) {
-                return;
-            }
-
+            ArrayList<TLRPC.Dialog> dialogs = getPinnedDialogsInOrder(folderId);
             int size = 0;
             ArrayList<Long> dids = new ArrayList<>();
             ArrayList<Integer> pinned = new ArrayList<>();
             for (int a = 0, N = dialogs.size(); a < N; a++) {
                 TLRPC.Dialog dialog = dialogs.get(a);
-                if (dialog instanceof TLRPC.TL_dialogFolder) {
-                    continue;
-                }
-                if (!dialog.pinned) {
-                    if (dialog.id != promoDialogId) {
-                        break;
-                    }
-                    continue;
-                }
                 dids.add(dialog.id);
                 pinned.add(dialog.pinnedNum);
                 if (!DialogObject.isEncryptedDialog(dialog.id)) {
@@ -17537,27 +17612,15 @@ public class MessagesController extends BaseController implements NotificationCe
             return dialog != null;
         }
         int folderId = dialog.folder_id;
+        cancelPinnedDialogsLoad(folderId);
         ArrayList<TLRPC.Dialog> dialogs = getDialogs(folderId);
-        dialog.pinned = pin;
         if (pin) {
-            int maxPinnedNum = 0;
-            for (int a = 0; a < dialogs.size(); a++) {
-                TLRPC.Dialog d = dialogs.get(a);
-                if (d instanceof TLRPC.TL_dialogFolder) {
-                    continue;
-                }
-                if (!d.pinned) {
-                    if (d.id != promoDialogId) {
-                        break;
-                    }
-                    continue;
-                }
-                maxPinnedNum = Math.max(d.pinnedNum, maxPinnedNum);
-            }
-            dialog.pinnedNum = maxPinnedNum + 1;
+            ArrayList<TLRPC.Dialog> pinned = getPinnedDialogsInOrder(folderId);
+            dialog.pinnedNum = pinned.isEmpty() ? 1 : pinned.get(0).pinnedNum + 1;
         } else {
             dialog.pinnedNum = 0;
         }
+        dialog.pinned = pin;
         sortDialogs(null);
         if (!pin && !dialogs.isEmpty() && dialogs.get(dialogs.size() - 1) == dialog && !dialogsEndReached.get(folderId)) {
             dialogs.remove(dialogs.size() - 1);
@@ -17605,11 +17668,20 @@ public class MessagesController extends BaseController implements NotificationCe
         return true;
     }
 
+    private void cancelPinnedDialogsLoad(int folderId) {
+        if (loadingPinnedDialogs.get(folderId) != 0) {
+            loadingPinnedDialogs.delete(folderId);
+        }
+    }
+
     public void loadPinnedDialogs(final int folderId, long newDialogId, ArrayList<Long> order) {
-        if (loadingPinnedDialogs.indexOfKey(folderId) >= 0 || getUserConfig().isPinnedDialogsLoaded(folderId)) {
+        // A persisted "loaded" flag alone cannot repair a lost or obsolete cache rank.
+        int state = loadingPinnedDialogs.get(folderId, -1);
+        if (state > 0 || state == 0 && getUserConfig().isPinnedDialogsLoaded(folderId)) {
             return;
         }
-        loadingPinnedDialogs.put(folderId, 1);
+        final int requestId = ++lastPinnedDialogsRequest;
+        loadingPinnedDialogs.put(folderId, requestId);
         TLRPC.TL_messages_getPinnedDialogs req = new TLRPC.TL_messages_getPinnedDialogs();
         req.folder_id = folderId;
         getConnectionsManager().sendRequest(req, (response, error) -> {
@@ -17707,59 +17779,43 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
 
                 getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
-                    loadingPinnedDialogs.delete(folderId);
+                    if (loadingPinnedDialogs.get(folderId) != requestId) {
+                        return;
+                    }
+                    loadingPinnedDialogs.put(folderId, 0);
                     applyDialogsNotificationsSettings(newPinnedDialogs);
                     boolean changed = false;
                     boolean added = false;
-                    int maxPinnedNum = 0;
-
-                    ArrayList<TLRPC.Dialog> dialogs = getDialogs(folderId);
-
-                    int pinnedNum = firstIsFolder ? 1 : 0;
+                    ArrayList<TLRPC.Dialog> dialogs = getPinnedDialogsInOrder(folderId);
                     for (int a = 0; a < dialogs.size(); a++) {
                         TLRPC.Dialog dialog = dialogs.get(a);
-                        if (dialog instanceof TLRPC.TL_dialogFolder) {
-                            continue;
-                        }
                         if (DialogObject.isEncryptedDialog(dialog.id)) {
-                            if (pinnedNum < newPinnedDialogs.size()) {
-                                newPinnedDialogs.add(pinnedNum, dialog);
-                            } else {
-                                newPinnedDialogs.add(dialog);
-                            }
-                            pinnedNum++;
+                            // Secret chats have no server peer. Retain their local slots.
+                            int index = Math.min(a + (firstIsFolder ? 1 : 0), newPinnedDialogs.size());
+                            newPinnedDialogs.add(index, dialog);
                             continue;
                         }
-                        if (!dialog.pinned) {
-                            if (dialog.id != promoDialogId) {
-                                break;
-                            }
-                            continue;
-                        }
-                        maxPinnedNum = Math.max(dialog.pinnedNum, maxPinnedNum);
                         dialog.pinned = false;
                         dialog.pinnedNum = 0;
                         changed = true;
-                        pinnedNum++;
                     }
 
                     ArrayList<Long> pinnedDialogs = new ArrayList<>();
                     if (!newPinnedDialogs.isEmpty()) {
                         putUsers(res.users, false);
                         putChats(res.chats, false);
-                        ArrayList<Long> dids = new ArrayList<>();
                         ArrayList<Integer> pinned = new ArrayList<>();
                         for (int a = 0, N = newPinnedDialogs.size(); a < N; a++) {
                             TLRPC.Dialog dialog = newPinnedDialogs.get(a);
-                            dialog.pinnedNum = (N - a) + maxPinnedNum;
-
+                            dialog.pinnedNum = N - a;
+                            dialog.folder_id = folderId;
                             pinnedDialogs.add(dialog.id);
+                            pinned.add(dialog.pinnedNum);
                             TLRPC.Dialog d = dialogs_dict.get(dialog.id);
                             if (d != null) {
+                                d.folder_id = folderId;
                                 d.pinned = true;
                                 d.pinnedNum = dialog.pinnedNum;
-                                dids.add(dialog.id);
-                                pinned.add(dialog.pinnedNum);
                             } else {
                                 added = true;
                                 dialogs_dict.put(dialog.id, dialog);
@@ -17782,7 +17838,8 @@ public class MessagesController extends BaseController implements NotificationCe
 
                             changed = true;
                         }
-                        getMessagesStorage().setDialogsPinned(dids, pinned);
+                        // Rows outside the current UI page may already exist in SQLite.
+                        getMessagesStorage().setDialogsPinned(pinnedDialogs, pinned, folderId);
                     }
                     if (changed) {
                         if (added) {
@@ -17803,6 +17860,12 @@ public class MessagesController extends BaseController implements NotificationCe
                     getUserConfig().setPinnedDialogsLoaded(folderId, true);
                     getUserConfig().saveConfig(false);
                 }));
+            } else {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (loadingPinnedDialogs.get(folderId) == requestId) {
+                        loadingPinnedDialogs.delete(folderId);
+                    }
+                });
             }
         });
     }
@@ -18690,6 +18753,9 @@ public class MessagesController extends BaseController implements NotificationCe
                     continue;
                 }
                 if (dialog.folder_id != folderPeer.folder_id) {
+                    // A pin update in this same batch may already have started a
+                    // refresh for the destination folder. Keep that request alive.
+                    cancelPinnedDialogsLoad(dialog.folder_id);
                     dialog.pinned = false;
                     dialog.pinnedNum = 0;
                     dialog.folder_id = folderPeer.folder_id;
@@ -18698,7 +18764,6 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
             updated = true;
-            getMessagesStorage().setDialogsFolderId(folderUpdates.get(a).folder_peers, null, 0, 0);
         }
         return updated;
     }
@@ -19136,9 +19201,7 @@ public class MessagesController extends BaseController implements NotificationCe
             } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
                 TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
                 if (MawAyuController.shouldKeepDeleted(0)) {
-                    for (Integer mid : update.messages) {
-                        if (mid != null) MawAyuController.markMessageDeleted(0, mid);
-                    }
+                    MawAyuController.markMessagesDeleted(currentAccount, clientUserId, 0, update.messages);
                 } else {
                     if (deletedMessages == null) {
                         deletedMessages = new LongSparseArray<>();
@@ -19675,9 +19738,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 long dialogId = -update.channel_id;
                 if (MawAyuController.shouldKeepDeleted(dialogId)) {
-                    for (Integer mid : update.messages) {
-                        if (mid != null) MawAyuController.markMessageDeleted(dialogId, mid);
-                    }
+                    MawAyuController.markMessagesDeleted(currentAccount, clientUserId, dialogId, update.messages);
                 } else {
                     ArrayList<Integer> arrayList = deletedMessages.get(dialogId);
                     if (arrayList == null) {
@@ -19766,7 +19827,6 @@ public class MessagesController extends BaseController implements NotificationCe
                         message.out = true;
                     }
                 }
-                MawAyuController.recordEdit(MessageObject.getDialogId(message), message.id, message.message, message.edit_date);
                 if (!message.out) {
                     long from_id = DialogObject.getPeerDialogId(message.from_id);
                     if (from_id == clientUserId) {
@@ -20187,7 +20247,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 for (int a = 0, size2 = messageObjects.size(); a < size2; a++) {
                     messagesRes.messages.add(messageObjects.get(a).messageOwner);
                 }
-                getMessagesStorage().putMessages(messagesRes, editingMessages.keyAt(b), -2, 0, false, 0, 0);
+                getMessagesStorage().putEditedMessages(messagesRes, editingMessages.keyAt(b), clientUserId);
             }
             LongSparseArray<ArrayList<MessageObject>> editingMessagesFinal = editingMessages;
             getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
@@ -20362,13 +20422,17 @@ public class MessagesController extends BaseController implements NotificationCe
                         } else {
                             did = 0;
                         }
-                        if (!pinDialog(did, update.pinned, null, -1)) {
+                        TLRPC.Dialog target = dialogs_dict.get(did);
+                        boolean loading = loadingPinnedDialogs.get(update.folder_id) != 0;
+                        cancelPinnedDialogsLoad(update.folder_id);
+                        if (target == null || target.folder_id != update.folder_id || !pinDialog(did, update.pinned, null, -1) || loading) {
                             getUserConfig().setPinnedDialogsLoaded(update.folder_id, false);
                             getUserConfig().saveConfig(false);
                             loadPinnedDialogs(update.folder_id, did, null);
                         }
                     } else if (baseUpdate instanceof TL_update.TL_updatePinnedDialogs) {
                         TL_update.TL_updatePinnedDialogs update = (TL_update.TL_updatePinnedDialogs) baseUpdate;
+                        cancelPinnedDialogsLoad(update.folder_id);
                         getUserConfig().setPinnedDialogsLoaded(update.folder_id, false);
                         getUserConfig().saveConfig(false);
                         ArrayList<Long> order;
@@ -22247,6 +22311,7 @@ public class MessagesController extends BaseController implements NotificationCe
         boolean updateRating = false;
         boolean hasNotOutMessage = false;
         if (!scheduled && !quickReplies && !welcomeMessages) {
+            if (mode == ChatActivity.MODE_DEFAULT) MawStreaks.received(currentAccount, dialogId, messages, null);
             checkDialogReplied(dialogId, messages);
             for (int a = 0; a < messages.size(); a++) {
                 MessageObject message = messages.get(a);
@@ -22794,7 +22859,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
                     if (maxDate > Integer.MIN_VALUE) {
-                        if (maxDate < dialogsLoadedTillDate) {
+                        if (!d.pinned && maxDate < dialogsLoadedTillDate) {
                             continue;
                         }
                     }
@@ -25531,6 +25596,13 @@ public class MessagesController extends BaseController implements NotificationCe
 
     private SavedMusicIds savedMusicIds;
 
+    // Snapshot UI-owned metadata without initiating a network request for saved music.
+    void collectSmartCacheMusic(SmartCacheMedia.Playback snapshot) {
+        if (savedMusicIds != null) snapshot.savedIds.addAll(savedMusicIds.ids);
+        TLRPC.UserFull full = getUserFull(getUserConfig().getClientUserId());
+        if (full != null && full.saved_music != null) snapshot.saved.add(full.saved_music);
+    }
+
     public SavedMusicIds getSavedMusicIds() {
         if (savedMusicIds == null) {
             savedMusicIds = new SavedMusicIds(currentAccount);
@@ -25561,6 +25633,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 loaded = true;
 
                 if (res instanceof TL_account.TL_savedMusicIds){
+                    SmartCacheCleaner.invalidateScan();
                     ids.addAll(((TL_account.TL_savedMusicIds) res).ids);
                 }
 
@@ -25569,6 +25642,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         public void update(long doc_id, boolean saved) {
+            SmartCacheCleaner.invalidateScan();
             if (saved) {
                 ids.add(doc_id);
             } else {

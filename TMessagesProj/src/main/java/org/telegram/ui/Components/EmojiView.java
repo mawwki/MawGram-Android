@@ -23,6 +23,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
+
+import com.exteragram.messenger.maw.MawFavoriteEmoji;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -611,7 +613,7 @@ public class EmojiView extends FrameLayout implements
                 }
                 emojiStatus = status;
             }
-            final TLRPC.User user = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+            final TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
             final TLRPC.EmojiStatus previousEmojiStatus = user == null ? new TLRPC.TL_emojiStatusEmpty() : user.emoji_status;
             MessagesController.getInstance(currentAccount).updateEmojiStatus(emojiStatus);
 
@@ -641,9 +643,9 @@ public class EmojiView extends FrameLayout implements
         public void setAsBadge(TLRPC.Document document) {
             if (document == null) return;
 
-            var oldBadge = BadgesController.INSTANCE.getBadge();
+            var oldBadge = BadgesController.INSTANCE.getBadge(UserConfig.getInstance(currentAccount).getCurrentUser());
             final Runnable undoAction = () ->
-                BadgesController.INSTANCE.updateBadge(oldBadge, (res) ->
+                BadgesController.INSTANCE.updateBadge(currentAccount, oldBadge, (res) ->
                     AndroidUtilities.runOnUIThread(() -> {
                         if (res == null || !res.equals("ok")) {
                             if (fragment != null) {
@@ -654,7 +656,7 @@ public class EmojiView extends FrameLayout implements
                         }
                     }));
 
-            BadgesController.INSTANCE.updateBadge(new BadgeDTO(document.id, oldBadge != null ? oldBadge.getText() : null), (res) ->
+            BadgesController.INSTANCE.updateBadge(currentAccount, new BadgeDTO(document.id, oldBadge != null ? oldBadge.getText() : null), (res) ->
                 AndroidUtilities.runOnUIThread(() -> {
                     if (res == null || !res.equals("ok")) {
                         if (fragment != null) {
@@ -708,7 +710,7 @@ public class EmojiView extends FrameLayout implements
             if (!UserConfig.getInstance(UserConfig.selectedAccount).isPremium()) {
                 return null;
             }
-            TLRPC.User user = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+            TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
             if (user == null) {
                 return null;
             }
@@ -1758,10 +1760,10 @@ public class EmojiView extends FrameLayout implements
                 ImageViewEmoji viewEmoji = (ImageViewEmoji) view;
 
                 if (viewEmoji.isRecent) {
-                    RecyclerListView.ViewHolder holder = emojiGridView.findContainingViewHolder(view);
-                    if (holder != null && holder.getAdapterPosition() <= getRecentEmoji().size()) {
-                        delegate.onClearEmojiRecent();
-                    }
+                    String code = viewEmoji.getSpan() != null ? "animated_" + viewEmoji.getSpan().getDocumentId()
+                            : viewEmoji.getTag() instanceof String ? (String) viewEmoji.getTag() : null;
+                    if (code != null) showRecentEmojiActions(code);
+                    else if (delegate != null) delegate.onClearEmojiRecent();
                     emojiGridView.clearTouchesFor(view);
                     return true;
                 } else if (viewEmoji.getSpan() == null) {
@@ -4875,22 +4877,49 @@ public class EmojiView extends FrameLayout implements
     }
 
     private ArrayList<String> lastRecentArray;
-    private int lastRecentCount;
+    private int mergedRecentVersion = -1;
+    private boolean mergedAnimated;
+    private long mergedOwner;
+    private String mergedFavorites;
+
+    private String favoriteEmoji(long owner) {
+        if (owner == 0) return "";
+        return MessagesController.getEmojiSettings(currentAccount).getString("maw_favorite_emoji_" + owner, "");
+    }
+
+    private void showRecentEmojiActions(String code) {
+        final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        if (owner == 0) return;
+        boolean favorite = MawFavoriteEmoji.contains(favoriteEmoji(owner), code);
+        new AlertDialog.Builder(getContext(), resourcesProvider)
+                .setItems(new CharSequence[] {
+                        getString(favorite ? R.string.MawEmojiForget : R.string.MawEmojiSave),
+                        getString(R.string.ClearRecentEmojiTitle)
+                }, (dialog, which) -> {
+                    if (owner != UserConfig.getInstance(currentAccount).getClientUserId()) return;
+                    if (which == 0) {
+                        MessagesController.getEmojiSettings(currentAccount).edit()
+                                .putString("maw_favorite_emoji_" + owner, MawFavoriteEmoji.toggle(favoriteEmoji(owner), code))
+                                .apply();
+                        mergedRecentVersion = -1;
+                        emojiAdapter.notifyDataSetChanged();
+                        if (emojiGridView.getAdapter() == emojiSearchAdapter) emojiSearchAdapter.notifyDataSetChanged();
+                        syncRecentEmojiVersion();
+                    } else if (which == 1 && delegate != null) {
+                        delegate.onClearEmojiRecent();
+                    }
+                }).show();
+    }
+
     public ArrayList<String> getRecentEmoji() {
-        if (allowAnimatedEmoji) {
-            return Emoji.recentEmoji;
-        }
-        if (lastRecentArray == null) {
-            lastRecentArray = new ArrayList<>();
-        }
-        if (Emoji.recentEmoji.size() != lastRecentCount) {
-            lastRecentArray.clear();
-            for (int i = 0; i < Emoji.recentEmoji.size(); ++i) {
-                if (!Emoji.recentEmoji.get(i).startsWith("animated_")) {
-                    lastRecentArray.add(Emoji.recentEmoji.get(i));
-                }
-            }
-            lastRecentCount = lastRecentArray.size();
+        long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        if (lastRecentArray == null || mergedOwner != owner || mergedAnimated != allowAnimatedEmoji
+                || mergedRecentVersion != Emoji.recentEmojiVersion) {
+            mergedOwner = owner;
+            mergedFavorites = favoriteEmoji(owner);
+            mergedRecentVersion = Emoji.recentEmojiVersion;
+            mergedAnimated = allowAnimatedEmoji;
+            lastRecentArray = MawFavoriteEmoji.merge(mergedFavorites, Emoji.recentEmoji, allowAnimatedEmoji);
         }
         return lastRecentArray;
     }
@@ -4907,33 +4936,6 @@ public class EmojiView extends FrameLayout implements
         }
         Emoji.saveRecentEmoji();
 
-        if (!allowAnimatedEmoji) {
-            if (lastRecentArray == null) {
-                lastRecentArray = new ArrayList<>();
-            } else {
-                lastRecentArray.clear();
-            }
-            for (int i = 0; i < Emoji.recentEmoji.size(); ++i) {
-                if (!Emoji.recentEmoji.get(i).startsWith("animated_")) {
-                    lastRecentArray.add(Emoji.recentEmoji.get(i));
-                }
-            }
-            lastRecentCount = lastRecentArray.size();
-        }
-
-        /*int addedCount = Emoji.recentEmoji.size() - oldCount;
-        int position = emojiLayoutManager.findLastVisibleItemPosition();
-        int top = Integer.MAX_VALUE;
-        if (position != RecyclerView.NO_POSITION) {
-            View view = emojiLayoutManager.findViewByPosition(position);
-            if (view != null) {
-                top = view.getTop();
-            }
-        }
-        emojiAdapter.notifyDataSetChanged();
-        if (top != Integer.MAX_VALUE) {
-            emojiLayoutManager.scrollToPositionWithOffset(position + addedCount, top - emojiGridView.getPaddingTop());
-        }*/
     }
 
     public void showSearchField(boolean show) {
@@ -6485,7 +6487,10 @@ public class EmojiView extends FrameLayout implements
                 if (Emoji.isRecentEmojiUnsorted()) {
                     Emoji.sortEmoji();
                 }
-                if (Emoji.recentEmojiVersion != lastRecentEmojiVersion) {
+                long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+                if (Emoji.recentEmojiVersion != lastRecentEmojiVersion || owner != mergedOwner
+                        || !Objects.equals(mergedFavorites, favoriteEmoji(owner))) {
+                    mergedRecentVersion = -1;
                     emojiAdapter.notifyDataSetChanged();
                     syncRecentEmojiVersion();
                 }

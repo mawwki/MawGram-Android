@@ -211,6 +211,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 tmpRectF.set(0, 0, viewWidth, getHeight());
                 scale = MainTabsUiHelper.getSelectedBackgroundScale(selectedFactor);
             }
+            if (mainNavigationTab && MawGlass.enabled()) {
+                float halfWidth = Math.min(viewWidth / 2f - dp(2), dp(26));
+                float center = dp(MainTabsUiHelper.getMainTabIconTopDp() + 12);
+                tmpRectF.set(viewWidth / 2f - halfWidth, center - dp(15),
+                        viewWidth / 2f + halfWidth, center + dp(15));
+            }
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
             final float drawScale = scale * MathUtils.clamp(attachScale, 0, 1);
             canvas.save();
@@ -221,17 +227,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 final com.exteragram.messenger.maw.Md3Palette pal = MawPalette.current(dark);
                 final int pillColor;
                 if (MawGlass.enabled()) {
-                    final int accentSurface = MawGlass.accentSurfaceColor(dark);
-                    if (accentSurface != 0) {
-                        // selected tab pill on the accent-tinted tab bar: a whiter (light theme) / deeper (dark theme)
-                        // accent so the active tab still reads as a raised pill on the coloured bar
-                        final int base = dark
-                                ? MawGlass.blendColors(accentSurface, Color.BLACK, 0.30)
-                                : MawGlass.blendColors(accentSurface, Color.WHITE, 0.55);
-                        pillColor = MawGlass.withAlphaF(base, f * (dark ? 0.72f : 0.82f));
-                    } else {
-                        pillColor = MawGlass.withAlphaF(MawGlass.blendColors(dark ? Color.WHITE : Color.BLACK, MawGlass.accentColor(), dark ? 0.22 : 0.30), f * (dark ? 0.20f : 0.16f));
-                    }
+                    pillColor = MawGlass.withAlphaF(pal.getPrimary(), f * (dark ? 0.22f : 0.14f));
                 } else {
                     pillColor = MawGlass.withAlphaF(pal.getPrimaryContainer(), f * 0.90f);
                 }

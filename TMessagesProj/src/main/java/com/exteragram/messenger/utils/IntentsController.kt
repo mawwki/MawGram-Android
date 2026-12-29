@@ -317,6 +317,7 @@ object IntentsController {
             "https", "http" -> {
                 val host = data.host?.lowercase(Locale.ROOT) ?: return false
                 if (host != "t.me" && host != "telegram.me" && host != "telegram.dog" && host != "telegram.org") return false
+                if (data.userInfo != null || data.port != -1) return false
                 val segments = data.pathSegments ?: return false
                 val target = MawSetupLinks.matchPath(segments) ?: return false
                 val queryTarget = data.getQueryParameter("target") ?: data.getQueryParameter("s") ?: data.getQueryParameter("to")

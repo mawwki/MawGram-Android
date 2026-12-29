@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -1233,6 +1234,46 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         listView.setAdapter(listAdapter);
         ((DefaultItemAnimator) listView.getItemAnimator()).setDelayAnimations(false);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        MawNativeSettings themePage = currentType == THEME_TYPE_BASIC ? MawNativeSettings.CHATS :
+                currentType == THEME_TYPE_THEMES_BROWSER ? MawNativeSettings.THEMES : MawNativeSettings.NIGHT;
+        themePage.bind(this, listView, rows -> {
+            rows.add(textSizeRow, "text-size");
+            rows.add(backgroundRow, "wallpaper");
+            rows.add(changeUserColor, "profile-color");
+            rows.add(themeListRow2, "theme");
+            rows.add(browseThemesRow, "themes");
+            rows.add(bubbleRadiusRow, "radius");
+            rows.add(chatListRow, "chat-list");
+            rows.add(appIconSelectorRow, "icon");
+            rows.add(swipeGestureRow, "swipe");
+            rows.add(nightThemeRow, "night");
+            rows.add(browserRow, "browser");
+            rows.add(liteModeRow, "power");
+            rows.add(stickersRow, "stickers");
+            rows.add(nextMediaTapRow, "next-media");
+            rows.add(raiseToListenRow, "listen");
+            rows.add(raiseToSpeakRow, "speak");
+            rows.add(pauseOnRecordRow, "pause-record");
+            rows.add(pauseOnMediaRow, "pause-media");
+            rows.add(bluetoothScoRow, "bluetooth");
+            rows.add(directShareRow, "share");
+            rows.add(sensitiveContentRow, "sensitive");
+            rows.add(sendByEnterRow, "send-enter");
+            rows.add(distanceRow, "distance");
+            rows.add(nightDisabledRow, "off");
+            rows.add(nightScheduledRow, "schedule");
+            rows.add(nightAutomaticRow, "automatic");
+            rows.add(nightSystemDefaultRow, "system");
+            rows.add(scheduleLocationRow, "location");
+            rows.add(scheduleUpdateLocationRow, "update-location");
+            rows.add(scheduleFromRow, "from");
+            rows.add(scheduleToRow, "to");
+            rows.add(automaticBrightnessRow, "brightness");
+            rows.add(themeListRow, "palette");
+            rows.add(themeAccentListRow, "accent");
+            rows.add(editThemeRow, "edit");
+            rows.add(createNewThemeRow, "create");
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (position == enableAnimationsRow) {
                 SharedPreferences preferences = MessagesController.getGlobalMainSettings();

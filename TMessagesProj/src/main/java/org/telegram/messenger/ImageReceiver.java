@@ -33,7 +33,9 @@ import android.view.View;
 
 import androidx.annotation.Keep;
 
-
+import com.exteragram.messenger.maw.MawAvatarFrames;
+import com.exteragram.messenger.maw.MawAvatarShapes;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -323,6 +325,22 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private boolean forceNotMedia;
     private boolean forceCrossfade;
     private boolean useRoundRadius = true;
+    // Only the owner of a dedicated peer avatar may opt in. Size, thumbnail type and
+    // corner radii carry no semantic information about attachments or their previews.
+    private boolean allowCustomAvatarShape = false;
+    private boolean drawingAvatarMask;
+    private static final int[] NO_AVATAR_RADII = new int[4];
+
+    public void setAllowCustomAvatarShape(boolean allow) {
+        if (allowCustomAvatarShape == allow) return;
+        allowCustomAvatarShape = allow;
+        if (!allow) MawAvatarFrames.forget(parentView);
+    }
+
+    public boolean allowsCustomAvatarShape() {
+        return allowCustomAvatarShape;
+    }
+
     private final int[] roundRadius = new int[4];
     private int[] emptyRoundRadius;
     private boolean isRoundRect = true;
@@ -1101,6 +1119,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void onDetachedFromWindow() {
+        if (allowCustomAvatarShape) MawAvatarFrames.forget(parentView);
         if (!attachedToWindow) {
             return;
         }
@@ -1290,6 +1309,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             roundRadius = this.roundRadius;
         }
         if (!useRoundRadius) roundRadius = emptyRoundRadius;
+        else if (backgroundThreadDrawHolder == null && drawingAvatarMask) roundRadius = NO_AVATAR_RADII;
         if (drawable instanceof BitmapDrawable) {
             BitmapDrawable bitmapDrawable = (BitmapDrawable) drawable;
             if (drawable instanceof RLottieDrawable) {
@@ -1747,6 +1767,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                         } else {
                             drawable.draw(canvas);
                         }
+                    } else if (drawingAvatarMask && drawable instanceof AvatarDrawable) {
+                        ((AvatarDrawable) drawable).drawInsideMask(canvas);
                     } else {
                         drawable.draw(canvas);
                     }
@@ -1880,6 +1902,29 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public boolean draw(Canvas canvas, BackgroundThreadDrawHolder backgroundThreadDrawHolder) {
+        if (!allowCustomAvatarShape || backgroundThreadDrawHolder != null || canvas == null ||
+                !isVisible || !useRoundRadius || imageW <= 0 || imageH <= 0 || overrideAlpha <= 0 ||
+                MawGlass.avatarShape() == 0) {
+            return drawContents(canvas, backgroundThreadDrawHolder);
+        }
+        // StoriesUtilities has already applied the story inset. Mask only the contents, never
+        // the surrounding ring. Draw all cross-fade layers through the same, single mask.
+        final boolean rotate = MawGlass.avatarRotate();
+        final int save = canvas.save();
+        try {
+            canvas.clipPath(MawAvatarShapes.getFastAvatarPath(imageX, imageY, imageX + imageW,
+                    imageY + imageH, MawGlass.avatarShape(), rotate));
+            drawingAvatarMask = true;
+            boolean drawn = drawContents(canvas, null);
+            if (drawn && rotate) MawAvatarFrames.request(parentView);
+            return drawn;
+        } finally {
+            drawingAvatarMask = false;
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private boolean drawContents(Canvas canvas, BackgroundThreadDrawHolder backgroundThreadDrawHolder) {
         boolean result = false;
         if (gradientBitmap != null && currentImageKey != null) {
             canvas.save();
@@ -1955,6 +2000,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 colorFilter = this.colorFilter;
             }
             if (!useRoundRadius) roundRadius = emptyRoundRadius;
+            else if (!drawInBackground && drawingAvatarMask) roundRadius = NO_AVATAR_RADII;
 
             if (animation != null) {
                 animation.setRoundRadius(roundRadius);
@@ -2540,26 +2586,20 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void setRoundRadius(int value) {
-        setRoundRadius(new int[]{value, value, value, value});
-    }
-
-    public void setRoundRadius(int tl, int tr, int br, int bl) {
-        setRoundRadius(new int[]{tl, tr, br, bl});
+        setRoundRadius(value, value, value, value);
     }
 
     public void setRoundRadius(int[] value) {
-        boolean changed = false;
-        int firstValue = value[0];
-        isRoundRect = true;
-        for (int a = 0; a < roundRadius.length; a++) {
-            if (roundRadius[a] != value[a]) {
-                changed = true;
-            }
-            if (firstValue != value[a]) {
-                isRoundRect = false;
-            }
-            roundRadius[a] = value[a];
-        }
+        setRoundRadius(value[0], value[1], value[2], value[3]);
+    }
+
+    public void setRoundRadius(int tl, int tr, int br, int bl) {
+        boolean changed = roundRadius[0] != tl || roundRadius[1] != tr || roundRadius[2] != br || roundRadius[3] != bl;
+        isRoundRect = tl == tr && tl == br && tl == bl;
+        roundRadius[0] = tl;
+        roundRadius[1] = tr;
+        roundRadius[2] = br;
+        roundRadius[3] = bl;
         if (changed) {
             if (currentImageDrawable != null && imageShader == null) {
                 updateDrawableRadius(currentImageDrawable);

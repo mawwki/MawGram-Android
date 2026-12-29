@@ -113,9 +113,11 @@ object MawGlass {
         @Volatile var bgTint: Boolean = true
         @Volatile var accent: Int = 0
         @Volatile var sourceHash: Int = 0
+        @Volatile var studioStyle: Int = 0
         @Volatile var crisp: Bitmap? = null
         @Volatile var blurred: Bitmap? = null
         @Volatile var generating: Boolean = false
+        @Volatile var generation: Long = 0
     }
 
     @Volatile private var lastPhotoCheckHash: Int = 0
@@ -123,6 +125,8 @@ object MawGlass {
 
     private val cache = BlurCache()
     private val cacheLock = Any()
+
+    @JvmStatic fun wallpaperGeneration(): Long = cache.generation
 
     /**
      * The tallest window the backdrop was drawn for at the current width. The IME shrinks the window, and a backdrop
@@ -213,7 +217,7 @@ object MawGlass {
 
     @JvmStatic
     fun setStyleMode(mode: Int) {
-        val idx = mode.coerceIn(0, 3)
+        val idx = if (mode in STYLE_GLASS_MD3E..STYLE_TELEGRAM) mode else STYLE_GLASS_MD3E
         val md3On = idx != STYLE_TELEGRAM
         MawConfig.setBool("maw_glass", idx == STYLE_GLASS_MD3E)
         MawConfig.setBool("maw_base_md3", idx == STYLE_BASE_MD3)
@@ -284,15 +288,22 @@ object MawGlass {
     /** Whether the backdrop figures are currently animating (and the views painting them must keep invalidating). */
     @JvmStatic fun figuresAnimated(): Boolean {
         if (!fastCacheInit) refreshFastCache()
-        return fastBgFiguresEnabled && (md3ExpressiveMode() || unifiedBackground()) && fastExpressive && MawMotion.enabled()
+        return (MawStudio.active() || (fastBgFiguresEnabled && fastExpressive)) &&
+            (md3ExpressiveMode() || unifiedBackground()) && MawStudio.moving()
     }
+    @JvmStatic fun scheduleBackdrop(view: View, fallback: Long) {
+        if (!figuresAnimated() || !view.isShown || view.windowVisibility != View.VISIBLE) return
+        if (MawStudio.active()) MawStudio.invalidateOnFrame(view)
+        else view.postInvalidateDelayed(fallback)
+    }
+
+    @JvmStatic fun backdropFrameMs(fallback: Long): Long =
+        if (MawStudio.active()) MawStudio.frameMs() else fallback
+
     @JvmStatic fun isDarkTheme(): Boolean = Theme.isCurrentThemeDark()
 
     /**
-     * Accent-tuned surface for the chrome around the chat list: the dialogs top panel (status bar, action bar,
-     * search field) and the bottom tab pill. The accent itself, made a little lighter (whiter) on a light theme
-     * and a little darker on a dark theme, so the accent stays readable behind text and icons.
-     * Returns 0 when the MawGram MD3/Glass style is off and the stock Telegram colours must be kept.
+     * Keep floating surfaces in the same tonal family as the list behind them.
      */
     @JvmStatic
     @JvmOverloads
@@ -300,6 +311,10 @@ object MawGlass {
         if (!md3Enabled()) return 0
         val accent = accentColor()
         val s = strength.coerceIn(0.0, 2.0)
+        if (enabled() || md3ExpressiveMode()) {
+            val palette = MawPalette.compute(accent, dark)
+            return blendColors(palette.surface, palette.surfaceContainer, 0.5 * s)
+        }
         return if (dark) {
             blendColors(accent, Color.BLACK, 0.40 * s)
         } else {
@@ -359,24 +374,28 @@ object MawGlass {
         withAlpha(color, (alphaF.coerceIn(0f, 1f) * 255f).roundToInt())
 
     @JvmStatic
-    fun glassBorderColor(dark: Boolean, active: Boolean = false): Int {
-        return if (dark) {
-            if (active) Color.argb(92, 255, 255, 255) else Color.argb(46, 255, 255, 255)
-        } else {
-            if (active) Color.argb(205, 255, 255, 255) else Color.argb(145, 255, 255, 255)
+    fun glassBorderColor(dark: Boolean, active: Boolean = false): Int = RIM
+
+    const val RIM = 0x1fffffff
+
+    @JvmStatic fun expressivePanels(): Boolean = enabled() || md3ExpressiveMode()
+
+    @JvmStatic fun drawActionCircle(canvas: Canvas, x: Float, y: Float, diameter: Float, alpha: Float) {
+        if (!enabled() || alpha <= 0f || diameter <= 0f) return
+        val r = min(AndroidUtilities.dpf2(21f), diameter / 2)
+        val dark = isDarkTheme()
+        fillPaint.color = withAlphaF(if (dark) Color.WHITE else accentSurfaceColor(false),
+            (if (dark) 0.105f else 0.64f) * alpha)
+        canvas.drawCircle(x, y, r, fillPaint)
+        if (borderEnabled()) {
+            setRim(alpha)
+            canvas.drawCircle(x, y, r - rimPaint.strokeWidth / 2, rimPaint)
         }
     }
 
     @JvmStatic
     fun invalidateCache() {
-        synchronized(cacheLock) {
-            cache.crisp = null
-            cache.blurred = null
-            cache.width = 0
-            cache.height = 0
-            cache.blurStrength = -1
-            cache.generating = false
-        }
+        trimMemory()
         // An empty slot means the next draw paints the flat surface colour - a dark plate at the top of the screen
         // for as long as the new bitmap takes. Rebuild it right away, in the background, so that window is one frame.
         prewarmBackdrop()
@@ -395,8 +414,17 @@ object MawGlass {
      * allocator and are released as soon as the last reference goes, so dropping the reference is the release.
      */
     @JvmStatic
+    fun trimInactiveLayers(background: Boolean) {
+        volumeState.remove()
+        MawStudio.trimMemory(background)
+        MawStudioBackdrop.trimMemory(background)
+        if (background) trimMemory()
+    }
+
+    @JvmStatic
     fun trimMemory() {
         synchronized(cacheLock) {
+            cache.generation++
             cache.crisp = null
             cache.blurred = null
             cache.width = 0
@@ -631,11 +659,15 @@ object MawGlass {
         tintMix: Float = 0f
     ) {
         if (width <= 1f || height <= 1f) return
+        if (MawStudio.active()) {
+            MawStudio.paint(canvas, width, height, accent, dark)
+            return
+        }
         if (fastBgGradientEnabled) drawCustomBackdropGradient(canvas, width, height)
         if (!fastBgFiguresEnabled) return
         val pal = MawPalette.compute(accent, dark)
         val minDim = min(width, height)
-        val expressive = fastExpressive && MawMotion.enabled()
+        val expressive = fastExpressive && MawStudio.moving()
         val t = if (expressive) ((SystemClock.uptimeMillis() % 600000L) / 1000.0) else 0.0
         val isWide = width > height * 1.15f
         val leftAnchor = if (isWide) width * 0.34f else width * 0.04f
@@ -791,7 +823,7 @@ object MawGlass {
         val pal = MawPalette.compute(accentColor(), dark)
         val minDim = min(rect.width(), rect.height())
         val alphaMul = if (subtle) 0.62f else 0.90f
-        val expressive = fastExpressive && MawMotion.enabled()
+        val expressive = fastExpressive && MawStudio.moving()
         val t = if (expressive) ((SystemClock.uptimeMillis() % 600000L) / 1000.0) else 0.0
 
         canvas.save()
@@ -836,10 +868,10 @@ object MawGlass {
     private fun registerBackdropRequester(view: View?) {
         if (view == null) return
         synchronized(backdropRequesters) {
-            val it = backdropRequesters.iterator()
-            while (it.hasNext()) {
-                val existing = it.next().get()
-                if (existing == null || existing === view) it.remove()
+            for (i in backdropRequesters.lastIndex downTo 0) {
+                val existing = backdropRequesters[i].get()
+                if (existing === view) return
+                if (existing == null) backdropRequesters.removeAt(i)
             }
             backdropRequesters.add(WeakReference(view))
             while (backdropRequesters.size > MAX_BACKDROP_REQUESTERS) {
@@ -858,9 +890,23 @@ object MawGlass {
         AndroidUtilities.runOnUIThread {
             for (ref in views) {
                 val v = ref.get() ?: continue
-                if (v.isAttachedToWindow) v.invalidate()
+                if (v.isAttachedToWindow) {
+                    if (v is org.telegram.ui.Components.SizeNotifierFrameLayout && MawStudio.active()) {
+                        v.onUpdateBackgroundDrawable(v.backgroundImage)
+                    }
+                    v.invalidate()
+                }
             }
         }
+    }
+
+    @JvmStatic fun studioBackground(): Boolean = shouldUseAtmosphericWallpaper() && MawStudio.active()
+
+    @JvmStatic fun studioGlass(view: View): Bitmap? {
+        val root = view.rootView
+        val w = root.width.takeIf { it > 0 } ?: AndroidUtilities.displaySize.x
+        val h = root.height.takeIf { it > 0 } ?: AndroidUtilities.displaySize.y
+        return getCachedWallpaperOrSchedule(w, stableBackdropHeight(w, h), true, null, view)
     }
 
     @JvmStatic
@@ -872,21 +918,25 @@ object MawGlass {
         invalidateView: View? = null
     ): Bitmap? {
         if (width <= 0 || height <= 0) return null
-        // Compact 400p crisp / 160p blurred — ultra-fast GPU upload & zero RAM/CPU hit!
+        // The small blur source stays independent of the animated shader's adaptive buffer.
         val scale = min(1f, 400f / max(width, height).toFloat())
         val bw = max(48, (width * scale).roundToInt())
         val bh = max(48, (height * scale).roundToInt())
 
         val blur = blurStrength()
-        val night = isDarkTheme()
+        val studio = if (photoSource == null && shouldUseAtmosphericWallpaper()) MawStudio.style() else 0
+        val night = if (studio > 0) MawStudio.dark(isDarkTheme()) else isDarkTheme()
         val md3e = md3ExpressiveMode()
-        val accent = accentColor()
+        val accent = if (studio > 0) MawStudio.accent(accentColor()) else accentColor()
         val bgTint = bgAccentTint()
-        val effectiveSource = photoSource ?: if (!md3e) currentTelegramPhotoWallpaper(invalidateView) else null
+        val effectiveSource = photoSource ?: if (studio == 0 && !md3e) currentTelegramPhotoWallpaper(invalidateView) else null
         val srcHash = effectiveSource?.hashCode() ?: 0
 
         val ready = if (blurred) cache.blurred else cache.crisp
-        val usable = ready?.takeIf { !it.isRecycled }
+        val usable = ready?.takeIf {
+            !it.isRecycled && cache.studioStyle == studio &&
+                (studio == 0 || (cache.accent == accent && cache.nightMode == night))
+        }
         val upToDate = usable != null &&
             cache.width == bw && cache.height == bh &&
             cache.blurStrength == blur && cache.nightMode == night &&
@@ -902,18 +952,18 @@ object MawGlass {
         registerBackdropRequester(invalidateView)
 
         // Schedule off-UI-thread generation without blocking the current frame!
-        val shouldStart = synchronized(cacheLock) {
-            if (cache.generating) {
-                false
-            } else {
-                cache.generating = true
-                true
-            }
+        val generation = synchronized(cacheLock) {
+            if (cache.generating) return usable
+            cache.generating = true
+            cache.generation
         }
-        if (shouldStart) {
-            Utilities.globalQueue.postRunnable {
+        val phase = if (studio > 0) MawStudio.phase() else 0f
+        Utilities.globalQueue.postRunnable generate@{
+                if (generation != cache.generation) return@generate
                 try {
                     val base: Bitmap = when {
+                        studio > 0 -> MawStudioGl.snapshot(bw, bh, studio, accent, night, phase)
+                            ?: generateAtmosphericBase(bw, bh, accent, night)
                         md3e -> generateMd3eWallpaper(bw, bh, accent, night)
                         effectiveSource != null && !effectiveSource.isRecycled -> {
                             val cropped = centerCropBitmap(effectiveSource, bw, bh)
@@ -923,7 +973,7 @@ object MawGlass {
                         }
                         else -> generateAtmosphericBase(bw, bh, accent, night)
                     }
-                    if (enabled() && !night) {
+                    if (studio == 0 && enabled() && !night) {
                         applyGlassLightDepth(base, accent)
                     }
                     val blurBmp = if (blur > 0) {
@@ -939,6 +989,8 @@ object MawGlass {
                         base
                     }
                     synchronized(cacheLock) {
+                        // An old job must not replace a new wallpaper or refill the cache after trimMemory.
+                        if (generation != cache.generation) return@generate
                         // the reference size first: the bitmap may be drawn before the fields below are read
                         cache.refWidth = width
                         cache.refHeight = height
@@ -950,15 +1002,18 @@ object MawGlass {
                         cache.bgTint = bgTint
                         cache.accent = accent
                         cache.sourceHash = srcHash
+                        cache.studioStyle = studio
                         cache.crisp = base
                         cache.blurred = blurBmp
+                        cache.generation++
                         cache.generating = false
                     }
                     invalidateBackdropRequesters()
                 } catch (_: Throwable) {
-                    synchronized(cacheLock) { cache.generating = false }
+                    synchronized(cacheLock) {
+                        if (generation == cache.generation) cache.generating = false
+                    }
                 }
-            }
         }
         // While the new bitmap renders, keep drawing the previous one: the slice is mapped with the size it was
         // generated for (see paintWallpaperSlice), so it stays anchored to the wallpaper instead of jumping, and
@@ -974,9 +1029,9 @@ object MawGlass {
      * Runs on the wallpaper worker thread, never on the UI thread.
      */
     private fun tintWallpaperToAccent(src: Bitmap, accent: Int, dark: Boolean): Bitmap {
-        val out = src.copy(Bitmap.Config.ARGB_8888, true) ?: return src
-        tintBitmapInPlace(out, accent, dark)
-        return out
+        // centerCropBitmap already returned a private mutable bitmap.
+        tintBitmapInPlace(src, accent, dark)
+        return src
     }
 
     /**
@@ -1103,7 +1158,13 @@ object MawGlass {
         val h = view.height
         if (w <= 0 || h <= 0) return false
         tmpRect.set(0, 0, w, h)
-        if (mode == STYLE_GLASS_MD3E && unifiedBackground()) {
+        // Studio is opaque. Skip the hidden wallpaper, blur pass and veil beneath it.
+        if (MawStudio.active() && shouldUseAtmosphericWallpaper()) {
+            paintWallpaperSlice(canvas, view, tmpRect, blurred = false)
+            if (figuresAnimated()) MawStudio.invalidateOnFrame(view)
+            return true
+        }
+        if (enabled() && unifiedBackground()) {
             paintWallpaperSlice(canvas, view, tmpRect, blurred = true)
             val dark = isDarkTheme()
             if (dark) {
@@ -1137,9 +1198,7 @@ object MawGlass {
             // Unlike the chat wallpaper layer (SizeNotifierFrameLayout.BackgroundView, a view of its own that can be
             // invalidated cheaply), the unified backdrop is painted by the whole screen, so it ticks a little
             // slower - 25fps is plenty for figures turning at 4-7 degrees a second and keeps the list screens calm.
-            if (figuresAnimated() && view.isAttachedToWindow && view.windowVisibility == View.VISIBLE) {
-                view.postInvalidateDelayed(UNIFIED_FIGURE_TICK_MS)
-            }
+            scheduleBackdrop(view, UNIFIED_FIGURE_TICK_MS)
             return true
         }
         if (mode == STYLE_MD3E) {
@@ -1148,7 +1207,7 @@ object MawGlass {
             canvas.drawRect(tmpRect, fillPaint)
             return true
         }
-        if (mode == STYLE_GLASS_MD3E) {
+        if (enabled()) {
             // Glass without the unified wallpaper: a screen whose own background is transparent would otherwise show
             // the screen under it through itself (the previous fragment's text). Never leave the window transparent.
             val pal = MawPalette.compute(accentColor(), isDarkTheme())
@@ -1198,6 +1257,17 @@ object MawGlass {
         // The keyboard shrinks the window; the backdrop keeps the geometry of the window without it
         val winH = stableBackdropHeight(winW, rawWinH)
 
+        if (!blurred && photoSource == null && MawStudio.active() && shouldUseAtmosphericWallpaper()) {
+            tmpLoc[0] = 0
+            tmpLoc[1] = 0
+            view?.getLocationInWindow(tmpLoc)
+            canvas.save()
+            canvas.clipRect(rect)
+            canvas.translate(-tmpLoc[0].toFloat(), -tmpLoc[1].toFloat())
+            MawStudio.paint(canvas, winW.toFloat(), winH.toFloat(), accentColor(), isDarkTheme(), view)
+            canvas.restore()
+            return
+        }
         val img = getCachedWallpaperOrSchedule(winW, winH, blurred, photoSource, view)
         if (img != null && !img.isRecycled) {
             tmpLoc[0] = 0
@@ -1244,43 +1314,29 @@ object MawGlass {
 
     // --- Zero-allocation PaintGlassPanel / PaintGlassPill / PaintGlassBubble ---
 
-    private val rimMatrix = android.graphics.Matrix()
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private var cachedRimDark: Boolean? = null
-    private var cachedRimShader: LinearGradient? = null
-
-    private fun getSpecularRimShader(dark: Boolean): LinearGradient {
-        val existing = cachedRimShader
-        if (existing != null && cachedRimDark == dark) return existing
-        val colors = if (dark) {
-            intArrayOf(
-                Color.argb(74, 255, 255, 255),
-                Color.argb(18, 255, 255, 255),
-                Color.argb(38, 255, 255, 255)
-            )
-        } else {
-            intArrayOf(
-                Color.argb(215, 255, 255, 255),
-                Color.argb(80, 255, 255, 255),
-                Color.argb(140, 255, 255, 255)
-            )
-        }
-        val shader = LinearGradient(0f, 0f, 1f, 1f, colors, floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP)
-        cachedRimDark = dark
-        cachedRimShader = shader
-        return shader
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private fun setRim(opacity: Float = 1f) {
+        rimPaint.color = withAlpha(RIM, (31 * opacity).toInt().coerceIn(0, 31))
+        rimPaint.strokeWidth = AndroidUtilities.dpf2(1f)
     }
 
     // --- Raised "volume" shading: glossy top, shaded bottom and a specular top edge ---
-    private val volumeMatrix = android.graphics.Matrix()
-    private var volShaderKey: Int = -1
-    private var volShaderAccent: Int = 0
-    private var volGloss: LinearGradient? = null
-    private var volShade: LinearGradient? = null
-    private var volEdge: LinearGradient? = null
-    private var volUnder: LinearGradient? = null
+    // Bubble previews can also be rendered on a worker. Never inherit the alpha of
+    // a previous panel, or mutate a gradient while another thread is using it.
+    private class VolumeShaders(val gloss: LinearGradient, val shade: LinearGradient,
+                                val edge: LinearGradient, val under: LinearGradient)
+    private class VolumeState {
+        val matrix = android.graphics.Matrix()
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        val lip = Paint(Paint.ANTI_ALIAS_FLAG)
+        val path = Path()
+        var accent = 0
+        val shaders = arrayOfNulls<VolumeShaders>(62) // 0..30 strength levels per theme
+    }
+    private val volumeState = object : ThreadLocal<VolumeState>() {
+        override fun initialValue() = VolumeState()
+    }
 
     /**
      * True when a fill is solid enough, and light (in the light theme) or dark (in the dark theme) enough, to carry
@@ -1298,25 +1354,28 @@ object MawGlass {
         return if (dark) lum < 170f else (lum > 150f || a > 200)
     }
 
-    private fun ensureVolumeShaders(dark: Boolean, strength: Float) {
+    private fun volumeShaders(state: VolumeState, dark: Boolean, strength: Float): VolumeShaders {
         val f = strength.coerceIn(0f, 1.5f)
         val q = (f * 20f).roundToInt()
         val accent = accentColor()
-        val key = (if (dark) 100000 else 0) + q
-        if (key == volShaderKey && accent == volShaderAccent) return
-        volShaderKey = key
-        volShaderAccent = accent
+        val key = (if (dark) 31 else 0) + q
+        if (accent != state.accent) {
+            state.shaders.fill(null)
+            state.accent = accent
+        }
+        state.shaders[key]?.let { return it }
         val fs = q / 20f
         val glossA = ((if (dark) 0.18f else 0.55f) * fs * 255f).roundToInt().coerceIn(0, 255)
         val edgeA = ((if (dark) 0.55f else 1.00f) * fs * 255f).roundToInt().coerceIn(0, 255)
         val shadeA = ((if (dark) 0.42f else 0.20f) * fs * 255f).roundToInt().coerceIn(0, 255)
         val underA = ((if (dark) 0.50f else 0.26f) * fs * 255f).roundToInt().coerceIn(0, 255)
         // Unit gradients (0..1 along Y) positioned per draw through a local matrix: zero shader allocations on draw
-        volGloss = LinearGradient(0f, 0f, 0f, 1f, withAlpha(Color.WHITE, glossA), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
-        volEdge = LinearGradient(0f, 0f, 0f, 1f, withAlpha(Color.WHITE, edgeA), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
+        val gloss = LinearGradient(0f, 0f, 0f, 1f, withAlpha(Color.WHITE, glossA), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
+        val edge = LinearGradient(0f, 0f, 0f, 1f, withAlpha(Color.WHITE, edgeA), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
         val shadeBase = if (dark) Color.BLACK else blendColors(Color.rgb(34, 26, 48), accent, 0.45)
-        volShade = LinearGradient(0f, 0f, 0f, 1f, withAlpha(shadeBase, 0), withAlpha(shadeBase, shadeA), Shader.TileMode.CLAMP)
-        volUnder = LinearGradient(0f, 0f, 0f, 1f, withAlpha(shadeBase, 0), withAlpha(shadeBase, underA), Shader.TileMode.CLAMP)
+        val shade = LinearGradient(0f, 0f, 0f, 1f, withAlpha(shadeBase, 0), withAlpha(shadeBase, shadeA), Shader.TileMode.CLAMP)
+        val under = LinearGradient(0f, 0f, 0f, 1f, withAlpha(shadeBase, 0), withAlpha(shadeBase, underA), Shader.TileMode.CLAMP)
+        return VolumeShaders(gloss, shade, edge, under).also { state.shaders[key] = it }
     }
 
     /**
@@ -1333,10 +1392,11 @@ object MawGlass {
         } else {
             blendColors(fillColor, blendColors(Color.rgb(46, 36, 60), accentColor(), 0.40), 0.30)
         }
-        fillPaint.color = withAlpha(base, (a * 0.85f).roundToInt().coerceIn(0, 255))
+        val lip = volumeState.get()!!.lip
+        lip.color = withAlpha(base, (a * 0.85f).roundToInt().coerceIn(0, 255))
         canvas.save()
         canvas.translate(0f, offsetY)
-        canvas.drawPath(shape, fillPaint)
+        canvas.drawPath(shape, lip)
         canvas.restore()
     }
 
@@ -1360,11 +1420,13 @@ object MawGlass {
         val w = right - left
         val h = bottom - top
         if (w <= 2f || h <= 2f || strength <= 0.02f) return
-        ensureVolumeShaders(dark, strength)
-        val gloss = volGloss ?: return
-        val shade = volShade ?: return
-        val edge = volEdge ?: return
-        val under = volUnder ?: return
+        val state = volumeState.get()!!
+        val shaders = volumeShaders(state, dark, strength)
+        val volumeMatrix = state.matrix
+        val gloss = shaders.gloss
+        val shade = shaders.shade
+        val edge = shaders.edge
+        val under = shaders.under
         val glossH = h * 0.46f
         val shadeH = h * 0.50f
         val edgeH = h * 0.40f
@@ -1376,30 +1438,29 @@ object MawGlass {
         volumeMatrix.setScale(1f, glossH)
         volumeMatrix.postTranslate(left, top)
         gloss.setLocalMatrix(volumeMatrix)
-        fillPaint.shader = gloss
-        canvas.drawRect(left, top, right, top + glossH, fillPaint)
+        state.fill.shader = gloss
+        canvas.drawRect(left, top, right, top + glossH, state.fill)
         // 2. Shade: the surface turning away from the light at the bottom
         volumeMatrix.setScale(1f, shadeH)
         volumeMatrix.postTranslate(left, bottom - shadeH)
         shade.setLocalMatrix(volumeMatrix)
-        fillPaint.shader = shade
-        canvas.drawRect(left, bottom - shadeH, right, bottom, fillPaint)
-        fillPaint.shader = null
+        state.fill.shader = shade
+        canvas.drawRect(left, bottom - shadeH, right, bottom, state.fill)
+        state.fill.shader = null
         // 3. Specular top edge: a thin bright line just inside the top rim, fading down the sides
         volumeMatrix.setScale(1f, edgeH)
         volumeMatrix.postTranslate(left, top)
         edge.setLocalMatrix(volumeMatrix)
-        strokePaint.shader = edge
-        strokePaint.strokeWidth = strokeW
-        canvas.drawPath(shape, strokePaint)
+        state.rim.shader = edge
+        state.rim.strokeWidth = strokeW
+        canvas.drawPath(shape, state.rim)
         // 4. Inner bottom edge: a thin dark line just inside the bottom rim, fading up the sides
         volumeMatrix.setScale(1f, underH)
         volumeMatrix.postTranslate(left, bottom - underH)
         under.setLocalMatrix(volumeMatrix)
-        strokePaint.shader = under
-        canvas.drawPath(shape, strokePaint)
-        strokePaint.shader = null
-        strokePaint.strokeWidth = 1f
+        state.rim.shader = under
+        canvas.drawPath(shape, state.rim)
+        state.rim.shader = null
         canvas.restore()
     }
 
@@ -1409,9 +1470,10 @@ object MawGlass {
     fun paintVolumeShading(canvas: Canvas, rect: RectF, radius: Float, dark: Boolean, strength: Float = 1f) {
         if (rect.isEmpty || radius <= 0f) return
         val r = min(radius, min(rect.width(), rect.height()) * 0.5f)
-        tmpPath.rewind()
-        tmpPath.addRoundRect(rect, r, r, Path.Direction.CW)
-        paintVolumeShading(canvas, tmpPath, rect.left, rect.top, rect.right, rect.bottom, dark, strength)
+        val shape = volumeState.get()!!.path
+        shape.rewind()
+        shape.addRoundRect(rect, r, r, Path.Direction.CW)
+        paintVolumeShading(canvas, shape, rect.left, rect.top, rect.right, rect.bottom, dark, strength)
     }
 
     @JvmStatic
@@ -1461,7 +1523,7 @@ object MawGlass {
             return
         }
 
-        // Apple iOS 26 / Telegram iOS Liquid Glass (ZERO inner stripes, ZERO per-frame allocations!)
+        // Translucent panels share the same cached backdrop.
         val alpha = if (tintOpacity >= 0f) tintOpacity.coerceIn(0f, 1f) else (panelOpacity() / 100f)
         val tintBase = when {
             tintOverride != 0 -> tintOverride
@@ -1474,17 +1536,11 @@ object MawGlass {
             val clampedR = min(radius, min(rect.width(), rect.height()) * 0.5f)
             canvas.drawRoundRect(rect, clampedR, clampedR, fillPaint)
             if (withBorder && borderEnabled()) {
-                val rim = getSpecularRimShader(dark)
-                rimMatrix.reset()
-                rimMatrix.setScale(max(1f, rect.width()), max(1f, rect.height()))
-                rimMatrix.postTranslate(rect.left, rect.top)
-                rim.setLocalMatrix(rimMatrix)
-                rimPaint.shader = rim
-                rimPaint.alpha = 255
-                rimPaint.strokeWidth = AndroidUtilities.dpf2(0.85f)
+                setRim()
+                val inset = rimPaint.strokeWidth / 2
                 tmpInsetF.set(rect)
-                tmpInsetF.inset(0.5f, 0.5f)
-                canvas.drawRoundRect(tmpInsetF, max(0f, clampedR - 0.5f), max(0f, clampedR - 0.5f), rimPaint)
+                tmpInsetF.inset(inset, inset)
+                canvas.drawRoundRect(tmpInsetF, max(0f, clampedR - inset), max(0f, clampedR - inset), rimPaint)
             }
             if (enabled() && volumeShadingApplies(tintBase, dark)) {
                 paintVolumeShading(canvas, rect, clampedR, dark, if (withBorder) 0.9f else 0.6f)
@@ -1527,21 +1583,15 @@ object MawGlass {
             canvas.drawPath(tmpPath, fillPaint)
         }
         if (borderEnabled() && (rTop > 0f || rBottom > 0f)) {
-            val rim = getSpecularRimShader(dark)
-            rimMatrix.reset()
-            rimMatrix.setScale(max(1f, rect.width()), max(1f, rect.height()))
-            rimMatrix.postTranslate(rect.left, rect.top)
-            rim.setLocalMatrix(rimMatrix)
-            rimPaint.shader = rim
-            rimPaint.alpha = (a * (if (dark) 210f else 255f)).toInt()
-            rimPaint.strokeWidth = AndroidUtilities.dpf2(if (dark) 0.75f else 1.0f)
+            setRim(a)
+            val inset = rimPaint.strokeWidth / 2
             tmpInsetF.set(rect)
-            tmpInsetF.inset(0.5f, 0.5f)
+            tmpInsetF.inset(inset, inset)
             if (uniform) {
-                canvas.drawRoundRect(tmpInsetF, max(0f, rTop - 0.5f), max(0f, rTop - 0.5f), rimPaint)
+                canvas.drawRoundRect(tmpInsetF, max(0f, rTop - inset), max(0f, rTop - inset), rimPaint)
             } else {
-                val iTop = max(0f, rTop - 0.5f)
-                val iBottom = max(0f, rBottom - 0.5f)
+                val iTop = max(0f, rTop - inset)
+                val iBottom = max(0f, rBottom - inset)
                 tmpPath.rewind()
                 tmpRadii[0] = iTop; tmpRadii[1] = iTop; tmpRadii[2] = iTop; tmpRadii[3] = iTop
                 tmpRadii[4] = iBottom; tmpRadii[5] = iBottom; tmpRadii[6] = iBottom; tmpRadii[7] = iBottom
@@ -1589,11 +1639,11 @@ object MawGlass {
         canvas.drawRoundRect(rect, pillR, pillR, fillPaint)
 
         if (!md3Only && withBorder && borderEnabled()) {
-            val borderBase = if (active) blendColors(accent, Color.WHITE, 0.45) else glassBorderColor(dark, false)
-            strokePaint.color = withAlphaF(borderBase, (if (active) 0.34f else 0.16f) * op)
+            setRim(op)
+            val inset = rimPaint.strokeWidth / 2
             tmpInsetF.set(rect)
-            tmpInsetF.inset(0.5f, 0.5f)
-            canvas.drawRoundRect(tmpInsetF, pillR, pillR, strokePaint)
+            tmpInsetF.inset(inset, inset)
+            canvas.drawRoundRect(tmpInsetF, pillR, pillR, rimPaint)
         }
         if (!md3Only && !baseMd3 && enabled() && volumeShadingApplies(fill, dark)) {
             paintVolumeShading(canvas, rect, pillR, dark, 0.85f * op)
@@ -1647,20 +1697,19 @@ object MawGlass {
         canvas.drawPath(tmpPath, fillPaint)
 
         if (!md3Only && borderEnabled()) {
-            val borderBase = if (outbg) blendColors(accent, Color.WHITE, 0.55) else glassBorderColor(dark, selected)
-            val borderAlpha = if (outbg) (if (dark) 70 else 120) else (if (dark) 36 else 125)
-            strokePaint.color = withAlpha(borderBase, borderAlpha)
+            setRim()
+            val inset = rimPaint.strokeWidth / 2
             tmpInsetF.set(rect)
-            tmpInsetF.inset(0.5f, 0.5f)
+            tmpInsetF.inset(inset, inset)
             MawAvatarShapes.roundedCornerPath(
                 tmpInsetF,
-                max(0f, topLeftR - 0.5f),
-                max(0f, topRightR - 0.5f),
-                max(0f, bottomRightR - 0.5f),
-                max(0f, bottomLeftR - 0.5f),
+                max(0f, topLeftR - inset),
+                max(0f, topRightR - inset),
+                max(0f, bottomRightR - inset),
+                max(0f, bottomLeftR - inset),
                 tmpPath
             )
-            canvas.drawPath(tmpPath, strokePaint)
+            canvas.drawPath(tmpPath, rimPaint)
         }
         if (!md3Only && !baseMd3 && enabled() && volumeShadingApplies(fill, dark)) {
             MawAvatarShapes.roundedCornerPath(rect, topLeftR, topRightR, bottomRightR, bottomLeftR, tmpPath)

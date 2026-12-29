@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.animation.ValueAnimator;
@@ -798,6 +799,12 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
         itemTouchHelper.attachToRecyclerView(listView);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setAdapter(adapter = new ListAdapter(context));
+        MawNativeSettings.FOLDERS.bind(this, listView, rows -> {
+            rows.add(showTagsRow, "tags");
+            for (int i = 0; i < items.size(); i++) {
+                if (items.get(i).viewType == VIEW_TYPE_BUTTON) rows.add(i, "create");
+            }
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (position < 0 || position >= items.size()) {
                 return;

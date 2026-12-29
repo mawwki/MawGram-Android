@@ -487,7 +487,7 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                 break;
             case VIEW_TYPE_CUSTOM:
             case VIEW_TYPE_CUSTOM_SHADOW:
-                view = new FrameLayout(context) {
+                view = new PluginViewLayout(context) {
                     @Override
                     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                         super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), heightMeasureSpec);
@@ -498,10 +498,14 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                 }
                 break;
             case VIEW_TYPE_FULLY_CUSTOM:
-                view = new FrameLayout(context) {
+                view = new PluginViewLayout(context) {
                     @Override
                     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                         widthMeasureSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
+                        if (constrainsChild()) {
+                            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                            return;
+                        }
                         measureChildren(widthMeasureSpec, heightMeasureSpec);
                         int height = 0;
                         for (int i = 0; i < getChildCount(); ++i) {
@@ -737,6 +741,9 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
             case VIEW_TYPE_TEXT:
                 TextCell cell = (TextCell) holder.itemView;
                 cell.reset();
+                if (item.settingItem != null && (item.settingItem instanceof TextSetting || item.object2 instanceof String)) {
+                    cell.setFlexibleLabels(true);
+                }
                 if (item.object instanceof TLRPC.Document) {
                     cell.setTextAndSticker(item.text, (TLRPC.Document) item.object, divider);
                 } else if (item.object instanceof String) {
@@ -935,8 +942,18 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
             case VIEW_TYPE_CUSTOM_SHADOW:
             case VIEW_TYPE_FULLY_CUSTOM:
                 FrameLayout frameLayout = (FrameLayout) holder.itemView;
+                boolean pluginView = item.settingItem != null;
+                ((PluginViewLayout) frameLayout).setConstrainChild(pluginView);
                 frameLayout.setClipChildren(!item.checked);
                 frameLayout.setClipToPadding(!item.checked);
+                if (pluginView && item.view != null && item.view.getParent() == frameLayout && item.intValue > 0) {
+                    ViewGroup.LayoutParams params = item.view.getLayoutParams();
+                    int height = dp(item.intValue);
+                    if (params.height != height) {
+                        params.height = height;
+                        item.view.setLayoutParams(params);
+                    }
+                }
                 if (frameLayout.getChildCount() != (item.view == null ? 0 : 1) || frameLayout.getChildAt(0) != item.view) {
                     frameLayout.removeAllViews();
                     if (item.view != null) {
@@ -944,11 +961,14 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                             editTextCell.setDivider(divider);
                         }
                         AndroidUtilities.removeFromParent(item.view);
-                        if (!item.transparent) {
+                        if (!pluginView && !item.transparent) {
                             item.view.setBackground(null);
                         }
                         FrameLayout.LayoutParams lp;
-                        if (viewType == VIEW_TYPE_CUSTOM || viewType == VIEW_TYPE_CUSTOM_SHADOW) {
+                        if (pluginView) {
+                            lp = PluginViewLayout.params(item.view, viewType == VIEW_TYPE_FULLY_CUSTOM
+                                    ? LayoutHelper.WRAP_CONTENT : LayoutHelper.MATCH_PARENT, item.intValue, -1);
+                        } else if (viewType == VIEW_TYPE_CUSTOM || viewType == VIEW_TYPE_CUSTOM_SHADOW) {
                             lp = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, item.intValue);
                         } else {
                             lp = LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);

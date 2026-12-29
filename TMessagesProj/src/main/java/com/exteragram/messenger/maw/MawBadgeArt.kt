@@ -68,6 +68,20 @@ class MawGiftTierDrawable(tier: String, private val sizePx: Int) : Drawable() {
     )
     private val ribbonColor: Int = MawGiftTiers.ribbon(normalizedTier)
 
+    private var medal: LinearGradient? = null
+
+    override fun onBoundsChange(b: android.graphics.Rect) {
+        super.onBoundsChange(b)
+        if (b.isEmpty) return
+        val s = minOf(b.width(), b.height()).toFloat()
+        val cx = b.exactCenterX()
+        val cy = b.exactCenterY()
+        medal = LinearGradient(
+            cx - s * 0.4f, cy - s * 0.4f, cx + s * 0.4f, cy + s * 0.4f,
+            colors[0], colors[1], Shader.TileMode.CLAMP
+        )
+    }
+
     override fun getIntrinsicWidth(): Int = sizePx
 
     override fun getIntrinsicHeight(): Int = sizePx
@@ -85,10 +99,7 @@ class MawGiftTierDrawable(tier: String, private val sizePx: Int) : Drawable() {
         paint.color = Color.WHITE
         canvas.drawCircle(cx, cy, s * 0.48f, paint)
 
-        paint.shader = LinearGradient(
-            cx - s * 0.4f, cy - s * 0.4f, cx + s * 0.4f, cy + s * 0.4f,
-            colors[0], colors[1], Shader.TileMode.CLAMP
-        )
+        paint.shader = medal
         canvas.drawCircle(cx, cy, s * 0.43f, paint)
         paint.shader = null
 

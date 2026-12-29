@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.animation.Animator;
@@ -180,6 +181,16 @@ public class DataAutoDownloadActivity extends BaseFragment {
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         listView.setAdapter(listAdapter);
+        MawNativeSettings downloadPage = currentType == 0 ? MawNativeSettings.MOBILE :
+                currentType == 1 ? MawNativeSettings.WIFI : MawNativeSettings.ROAMING;
+        downloadPage.bind(this, listView, rows -> {
+            rows.add(autoDownloadRow, "enabled");
+            rows.add(usageProgressRow, "usage");
+            rows.add(photosRow, "photos");
+            rows.add(videosRow, "videos");
+            rows.add(filesRow, "files");
+            rows.add(storiesRow, "stories");
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (position == autoDownloadRow) {
                 if (currentPresetNum != 3) {

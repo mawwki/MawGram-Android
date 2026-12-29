@@ -1213,6 +1213,11 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
         mDecoder.getVideoFrame(null, false, startTime, endTime, loop);
     }
 
+    public boolean hasPlaybackOwner() {
+        return hasParents() || !secondParentViews.isEmpty() || getCallback() != null
+                || parentView != null && parentView.get() != null;
+    }
+
     public boolean hasParents() {
         return !parents.isEmpty();
     }

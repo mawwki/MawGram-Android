@@ -122,6 +122,7 @@ import com.exteragram.messenger.components.QuickTilesMenu;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.maw.MawAyuController;
 import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawConfig;
 import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawLiteGram;
 import com.exteragram.messenger.maw.MawSafety;
@@ -933,10 +934,65 @@ public class ChatActivityEnterView extends FrameLayout implements
     private AnimatedArrowDrawable stickersArrow;
     private boolean removeEmojiViewAfterAnimation;
 
+    private long recordDownTime = -1;
+    private long recordTouchesAfter;
+    private boolean waitingForRecordCamera;
+
+    private boolean canHandleRecordGesture() {
+        return !destroyed && !isLiveComment && delegate != null && parentActivity != null
+                && isAttachedToWindow() && isShown() && isSendButtonEnabled()
+                && (parentFragment == null || parentFragment.canStartRecording());
+    }
+
+    private boolean canAcceptRecordDown(long downTime) {
+        return downTime > recordTouchesAfter && canHandleRecordGesture();
+    }
+
+    private boolean canStartHeldRecording() {
+        return recordDownTime >= 0 && canHandleRecordGesture() && audioVideoButtonContainer.isShown()
+                && audioVideoButtonContainer.getAlpha() > 0 && !recordingAudioVideo;
+    }
+
+    private void cancelPendingRecordStart() {
+        if (recordAudioVideoRunnableStarted) {
+            AndroidUtilities.cancelRunOnUIThread(recordAudioVideoRunnable);
+            recordAudioVideoRunnableStarted = false;
+        }
+        if (waitingForRecordCamera) {
+            CameraController.getInstance().cancelOnInitRunnable(onFinishInitCameraRunnable);
+            waitingForRecordCamera = false;
+        }
+    }
+
+    public void resetRecordGesture() {
+        // MotionEvent.downTime and uptimeMillis share a clock. Ignore queued touches from the old screen.
+        recordTouchesAfter = SystemClock.uptimeMillis();
+        recordDownTime = -1;
+        cancelPendingRecordStart();
+        startedDraggingX = -1;
+        if (audioVideoButtonContainer != null) audioVideoButtonContainer.setPressed(false);
+        if (audioVideoSendButton != null) audioVideoSendButton.setPressed(false);
+        if (recordCircle != null) recordCircle.setPressed(false);
+        if (cameraChooserItemOptions != null) cameraChooserItemOptions.dismiss();
+        if (!recordingAudioVideo) calledRecordRunnable = false;
+    }
+
+    private boolean hasActiveRecording() {
+        if (isInVideoMode()) {
+            return parentFragment.getInstantCameraView() != null
+                    && parentFragment.getInstantCameraView().getVisibility() == VISIBLE
+                    && !parentFragment.getInstantCameraView().isPaused();
+        }
+        final MediaController controller = MediaController.getInstance();
+        return controller.getRecordingGuid() == recordingGuid && controller.isRecordingAudio()
+                && !controller.isRecordingPaused();
+    }
+
     private final Runnable onFinishInitCameraRunnable = new Runnable() {
         @Override
         public void run() {
-            if (delegate != null) {
+            waitingForRecordCamera = false;
+            if (canHandleRecordGesture() && (recordDownTime >= 0 || isRecordLocked())) {
                 if (ExteraConfig.getVideoMessagesCamera() == VideoMessagesCamera.ASK) {
                     onAudioLongClick();
                 } else {
@@ -951,12 +1007,13 @@ public class ChatActivityEnterView extends FrameLayout implements
     private Runnable recordAudioVideoRunnable = new Runnable() {
         @Override
         public void run() {
-            if (delegate == null || parentActivity == null) {
+            recordAudioVideoRunnableStarted = false;
+            if (!canStartHeldRecording()) {
+                recordDownTime = -1;
                 return;
             }
             delegate.onPreAudioVideoRecord();
             calledRecordRunnable = true;
-            recordAudioVideoRunnableStarted = false;
             if (slideText != null) {
                 slideText.setAlpha(1.0f);
                 slideText.setTranslationY(0);
@@ -982,6 +1039,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     }
                 }
                 if (!CameraController.getInstance().isCameraInitied()) {
+                    waitingForRecordCamera = true;
                     CameraController.getInstance().initCamera(onFinishInitCameraRunnable);
                 } else {
                     onFinishInitCameraRunnable.run();
@@ -3167,8 +3225,9 @@ public class ChatActivityEnterView extends FrameLayout implements
                     return false;
                 }
 
-                createRecordCircle();
                 if (motionEvent.getAction() == MotionEvent.ACTION_DOWN) {
+                    if (!canAcceptRecordDown(motionEvent.getDownTime())) return false;
+                    createRecordCircle();
                     if (recordCircle.isSendButtonVisible()) {
                         if (!hasRecordVideo || calledRecordRunnable) {
                             startedDraggingX = -1;
@@ -3231,16 +3290,41 @@ public class ChatActivityEnterView extends FrameLayout implements
                         return true;
                     }
 
+                    if (recordingAudioVideo || getAlpha() <= 0) return false;
+                    cancelPendingRecordStart();
+                    recordDownTime = motionEvent.getDownTime();
+                    calledRecordRunnable = false;
                     if (hasRecordVideo) {
-                        calledRecordRunnable = false;
                         recordAudioVideoRunnableStarted = true;
                         AndroidUtilities.runOnUIThread(recordAudioVideoRunnable, 150);
                     } else {
                         recordAudioVideoRunnable.run();
                     }
                     return true;
+                } else if (recordDownTime < 0 || (motionEvent.getAction() != MotionEvent.ACTION_CANCEL
+                        && motionEvent.getDownTime() != recordDownTime)) {
+                    return false;
                 } else if (motionEvent.getAction() == MotionEvent.ACTION_UP || motionEvent.getAction() == MotionEvent.ACTION_CANCEL) {
-                    if (motionEvent.getAction() == MotionEvent.ACTION_CANCEL && recordingAudioVideo) {
+                    recordDownTime = -1;
+                    if (recordAudioVideoRunnableStarted) {
+                        cancelPendingRecordStart();
+                        if (motionEvent.getAction() == MotionEvent.ACTION_UP && canHandleRecordGesture()) {
+                            if (sendVoiceEnabled && sendRoundEnabled) {
+                                delegate.onSwitchRecordMode(!isInVideoMode());
+                                setRecordVideoButtonVisible(!isInVideoMode(), true);
+                            } else {
+                                delegate.needShowMediaBanHint();
+                            }
+                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
+                        }
+                        return true;
+                    }
+                    if (!recordingAudioVideo) {
+                        cancelPendingRecordStart();
+                        return false;
+                    }
+                    if (motionEvent.getAction() == MotionEvent.ACTION_CANCEL) {
                         if (slideToCancelProgress < 0.7f) {
                             if (hasRecordVideo && isInVideoMode()) {
                                 CameraController.getInstance().cancelOnInitRunnable(onFinishInitCameraRunnable);
@@ -3260,9 +3344,6 @@ public class ChatActivityEnterView extends FrameLayout implements
                         return false;
                     }
                     if (recordCircle != null && recordCircle.isSendButtonVisible() || recordedAudioPanel != null && recordedAudioPanel.getVisibility() == VISIBLE) {
-                        if (recordAudioVideoRunnableStarted) {
-                            AndroidUtilities.cancelRunOnUIThread(recordAudioVideoRunnable);
-                        }
                         return false;
                     }
 
@@ -3282,17 +3363,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         recordingAudioVideo = false;
                         updateRecordInterface(RECORD_STATE_CANCEL_BY_GESTURE, true);
                     } else {
-                        if (recordAudioVideoRunnableStarted) {
-                            AndroidUtilities.cancelRunOnUIThread(recordAudioVideoRunnable);
-                            if (sendVoiceEnabled && sendRoundEnabled) {
-                                delegate.onSwitchRecordMode(!isInVideoMode());
-                                setRecordVideoButtonVisible(!isInVideoMode(), true);
-                            } else {
-                                delegate.needShowMediaBanHint();
-                            }
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
-                        } else if (!hasRecordVideo || calledRecordRunnable) {
+                        if (!hasRecordVideo || calledRecordRunnable) {
                             startedDraggingX = -1;
                             if (hasRecordVideo && isInVideoMode()) {
                                 if (AlertsCreator.needsPaidMessageAlert(currentAccount, dialog_id)) {
@@ -3773,30 +3844,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             int newLimit = areLiveCommentsFree() ? HighlightMessageSheet.getMaxLength(currentAccount) : HighlightMessageSheet.getTierOption(currentAccount, (int) paidMessagesPrice, HighlightMessageSheet.TIER_LENGTH);
             if (currentLimit != newLimit) {
                 currentLimit = newLimit;
-                int beforeLimit;
-                if (currentLimit > 0 && (beforeLimit = currentLimit - codePointCount) <= (isLiveComment ? 5 : 100)) {
-                    if (beforeLimit < -9999) {
-                        beforeLimit = -9999;
-                    }
-                    createCaptionLimitView();
-                    captionLimitView.setNumber(beforeLimit, captionLimitView.getVisibility() == View.VISIBLE);
-                    if (captionLimitView.getVisibility() != View.VISIBLE) {
-                        captionLimitView.setVisibility(View.VISIBLE);
-                        captionLimitView.setAlpha(0);
-                        captionLimitView.setScaleX(0.5f);
-                        captionLimitView.setScaleY(0.5f);
-                    }
-                    captionLimitView.animate().setListener(null).cancel();
-                    captionLimitView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(100).start();
-                    captionLimitView.setTextColor(getThemedColor(beforeLimit < 0 ? Theme.key_text_RedRegular : Theme.key_windowBackgroundWhiteGrayText));
-                } else if (captionLimitView != null) {
-                    captionLimitView.animate().alpha(0).scaleX(0.5f).scaleY(0.5f).setDuration(100).setListener(new AnimatorListenerAdapter() {
-                        @Override
-                        public void onAnimationEnd(Animator animation) {
-                            captionLimitView.setVisibility(View.GONE);
-                        }
-                    });
-                }
+                updateCharacterCounter();
             }
         }
     }
@@ -3834,6 +3882,48 @@ public class ChatActivityEnterView extends FrameLayout implements
         return Math.max(1, count);
     }
 
+    // Keep the existing countdown for live comments and when the optional
+    // counter is disabled. An edit over its limit always shows the excess.
+    private static int counterValue(int count, int limit, boolean live, boolean enabled) {
+        if (enabled && !live && count > 0 && (limit <= 0 || count <= limit)) {
+            return count;
+        }
+        if (limit > 0 && limit - count <= (live ? 5 : 100)) {
+            return Math.max(-9999, limit - count);
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private void updateCharacterCounter() {
+        boolean allowed = currentLimit <= 0 || codePointCount <= currentLimit;
+        if (doneButton != null && doneButtonEnabled != allowed) {
+            doneButtonEnabled = allowed;
+            doneButton.invalidate();
+        }
+        int value = counterValue(codePointCount, currentLimit, isLiveComment,
+                isChat && MawConfig.boolValue("chars_counter"));
+        if (value == Integer.MIN_VALUE) {
+            if (captionLimitView != null && captionLimitView.getVisibility() == VISIBLE) {
+                captionLimitView.animate().cancel();
+                captionLimitView.animate().alpha(0).scaleX(0.5f).scaleY(0.5f).setDuration(100)
+                        .withEndAction(() -> captionLimitView.setVisibility(GONE)).start();
+            }
+            return;
+        }
+        createCaptionLimitView();
+        boolean visible = captionLimitView.getVisibility() == VISIBLE;
+        captionLimitView.setNumber(value, visible);
+        captionLimitView.setTextColor(getThemedColor(value < 0 ? Theme.key_text_RedRegular : Theme.key_windowBackgroundWhiteGrayText));
+        if (!visible) {
+            captionLimitView.setVisibility(VISIBLE);
+            captionLimitView.setAlpha(0);
+            captionLimitView.setScaleX(0.5f);
+            captionLimitView.setScaleY(0.5f);
+        }
+        captionLimitView.animate().cancel();
+        captionLimitView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(100).start();
+    }
+
     private void createCaptionLimitView() {
         if (captionLimitView != null) {
             return;
@@ -3841,11 +3931,14 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         captionLimitView = new NumberTextView(getContext());
         captionLimitView.setVisibility(View.GONE);
-        captionLimitView.setTextSize(15);
+        captionLimitView.setTextSize(13);
+        captionLimitView.setBackground(Theme.createRoundRectDrawable(dp(10), getThemedColor(Theme.key_chat_messagePanelBackground)));
         captionLimitView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         captionLimitView.setTypeface(AndroidUtilities.bold());
         captionLimitView.setCenterAlign(true);
-        addView(captionLimitView, Math.min(2, getChildCount()), LayoutHelper.createFrame(DEFAULT_HEIGHT, 20, Gravity.BOTTOM | Gravity.RIGHT, 3, 0, 0, DEFAULT_HEIGHT));
+        // Overlay the send button column without increasing the input panel's height.
+        captionLimitView.setTranslationY(-Math.max(dp(DEFAULT_HEIGHT), currentIslandTotalHeight) - dp(2));
+        addView(captionLimitView, LayoutHelper.createFrame(DEFAULT_HEIGHT, 20, Gravity.BOTTOM | Gravity.RIGHT));
     }
 
     private void createScheduledButton() {
@@ -4977,6 +5070,34 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private ActionBarMenuSubItem actionScheduleButton;
+    private ActionBarMenuSubItem mawScheduleMaxButton;
+
+    private boolean canMawScheduleMax() {
+        return parentFragment != null && parentFragment.getCurrentAccount() == currentAccount
+                && parentFragment.getDialogId() == dialog_id && parentFragment.canScheduleMessage()
+                && !isStories && !isInScheduleMode() && !voiceOnce && !isEphemeralMessageVisible()
+                && !UserObject.isUserSelf(parentFragment.getCurrentUser())
+                && dialog_id != UserConfig.getInstance(currentAccount).getClientUserId();
+    }
+
+    private void mawScheduleMax() {
+        if (!canMawScheduleMax()) {
+            return;
+        }
+        // Desktop's kExdScheduleMax leaves five minutes below Telegram's one-year limit.
+        long scheduled = ConnectionsManager.getInstance(currentAccount).getCurrentTime() + 365L * 86400 - 300;
+        if (scheduled <= 0 || scheduled >= 0x7FFFFFFE) {
+            return;
+        }
+        if (sendPopupWindow != null && sendPopupWindow.isShowing()) {
+            sendPopupWindow.dismiss();
+        }
+        sendMessageInternal(true, (int) scheduled, 0, 0, true);
+        if (messageSendPreview != null) {
+            messageSendPreview.dismissInstant();
+            messageSendPreview = null;
+        }
+    }
 
     private boolean onSendOptionsTouch(View view, MotionEvent event) {
         if (sendButtonItemOptions != null && messageSendPreview != null && messageSendPreview.isShowing()) {
@@ -5178,6 +5299,12 @@ public class ChatActivityEnterView extends FrameLayout implements
                         }, resourcesProvider);
                     });
                     sendPopupLayout.addView(actionScheduleButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, DEFAULT_HEIGHT));
+                    if (!self && !isStories) {
+                        mawScheduleMaxButton = new ActionBarMenuSubItem(getContext(), false, !sendWithoutSoundButtonValue, resourcesProvider);
+                        mawScheduleMaxButton.setTextAndIcon(getString(R.string.MawScheduleMax), R.drawable.msg_calendar2);
+                        mawScheduleMaxButton.setOnClickListener(v -> mawScheduleMax());
+                        sendPopupLayout.addView(mawScheduleMaxButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, DEFAULT_HEIGHT));
+                    }
                     SharedConfig.removeScheduledHint();
                     if (!self && dialog_id > 0) {
                         sendWhenOnlineButton = new ActionBarMenuSubItem(getContext(), true, !sendWithoutSoundButtonValue, resourcesProvider);
@@ -5226,6 +5353,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             if (actionScheduleButton != null) {
                 actionScheduleButton.setVisibility(voiceOnce ? View.GONE : View.VISIBLE);
+            }
+            if (mawScheduleMaxButton != null) {
+                mawScheduleMaxButton.setVisibility(canMawScheduleMax() ? View.VISIBLE : View.GONE);
             }
 
             if (sendWhenOnlineButton != null) {
@@ -5559,6 +5689,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }, resourcesProvider);
             });
 
+            options.addIf(canMawScheduleMax(), R.drawable.msg_calendar2, getString(R.string.MawScheduleMax), this::mawScheduleMax);
             if (!self && dialog_id > 0) {
                 options.add(R.drawable.msg_online, getString(R.string.SendWhenOnline), () -> {
                     sendMessageInternal(true, 0x7FFFFFFE, 0, 0, true);
@@ -6495,6 +6626,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     return;
                 }
 
+                scheduleMawSecretCheck(charSequence.length(), start + count);
                 boolean allowChangeToSmile = true;
                 int currentPage;
                 if (emojiView == null) {
@@ -6579,44 +6711,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                     }
                 }
 
-                int beforeLimit;
                 codePointCount = Character.codePointCount(editable, 0, editable.length());
-                boolean doneButtonEnabledLocal = true;
-                if (currentLimit > 0 && (beforeLimit = currentLimit - codePointCount) <= (isLiveComment ? 5 : 100)) {
-                    if (beforeLimit < -9999) {
-                        beforeLimit = -9999;
-                    }
-                    createCaptionLimitView();
-                    captionLimitView.setNumber(beforeLimit, captionLimitView.getVisibility() == View.VISIBLE);
-                    if (captionLimitView.getVisibility() != View.VISIBLE) {
-                        captionLimitView.setVisibility(View.VISIBLE);
-                        captionLimitView.setAlpha(0);
-                        captionLimitView.setScaleX(0.5f);
-                        captionLimitView.setScaleY(0.5f);
-                    }
-                    captionLimitView.animate().setListener(null).cancel();
-                    captionLimitView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(100).start();
-                    if (beforeLimit < 0) {
-                        doneButtonEnabledLocal = false;
-                        captionLimitView.setTextColor(getThemedColor(Theme.key_text_RedRegular));
-                    } else {
-                        captionLimitView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
-                    }
-                } else if (captionLimitView != null) {
-                    captionLimitView.animate().alpha(0).scaleX(0.5f).scaleY(0.5f).setDuration(100).setListener(new AnimatorListenerAdapter() {
-                        @Override
-                        public void onAnimationEnd(Animator animation) {
-                            captionLimitView.setVisibility(View.GONE);
-                        }
-                    });
-                }
-
-                if (doneButtonEnabled != doneButtonEnabledLocal && (doneButton != null)) {
-                    doneButtonEnabled = doneButtonEnabledLocal;
-                    if (doneButton != null) {
-                        doneButton.invalidate();
-                    }
-                }
+                updateCharacterCounter();
                 if (botCommandsMenuContainer != null) {
                     botCommandsMenuContainer.dismiss();
                 }
@@ -6650,6 +6746,102 @@ public class ChatActivityEnterView extends FrameLayout implements
             parentFragment.applyDraftMaybe(false);
         }
         updateFieldRight(lastAttachVisible);
+    }
+
+    private HintView2 mawSecretHint;
+    private boolean mawSecretHintShown;
+    private int mawEditRevision;
+    private Runnable mawPendingSecretCheck;
+
+    private boolean canShowMawSecretHint() {
+        return isChat && parentFragment != null && !destroyed && !isPaused && dialog_id != 0
+                && !recordingAudioVideo && !richDraftActive && messageEditText != null && messageEditText.isFocused()
+                && messageEditText.isShown() && isAttachedToWindow() && MawSafety.pasteGuardEnabled()
+                && MawConfig.boolValue("maw_secret_typing_hint");
+    }
+
+    private void scheduleMawSecretCheck(int length, int editEnd) {
+        if (length < 6 || innerTextChange != 0 || ignoreTextChange || !canShowMawSecretHint()) {
+            cancelMawSecretCheck();
+            return;
+        }
+        if (mawPendingSecretCheck != null) {
+            AndroidUtilities.cancelRunOnUIThread(mawPendingSecretCheck);
+        }
+        final int revision = ++mawEditRevision;
+        final int account = currentAccount;
+        final long dialogId = dialog_id;
+        mawPendingSecretCheck = () -> {
+            mawPendingSecretCheck = null;
+            if (revision != mawEditRevision || !canShowMawSecretHint() || dialogId != dialog_id || account != currentAccount) {
+                return;
+            }
+            // Limit work for long pastes. The existing send confirmation still checks the whole message.
+            Editable text = messageEditText.getText();
+            int from = Math.max(0, Math.min(text.length() - 8192, editEnd - 4096));
+            String sample = TextUtils.substring(text, from, Math.min(text.length(), from + 8192));
+            Utilities.globalQueue.postRunnable(() -> {
+                boolean sensitive = MawSafety.looksLikeSecret(sample);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (revision != mawEditRevision || account != currentAccount || dialogId != dialog_id) {
+                        return;
+                    }
+                    if (!sensitive || !canShowMawSecretHint()) {
+                        hideMawSecretHint();
+                    } else if (!mawSecretHintShown) {
+                        showMawSecretHint();
+                    }
+                });
+            });
+        };
+        AndroidUtilities.runOnUIThread(mawPendingSecretCheck, 320);
+    }
+
+    private void showMawSecretHint() {
+        mawSecretHintShown = true;
+        if (aiHint != null && aiHint.shown()) {
+            aiHint.hide(false);
+        }
+        final HintView2 hint = mawSecretHint = new HintView2(getContext(), HintView2.DIRECTION_BOTTOM);
+        hint.setMultilineText(true);
+        hint.setText(getString(R.string.MawSecretTypingHint));
+        hint.setPadding(dp(12), 0, dp(12), 0);
+        hint.setJoint(0.5f, 0);
+        hint.setHideByTouch(false);
+        hint.setDuration(4500);
+        setHintGlass(hint);
+        addView(hint, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 160, Gravity.TOP, 0, -156, 0, 0));
+        hint.setOnHiddenListener(() -> {
+            removeView(hint);
+            if (mawSecretHint == hint) {
+                mawSecretHint = null;
+            }
+        });
+        hint.show();
+    }
+
+    private void hideMawSecretHint() {
+        mawSecretHintShown = false;
+        if (mawSecretHint != null) {
+            mawSecretHint.hide(false);
+            mawSecretHint = null;
+        }
+    }
+
+    private void cancelMawSecretCheck() {
+        ++mawEditRevision;
+        if (mawPendingSecretCheck != null) {
+            AndroidUtilities.cancelRunOnUIThread(mawPendingSecretCheck);
+            mawPendingSecretCheck = null;
+        }
+        hideMawSecretHint();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        resetRecordGesture();
+        cancelMawSecretCheck();
+        super.onDetachedFromWindow();
     }
 
     private boolean shownAiButton;
@@ -7129,6 +7321,13 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void onDestroy() {
+        resetRecordGesture();
+        cancelMawSecretCheck();
+        onBeginHide();
+        if (hideKeyboardRunnable != null) {
+            AndroidUtilities.cancelRunOnUIThread(hideKeyboardRunnable);
+            hideKeyboardRunnable = null;
+        }
         if (audioTimelineView != null) {
             audioTimelineView.destroy();
         }
@@ -7282,6 +7481,8 @@ public class ChatActivityEnterView extends FrameLayout implements
     private Runnable hideKeyboardRunnable;
 
     public void onPause() {
+        resetRecordGesture();
+        cancelMawSecretCheck();
         isPaused = true;
         if (senderSelectPopupWindow != null) {
             senderSelectPopupWindow.setPauseNotifications(false);
@@ -7299,7 +7500,15 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void onResume() {
+        resetRecordGesture();
+        // A real recording can survive a fold/layout change. A stale recording UI cannot.
+        if (parentFragment != null && recordingAudioVideo && !hasActiveRecording()) {
+            recordingAudioVideo = false;
+            calledRecordRunnable = false;
+            updateRecordInterface(RECORD_STATE_CANCEL, false);
+        }
         isPaused = false;
+        updateCharacterCounter();
         if (hideKeyboardRunnable != null) {
             AndroidUtilities.cancelRunOnUIThread(hideKeyboardRunnable);
             hideKeyboardRunnable = null;
@@ -7337,6 +7546,9 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setDialogId(long id, int account) {
+        if (dialog_id != id || currentAccount != account) {
+            cancelMawSecretCheck();
+        }
         dialog_id = id;
         if (currentAccount != account) {
             notificationsLocker.unlock();
@@ -8080,7 +8292,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (checkPremiumAnimatedEmoji(currentAccount, dialog_id, parentFragment, null, message)) {
                 return;
             }
-            MawAyuController.onUserActionInChat(dialog_id);
+            MawAyuController.onUserActionInChat(currentAccount, dialog_id);
             if (processSendingText(message, notify, scheduleDate, scheduleRepeatPeriod, payStars)) {
                 if (delegate.hasForwardingMessages() || (scheduleDate != 0 && !isInScheduleMode()) || isInScheduleMode()) {
                     if (messageEditText != null) {
@@ -8113,13 +8325,13 @@ public class ChatActivityEnterView extends FrameLayout implements
         CharSequence mawCheckText = (audioToSend == null && !richDraftActive && messageEditText != null) ? messageEditText.getTextToUse() : null;
         if (allowConfirmFinal && MawSafety.pasteGuardEnabled() && mawCheckText != null && MawSafety.looksLikeSecret(mawCheckText.toString()) && parentActivity != null) {
             new org.telegram.ui.ActionBar.AlertDialog.Builder(parentActivity)
-                .setTitle("Внимание: обнаружен секрет")
-                .setMessage("Сообщение похоже на API-ключ, токен или пароль. Отправить всё равно?")
-                .setPositiveButton("Отправить", (d, w) -> {
+                .setTitle(getString(R.string.MawSecretSendTitle))
+                .setMessage(getString(R.string.MawSecretSendConfirm))
+                .setPositiveButton(getString(R.string.Send), (d, w) -> {
                     boolean paidShown = AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialog_id, getMessagesCount(), starsPrice -> sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, starsPrice, false), payStars);
                     if (!paidShown) send.run();
                 })
-                .setNegativeButton("Отмена", null)
+                .setNegativeButton(getString(R.string.Cancel), null)
                 .show();
             return true;
         }
@@ -11114,12 +11326,10 @@ public class ChatActivityEnterView extends FrameLayout implements
             videoTimelineView.updateColors();
         }
 
-        if (captionLimitView != null && messageEditText != null) {
-            if (codePointCount - currentLimit < 0) {
-                captionLimitView.setTextColor(getThemedColor(Theme.key_text_RedRegular));
-            } else {
-                captionLimitView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
-            }
+        if (captionLimitView != null) {
+            boolean overLimit = currentLimit > 0 && codePointCount > currentLimit;
+            captionLimitView.setTextColor(getThemedColor(overLimit ? Theme.key_text_RedRegular : Theme.key_windowBackgroundWhiteGrayText));
+            captionLimitView.setBackground(Theme.createRoundRectDrawable(dp(10), getThemedColor(Theme.key_chat_messagePanelBackground)));
         }
         int color = getThemedColor(Theme.key_chat_messagePanelVoicePressed);
         int defaultAlpha = Color.alpha(color);
@@ -14383,10 +14593,15 @@ public class ChatActivityEnterView extends FrameLayout implements
                 recordDot.enterAnimation = false;
             }
         } else if (id == NotificationCenter.recordPaused) {
+            if (parentFragment != null && MediaController.getInstance().getRecordingGuid() != recordingGuid) return;
             recordingAudioVideo = false;
             audioToSend = null;
             videoToSendMessageObject = null;
         } else if (id == NotificationCenter.recordResumed) {
+            // This notification carries no guid and is delivered to all input views on the account.
+            if (parentFragment != null && (isInVideoMode()
+                    ? parentFragment.getInstantCameraView() == null || !parentFragment.getInstantCameraView().isShown()
+                    : !hasActiveRecording())) return;
             audioToSend = null;
             videoToSendMessageObject = null;
             if (recordTimerView != null) {
@@ -15870,6 +16085,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 .add(R.drawable.msg_calendar2, getString(R.string.ScheduleMessage), () ->
                         AlertsCreator.createScheduleDatePickerDialog(parentActivity, parentFragment.getDialogId(), (notify, scheduleDate, scheduleRepeatPeriod) ->
                                 sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, 0, true), resourcesProvider))
+                .addIf(canMawScheduleMax(), R.drawable.msg_calendar2, getString(R.string.MawScheduleMax), this::mawScheduleMax)
                 .setMinWidth(dp(196))
                 .setDimAlpha(0)
                 .forceTop(true)
@@ -15903,6 +16119,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private void openCamera(boolean frontface) {
+        if (!canHandleRecordGesture()) return;
         delegate.setFrontface(frontface);
         delegate.needStartRecordVideo(0, true, 0, 0, 0, 0, 0);
         if (!recordingAudioVideo) {
@@ -16776,6 +16993,9 @@ public class ChatActivityEnterView extends FrameLayout implements
         final float newIslandTotalHeight = calculateIslandTotalHeight(false);
         if (currentIslandTotalHeight != newIslandTotalHeight) {
             currentIslandTotalHeight = newIslandTotalHeight;
+            if (captionLimitView != null) {
+                captionLimitView.setTranslationY(-Math.max(dp(DEFAULT_HEIGHT), newIslandTotalHeight) - dp(2));
+            }
             onChangedIslandTotalHeight(newIslandTotalHeight);
         }
     }
@@ -16805,10 +17025,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
         if (!isLiveComment) {
             currentLimit = -1;
-            if (captionLimitView != null) {
-                captionLimitView.setVisibility(View.GONE);
-            }
         }
+        updateCharacterCounter();
         updateFieldRight(lastAttachVisible);
         checkSendButton(false);
     }

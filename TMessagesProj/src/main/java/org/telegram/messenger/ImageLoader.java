@@ -2106,7 +2106,8 @@ public class ImageLoader {
 
             @Override
             protected void entryRemoved(boolean evicted, String key, final BitmapDrawable oldValue, BitmapDrawable newValue) {
-                if (ignoreRemoval != null && ignoreRemoval.equals(key)) {
+                // Smart trim drops the cache reference. A render node or another key may still hold the pixels.
+                if (trimmingUnused || ignoreRemoval != null && ignoreRemoval.equals(key)) {
                     return;
                 }
                 final Integer count = bitmapUseCounts.get(key);
@@ -2128,7 +2129,8 @@ public class ImageLoader {
 
             @Override
             protected void entryRemoved(boolean evicted, String key, final BitmapDrawable oldValue, BitmapDrawable newValue) {
-                if (ignoreRemoval != null && ignoreRemoval.equals(key)) {
+                // Smart trim drops the cache reference. A render node or another key may still hold the pixels.
+                if (trimmingUnused || ignoreRemoval != null && ignoreRemoval.equals(key)) {
                     return;
                 }
                 final Integer count = bitmapUseCounts.get(key);
@@ -2795,6 +2797,32 @@ public class ImageLoader {
             return getFromMemCache(key) != null;
         }
     }
+
+    // Use only from the main thread, where ImageReceiver changes use counts and parents.
+    // Do not initialize the image subsystem for an early low-memory notification.
+    public static boolean trimUnusedImages(int percent, java.util.Set<String> warm) {
+        ImageLoader loader = Instance;
+        if (loader == null) return false;
+        java.util.function.BiPredicate<String, BitmapDrawable> inUse = (key, drawable) -> {
+            if (loader.bitmapUseCounts.containsKey(key) || key.equals(loader.ignoreRemoval)) return true;
+            if (drawable instanceof AnimatedFileDrawable && ((AnimatedFileDrawable) drawable).hasPlaybackOwner()) return true;
+            if (drawable instanceof RLottieDrawable && ((RLottieDrawable) drawable).hasParentView()) return true;
+            if (drawable.getCallback() != null) return true;
+            return warm.contains(key) && loader.sizeOfBitmapDrawable(drawable) <= 512 * 1024;
+        };
+        loader.trimmingUnused = true;
+        try {
+            boolean more = loader.memCache.trimUnused(loader.memCache.maxSize() / 100 * percent, 16, inUse);
+            more |= loader.smallImagesMemCache.trimUnused(loader.smallImagesMemCache.maxSize() / 100 * percent, 24, inUse);
+            more |= loader.wallpaperMemCache.trimUnused(loader.wallpaperMemCache.maxSize() / 100 * percent, 4, inUse);
+            more |= loader.lottieMemCache.trimUnused(loader.lottieMemCache.maxSize() / 100 * (percent / 2), 4, inUse);
+            return more;
+        } finally {
+            loader.trimmingUnused = false;
+        }
+    }
+
+    private boolean trimmingUnused;
 
     public void clearMemory() {
         smallImagesMemCache.evictAll();

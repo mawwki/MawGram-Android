@@ -3,6 +3,8 @@ package com.exteragram.messenger.maw
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.AtomicFile
+import java.util.concurrent.FutureTask
 import com.exteragram.messenger.*
 import org.json.JSONObject
 import org.telegram.messenger.ApplicationLoader
@@ -59,7 +61,7 @@ object MawConfig {
         "ayu_keep_deleted" to true,
         "plugins_guard" to 0,
         "ai_chat_main" to true,
-        "ayu_edit_history" to true,
+        "ayu_edit_history" to false,
         "guard_llm_provider" to 0,
         "guard_llm_key" to "",
         "guard_llm_model" to "",
@@ -146,6 +148,8 @@ object MawConfig {
         "right_click_incoming" to 5,
         "right_click_outgoing" to 5,
         "disable_notification_delay" to false,
+        "maw_md3_popup" to false,
+        "cat_notify" to false,
         "disable_telegram_ai" to false,
         "disable_greeting_sticker" to false,
         "comma_after_mention" to false,
@@ -156,13 +160,21 @@ object MawConfig {
         "exd_profile_music_card" to true,
         "keep_locally_peers" to "",
         "chars_counter" to true,
+        "maw_document_preview" to false,
+        "maw_protect_screen" to false,
         "select_service" to true,
         "gif_bot" to "",
         "favorite_emoji" to "",
         "auto_update" to 1,
         "plugins_no_auto_safe" to false,
         "plugins_dev_server" to false,
-        "quote_reply" to true,
+        "quote_reply" to false,
+        "margy_streaks" to true,
+        "maw_smart_cache_enabled" to true,
+        "maw_smart_cache_limit_mb" to 1024,
+        "maw_smart_cache_days" to 3,
+        "margy_markup" to false,
+        "maw_share_other_account" to false,
         "name_accent" to false,
         "inline_math" to true,
         "hide_send_as" to false,
@@ -263,6 +275,7 @@ object MawConfig {
         "plugins_compact_view" to false,
         "plugins_window_sort" to 0,
         "exd_paste_guard" to true,
+        "maw_secret_typing_hint" to true,
         "exd_link_hint" to true,
         "exd_keyword_radar" to false,
         "exd_noise_collapse" to false,
@@ -277,6 +290,13 @@ object MawConfig {
         "plugins_unknown_sources" to true,
         "plugins_safe_mode" to false,
         "plugins_guard_level" to 2,
+        "maw_guard_strict" to false,
+        "maw_guard_block_network" to false,
+        "maw_guard_block_files" to false,
+        "maw_guard_block_account" to false,
+        "maw_guard_block_messages" to false,
+        "maw_guard_block_device" to false,
+
 
         // MawGram Glass + MD3E
         "maw_glass" to true,
@@ -306,9 +326,16 @@ object MawConfig {
         "maw_bg_gradient_angle" to 135,
         "maw_onboarding_done" to false,
         "maw_live_wallpaper" to 0,
+        "maw_studio_bg_style" to 0,
+        "maw_studio_bg_fps" to 60,
+        "maw_studio_bg_speed" to 100,
+        "maw_studio_bg_theme" to 0,
+        "maw_studio_bg_accent" to "",
         "maw_anim_fps" to 60,
         "maw_motion_blur" to true,
         "maw_avatar_rotate" to false,
+        "maw_hide_chatlist_avatars" to false,
+        "maw_opt_static_md3e" to false,
         "maw_bass_sounds" to false,
         "maw_bass_volume" to 70,
         "maw_bass_sound_scroll" to true,
@@ -360,6 +387,8 @@ object MawConfig {
         "maw_lite_hide_attach_btn" to false,
 
         // Side rail / Mobile adaptive navigation
+        "maw_radial_menu" to false,
+        "maw_rail_header" to false,
         "maw_rail_items" to "chats,contacts,calls,saved,plugins,ai,settings",
         "maw_rail_bottom_items" to "",
         "maw_rail_nav_pos" to 0,
@@ -382,18 +411,49 @@ object MawConfig {
     private val listeners = CopyOnWriteArrayList<ChangeListener>()
     private val ghostReadAllowed = ConcurrentHashMap.newKeySet<Long>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val saveRunnable = Runnable {
-        org.telegram.messenger.Utilities.globalQueue.postRunnable { saveNow() }
+    private val saveRunnable = Runnable { saveAsync() }
+    private val lock = Any()
+    private val writeLock = Any()
+    private var revision = 0L
+    @Volatile private var savedRevision = 0L
+    @Volatile private var loaded = false
+    @Volatile private var pendingLoad: FutureTask<Map<String, Any>>? = null
+
+    /** Start before native/class initialization. Never publish a partially populated configuration. */
+    @JvmStatic
+    fun preload() {
+        if (loaded || pendingLoad != null) return
+        val context = ApplicationLoader.applicationContext ?: return
+        synchronized(lock) {
+            if (loaded || pendingLoad != null) return
+            val task = FutureTask { readConfig(context) }
+            pendingLoad = task
+            Thread(task, "MawConfig-Read").start()
+        }
     }
 
-    @Volatile
-    private var loaded = false
-
-    private val lock = Any()
-
-    private fun configFile(): File? {
-        val ctx: Context = ApplicationLoader.applicationContext ?: return null
-        return File(ctx.filesDir, FILE_NAME)
+    private fun readConfig(context: Context): Map<String, Any> {
+        val file = File(context.filesDir, FILE_NAME)
+        val atomic = AtomicFile(file)
+        return try {
+            val raw = atomic.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val obj = JSONObject(raw)
+            val parsed = HashMap<String, Any>(obj.length())
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = obj.opt(key)
+                if (value != null && value !== JSONObject.NULL) parsed[key] = value
+            }
+            parsed
+        } catch (_: java.io.FileNotFoundException) {
+            emptyMap()
+        } catch (e: Exception) {
+            // FileLog depends on AndroidUtilities, which may itself be waiting for these values.
+            android.util.Log.w("MawConfig", "Cannot read settings", e)
+            runCatching { file.copyTo(File(file.parentFile, "$FILE_NAME.corrupt"), overwrite = true) }
+            emptyMap()
+        }
     }
 
     @JvmStatic
@@ -405,37 +465,43 @@ object MawConfig {
 
     private fun ensureLoaded() {
         if (loaded) return
-        synchronized(lock) {
-            if (loaded) return
-            val file = configFile()
-            if (file == null) {
-                loaded = true
-                return
-            }
-            if (file.exists()) {
+        preload()
+        val task = pendingLoad ?: return // The application context may not yet be attached.
+        var interrupted = false
+        try {
+            while (true) {
                 try {
-                    val raw = file.readText(Charsets.UTF_8)
-                    val obj = JSONObject(raw)
-                    val keys = obj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val v = obj.opt(k)
-                        if (v != null && v != JSONObject.NULL) {
-                            values[k] = v
-                        }
+                    val parsed = task.get()
+                    synchronized(lock) {
+                        if (loaded) return
+                        for ((key, value) in parsed) values.putIfAbsent(key, value)
+                        loaded = true
+                        pendingLoad = null
                     }
-                } catch (e: Exception) {
-                    FileLog.e("MawConfig load error", e)
-                    try {
-                        file.copyTo(File(file.parentFile, "$FILE_NAME.corrupt"), overwrite = true)
-                    } catch (_: Exception) {
+                    return
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    synchronized(lock) {
+                        if (pendingLoad === task) pendingLoad = null
                     }
+                    android.util.Log.w("MawConfig", "Settings not available yet", e.cause)
+                    return
                 }
             }
-            // Publish only after the map is fully populated. Setting this before
-            // the read let a concurrent reader observe an empty map as "loaded".
-            loaded = true
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
         }
+    }
+
+    @JvmStatic fun smartCacheEnabled(): Boolean = boolValue("maw_smart_cache_enabled")
+    @JvmStatic fun smartCacheLimitMb(): Int = when (val value = intValue("maw_smart_cache_limit_mb")) {
+        512, 1024, 2048, 4096 -> value
+        else -> 1024
+    }
+    @JvmStatic fun smartCacheDays(): Int = when (val value = intValue("maw_smart_cache_days")) {
+        1, 3, 7 -> value
+        else -> 3
     }
 
     @JvmStatic
@@ -487,20 +553,7 @@ object MawConfig {
     @JvmStatic
     fun setValue(key: String, value: Any) {
         ensureLoaded()
-        val def = DEFAULTS[key]
-        val changed = synchronized(lock) {
-            if (def != null && value == def) {
-                values.remove(key) != null
-            } else {
-                val prev = values[key]
-                if (prev == value) {
-                    false
-                } else {
-                    values[key] = value
-                    true
-                }
-            }
-        }
+        val changed = synchronized(lock) { storeLocked(key, value) }
         if (!changed) return
         if (key.startsWith("maw_") || key.startsWith("md3")) {
             MawGlass.refreshFastCache()
@@ -510,25 +563,58 @@ object MawConfig {
         notifyListeners(key)
     }
 
+    private fun storeLocked(key: String, value: Any): Boolean {
+        if (DEFAULTS[key] == value) {
+            if (values.remove(key) == null) return false
+        } else {
+            if (values[key] == value) return false
+            values[key] = value
+        }
+        revision++
+        return true
+    }
+
     private fun scheduleSave() {
         mainHandler.removeCallbacks(saveRunnable)
         mainHandler.postDelayed(saveRunnable, SAVE_DELAY_MS)
     }
 
     @JvmStatic
-    fun saveNow() {
+    fun saveAsync() {
         mainHandler.removeCallbacks(saveRunnable)
-        val file = configFile() ?: return
-        val json = exportJsonString(pretty = true)
-        try {
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(json, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(json, Charsets.UTF_8)
-                tmp.delete()
+        if (synchronized(lock) { savedRevision == revision }) return
+        org.telegram.messenger.Utilities.globalQueue.postRunnable {
+            if (synchronized(lock) { savedRevision != revision }) saveNow()
+        }
+    }
+
+    /** Explicit synchronous flush for workers. Take the snapshot inside the writer lock so
+     * an earlier request cannot overwrite the result of a more recent flush. */
+    @JvmStatic
+    fun saveNow() {
+        saveBlocking()
+    }
+
+    internal fun saveBlocking(): Boolean {
+        ensureLoaded()
+        if (!loaded) return false
+        val context = ApplicationLoader.applicationContext ?: return false
+        return synchronized(writeLock) {
+            val generation = synchronized(lock) { revision }
+            val file = AtomicFile(File(context.filesDir, FILE_NAME))
+            var stream: java.io.FileOutputStream? = null
+            try {
+                val data = exportJsonString(pretty = true).toByteArray(Charsets.UTF_8)
+                stream = file.startWrite()
+                stream.write(data)
+                file.finishWrite(stream)
+                savedRevision = generation
+                true
+            } catch (e: Exception) {
+                file.failWrite(stream)
+                FileLog.e("MawConfig save error", e)
+                false
             }
-        } catch (e: Exception) {
-            FileLog.e("MawConfig save error", e)
         }
     }
 
@@ -568,21 +654,21 @@ object MawConfig {
         }
     }
 
-    @JvmStatic
-    fun importJsonObject(obj: JSONObject): Boolean {
-        ensureLoaded()
-        val keys = obj.keys()
-        var any = false
-        while (keys.hasNext()) {
-            val k = keys.next()
-            if (!DEFAULTS.containsKey(k)) continue
-            val def = DEFAULTS[k]
-            val raw = obj.opt(k) ?: continue
-            val coerced: Any = when (def) {
+    internal fun parseSettings(obj: JSONObject, portable: Boolean): Map<String, Any> {
+        val result = LinkedHashMap<String, Any>()
+        for (key in obj.keys()) {
+            val default = DEFAULTS[key] ?: continue
+            if (MawSettingsSync.requiresLocalChoice(key) || (portable && MawSettingsSync.isLocalKey(key))) continue
+            val raw = obj.opt(key)
+            val value: Any = when (default) {
                 is Boolean -> when (raw) {
                     is Boolean -> raw
                     is Number -> raw.toInt() != 0
-                    is String -> raw.equals("true", true) || raw == "1"
+                    is String -> when {
+                        raw == "1" || raw.equals("true", true) -> true
+                        raw == "0" || raw.equals("false", true) -> false
+                        else -> continue
+                    }
                     else -> continue
                 }
                 is Int -> when (raw) {
@@ -590,42 +676,70 @@ object MawConfig {
                     is String -> raw.toIntOrNull() ?: continue
                     else -> continue
                 }
-                is String -> raw.toString()
+                is String -> if (raw is String || raw is Boolean || raw is Number) raw.toString() else continue
                 else -> continue
             }
-            setValue(k, coerced)
-            any = true
+            result[key] = value
         }
-        if (any) {
-            MawGlass.syncMd3Palette()
-            MawGlass.invalidateCache()
-        }
+        return result
+    }
+
+    @JvmStatic
+    fun importJsonObject(obj: JSONObject): Boolean {
+        val changes = parseSettings(obj, portable = false)
+        if (changes.isEmpty()) return obj.length() == 0
+        applySettings(changes, replace = false)
         return true
+    }
+
+    // Publish a snapshot in one writer transaction. Listeners see the final state, never a
+    // temporary reset to defaults. Refreshing the theme once avoids decoding dozens of backdrops.
+    internal fun applySettings(settings: Map<String, Any>, replace: Boolean) {
+        ensureLoaded()
+        val changed = ArrayList<String>()
+        synchronized(lock) {
+            if (replace) {
+                for (k in values.keys.toList()) {
+                    val default = DEFAULTS[k] ?: continue
+                    if (k in settings || MawSettingsSync.isLocalKey(k) || MawSettingsSync.isSecretKey(k)) continue
+                    if (storeLocked(k, default)) changed.add(k)
+                }
+            }
+            for ((k, value) in settings) {
+                if (storeLocked(k, value)) changed.add(k)
+            }
+        }
+        if (changed.isEmpty()) return
+        scheduleSave()
+        MawGlass.syncMd3Palette()
+        MawGlass.invalidateCache()
+        for (k in changed) {
+            bridgeKeyToExtera(k)
+            notifyListeners(k)
+        }
     }
 
     @JvmStatic
     fun reset() {
         ensureLoaded()
-        val existingKeys = synchronized(lock) { values.keys.toList() }
-        for (k in existingKeys) {
-            val def = DEFAULTS[k]
-            if (def != null) {
-                setValue(k, def)
-            } else {
-                synchronized(lock) { values.remove(k) }
-                notifyListeners(k)
-            }
+        val keys = synchronized(lock) {
+            val keys = values.keys.toList()
+            values.clear()
+            if (keys.isNotEmpty()) revision++
+            keys
         }
-        saveNow()
+        saveAsync()
         MawGlass.syncMd3Palette()
         MawGlass.invalidateCache()
+        for (k in keys) {
+            bridgeKeyToExtera(k)
+            notifyListeners(k)
+        }
     }
 
     @JvmStatic
     fun addListener(listener: ChangeListener) {
-        if (!listeners.contains(listener)) {
-            listeners.add(listener)
-        }
+        listeners.addIfAbsent(listener)
     }
 
     @JvmStatic
@@ -634,6 +748,10 @@ object MawConfig {
     }
 
     private fun notifyListeners(key: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { notifyListeners(key) }
+            return
+        }
         for (l in listeners) {
             try {
                 l.onConfigChanged(key)
@@ -644,19 +762,9 @@ object MawConfig {
     }
 
     private fun syncToExteraConfig() {
-        for (key in listOf(
-            "hide_stories", "filter_zalgo", "download_boost", "upload_boost",
-            "unlimited_recent_stickers", "poll_results_before_voting", "wide_posts",
-            "always_send_hd", "prefer_original_quality", "disable_number_rounding",
-            "time_with_seconds", "relative_last_seen", "hide_phone", "show_id_dc",
-            "hide_archive", "hide_all_chats", "remove_message_tail", "edited_icon",
-            "online_indicator", "forward_count", "hide_share_button", "hide_send_as",
-            "md3_switches", "md3_sliders", "feed_in_menu", "feed_wide_posts", "feed_unread_counter"
-        )) {
-            if (values.containsKey(key)) {
-                bridgeKeyToExtera(key)
-            }
-        }
+        // Keep startup and live changes on exactly the same bridge, including avatar corners,
+        // compose preferences and pause-on-minimize options. Never overwrite absent overrides.
+        for (key in values.keys) bridgeKeyToExtera(key)
     }
 
     private fun bridgeKeyToExtera(key: String) {

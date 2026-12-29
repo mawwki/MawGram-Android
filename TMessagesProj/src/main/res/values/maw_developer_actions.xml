@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="maw_developer_platform" type="id" />
+    <item name="maw_developer_check" type="id" />
+    <item name="maw_dog_play" type="id" />
+</resources>

@@ -3,6 +3,7 @@ package com.exteragram.messenger.maw
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -101,7 +102,19 @@ class MawTypingAnimHelper(private val editText: EditText) {
         val erase: Boolean,
         var age: Float = 0f,
         val duration: Float = 0.28f
-    )
+    ) {
+        // Build exactly the shader used by this keystroke. During its lifetime only the
+        // matrix and the paint opacity change, including for rainbow-colored glyphs.
+        val shader: Shader? = when (style) {
+            STYLE_PULSE -> if (erase) null else RadialGradient(0f, 0f, 1f, color, MawGlass.withAlpha(color, 0), Shader.TileMode.CLAMP)
+            STYLE_GLOW -> RadialGradient(0f, 0f, 1f,
+                intArrayOf(color, MawGlass.withAlphaF(color, 0.16f / (if (erase) 0.42f else 0.52f)), MawGlass.withAlpha(color, 0)),
+                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            STYLE_RIPPLE -> LinearGradient(0f, 0f, 1f, 0f,
+                intArrayOf(MawGlass.withAlpha(color, 0), color, MawGlass.withAlpha(color, 0)), null, Shader.TileMode.CLAMP)
+            else -> null
+        }
+    }
 
     private data class Spark(
         var x: Float,
@@ -127,9 +140,22 @@ class MawTypingAnimHelper(private val editText: EditText) {
         textAlign = Paint.Align.CENTER
     }
 
+    private val effectRect = RectF()
+    private val caretRect = RectF()
+    private val beforeRect = RectF()
+    private val effectMatrix = Matrix()
+    private val metrics = Paint.FontMetrics()
+
+    private fun setShader(glyph: GlyphAnim, x: Float, y: Float, scale: Float, opacity: Float) {
+        effectMatrix.setScale(scale, scale)
+        effectMatrix.postTranslate(x, y)
+        glyph.shader?.setLocalMatrix(effectMatrix)
+        paint.shader = glyph.shader
+        paint.alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
+    }
+
     private var lastTickMs = 0L
     private var hueClock = 0f
-    private var blinkClock = 0f
     private var caretCurX = 0f
     private var caretCurY = 0f
     private var caretTargetX = 0f
@@ -145,7 +171,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
             if (!enabled() || !editText.isAttachedToWindow || editText.layoutParams == null) return
             if (count > 0 && after == 0) {
-                lastBeforeRect = caretRectAt(start + count)
+                lastBeforeRect = caretRectAt(start + count, beforeRect)
             }
         }
 
@@ -159,6 +185,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
                 val r = lastBeforeRect ?: caretRectAt(start)
                 emitEffect(r, "", erase = true)
             }
+            lastBeforeRect = null
             syncCaretTarget(snap = false)
         }
 
@@ -178,6 +205,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
     fun detach() {
         if (!attached) return
         attached = false
+        resetEffects()
         try {
             editText.removeTextChangedListener(watcher)
         } catch (_: Throwable) {}
@@ -189,7 +217,16 @@ class MawTypingAnimHelper(private val editText: EditText) {
         }
     }
 
-    private fun caretRectAt(offset: Int): RectF {
+    fun resetEffects() {
+        glyphs.clear()
+        sparks.clear()
+        hasCaret = false
+        lastBeforeRect = null
+        lastTickMs = 0L
+        paint.shader = null
+    }
+
+    private fun caretRectAt(offset: Int, out: RectF = caretRect): RectF {
         val layout: Layout? = editText.layout
         val padL = editText.totalPaddingLeft.toFloat()
         val padT = editText.totalPaddingTop.toFloat()
@@ -197,7 +234,8 @@ class MawTypingAnimHelper(private val editText: EditText) {
         val scrollY = editText.scrollY.toFloat()
         if (layout == null) {
             val h = max(dpf2(18f), editText.textSize * 1.2f)
-            return RectF(padL, padT, padL + dpf2(10f), padT + h)
+            out.set(padL, padT, padL + dpf2(10f), padT + h)
+            return out
         }
         val safeOffset = offset.coerceIn(0, layout.text.length)
         val line = layout.getLineForOffset(safeOffset)
@@ -205,7 +243,8 @@ class MawTypingAnimHelper(private val editText: EditText) {
         val top = padT + layout.getLineTop(line) - scrollY
         val bottom = padT + layout.getLineBottom(line) - scrollY
         val h = max(dpf2(14f), bottom - top)
-        return RectF(x - dpf2(4f), top, x + dpf2(6f), top + h)
+        out.set(x - dpf2(4f), top, x + dpf2(6f), top + h)
+        return out
     }
 
     private fun syncCaretTarget(snap: Boolean) {
@@ -219,7 +258,6 @@ class MawTypingAnimHelper(private val editText: EditText) {
             caretCurY = caretTargetY
             hasCaret = true
         }
-        blinkClock = 0f
         editText.postInvalidateOnAnimation()
     }
 
@@ -261,13 +299,15 @@ class MawTypingAnimHelper(private val editText: EditText) {
             glyphs.add(GlyphAnim(RectF(rect), cx, cy, text, color, st, erase, 0f, dur))
             while (glyphs.size > 28) glyphs.removeAt(0)
         }
-        blinkClock = 0f
         lastTickMs = SystemClock.uptimeMillis()
         editText.postInvalidateOnAnimation()
     }
 
     fun onDraw(canvas: Canvas) {
-        if (!enabled()) return
+        if (!enabled() || !attached || editText.windowVisibility != android.view.View.VISIBLE || !editText.isShown) {
+            if (hasCaret || glyphs.isNotEmpty() || sparks.isNotEmpty()) resetEffects()
+            return
+        }
 
         val now = SystemClock.uptimeMillis()
         val dt = if (lastTickMs == 0L) 0.016f else ((now - lastTickMs) / 1000f).coerceIn(0.001f, 0.05f)
@@ -317,14 +357,14 @@ class MawTypingAnimHelper(private val editText: EditText) {
             val follow = (dt * 18f * speedMul).coerceIn(0.12f, 0.65f)
             caretCurX += (caretTargetX - caretCurX) * follow
             caretCurY += (caretTargetY - caretCurY) * follow
-            blinkClock += dt
         }
 
         canvas.save()
         canvas.translate(editText.scrollX.toFloat(), editText.scrollY.toFloat())
 
         // 1. Paint glyph effects
-        for (g in glyphs) {
+        for (index in glyphs.indices) {
+            val g = glyphs[index]
             val t = (g.age / max(0.05f, g.duration)).coerceIn(0f, 1f)
             val easeOut = 1f - (1f - t).pow(3)
             val fade = 1f - t
@@ -336,12 +376,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
                         val maxR = dpf2(15f) * sizeMul * (0.75f + 0.25f * intens)
                         val r1 = dpf2(3f) + maxR * easeOut
                         val r2 = dpf2(2f) + maxR * 0.65f * (t * 1.25f).coerceIn(0f, 1f)
-                        paint.shader = RadialGradient(
-                            g.cx, g.cy, max(1f, r1),
-                            MawGlass.withAlphaF(c, (0.28f * fade * intens).coerceIn(0f, 0.6f)),
-                            MawGlass.withAlpha(c, 0),
-                            Shader.TileMode.CLAMP
-                        )
+                        setShader(g, g.cx, g.cy, max(1f, r1), (0.28f * fade * intens).coerceIn(0f, 0.6f))
                         canvas.drawCircle(g.cx, g.cy, r1, paint)
                         paint.shader = null
 
@@ -367,22 +402,22 @@ class MawTypingAnimHelper(private val editText: EditText) {
                         val spring = sin(t * Math.PI.toFloat())
                         val sc = 1f + 0.36f * spring * intens * sizeMul
                         val liftY = -dpf2(3.5f) * spring * intens * sizeMul
-                        val pill = RectF(
+                        effectRect.set(
                             g.rect.left - dpf2(2f) * sizeMul,
                             g.rect.top + liftY,
                             max(g.rect.left + dpf2(10f), g.rect.right + dpf2(2f) * sizeMul),
                             g.rect.bottom + liftY
                         )
                         paint.color = MawGlass.withAlphaF(c, (0.24f * fade * intens).coerceIn(0f, 0.55f))
-                        canvas.drawRoundRect(pill, dpf2(6f), dpf2(6f), paint)
+                        canvas.drawRoundRect(effectRect, dpf2(6f), dpf2(6f), paint)
                         if (g.text.isNotEmpty()) {
                             canvas.save()
                             canvas.translate(g.cx, g.cy + liftY)
                             canvas.scale(sc, sc)
                             textPaint.textSize = editText.textSize
                             textPaint.color = MawGlass.withAlphaF(c, (0.75f * fade * intens).coerceIn(0f, 0.95f))
-                            val fm = textPaint.fontMetrics
-                            canvas.drawText(g.text, 0f, -(fm.ascent + fm.descent) * 0.5f, textPaint)
+                            textPaint.getFontMetrics(metrics)
+                            canvas.drawText(g.text, 0f, -(metrics.ascent + metrics.descent) * 0.5f, textPaint)
                             canvas.restore()
                         }
                     } else {
@@ -390,42 +425,24 @@ class MawTypingAnimHelper(private val editText: EditText) {
                         val sc = max(0.35f, 1f - 0.65f * easeOut)
                         val w = max(dpf2(6f), g.rect.width() * sc)
                         val h = max(dpf2(6f), g.rect.height() * sc)
-                        val pill = RectF(g.cx - w * 0.5f, g.cy - h * 0.5f + dropY, g.cx + w * 0.5f, g.cy + h * 0.5f + dropY)
+                        effectRect.set(g.cx - w * 0.5f, g.cy - h * 0.5f + dropY, g.cx + w * 0.5f, g.cy + h * 0.5f + dropY)
                         paint.color = MawGlass.withAlphaF(c, (0.28f * fade * intens).coerceIn(0f, 0.6f))
-                        canvas.drawRoundRect(pill, dpf2(5f), dpf2(5f), paint)
+                        canvas.drawRoundRect(effectRect, dpf2(5f), dpf2(5f), paint)
                     }
                 }
                 STYLE_GLOW -> {
                     val radius = max(1f, dpf2(18f) * sizeMul * (0.65f + 0.5f * easeOut) * (0.7f + 0.3f * intens))
-                    paint.shader = RadialGradient(
-                        g.cx, g.cy, radius,
-                        intArrayOf(
-                            MawGlass.withAlphaF(c, ((if (g.erase) 0.42f else 0.52f) * fade * intens).coerceIn(0f, 0.85f)),
-                            MawGlass.withAlphaF(c, (0.16f * fade * intens).coerceIn(0f, 0.35f)),
-                            MawGlass.withAlpha(c, 0)
-                        ),
-                        floatArrayOf(0f, 0.45f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
+                    setShader(g, g.cx, g.cy, radius, ((if (g.erase) 0.42f else 0.52f) * fade * intens).coerceIn(0f, 0.85f))
                     canvas.drawCircle(g.cx, g.cy, radius, paint)
                     paint.shader = null
                 }
                 STYLE_RIPPLE -> {
                     val span = max(dpf2(14f), g.rect.width() + dpf2(14f) * sizeMul)
                     val curW = if (g.erase) span * (1f - easeOut) else span * easeOut
-                    val waveRect = RectF(g.cx - curW * 0.5f, g.rect.top + 1f, g.cx + curW * 0.5f, g.rect.bottom - 1f)
+                    effectRect.set(g.cx - curW * 0.5f, g.rect.top + 1f, g.cx + curW * 0.5f, g.rect.bottom - 1f)
                     if (curW > 1f) {
-                        paint.shader = LinearGradient(
-                            waveRect.left, waveRect.top, waveRect.right, waveRect.top,
-                            intArrayOf(
-                                MawGlass.withAlpha(c, 0),
-                                MawGlass.withAlphaF(c, (0.32f * fade * intens).coerceIn(0f, 0.65f)),
-                                MawGlass.withAlpha(c, 0)
-                            ),
-                            floatArrayOf(0f, 0.5f, 1f),
-                            Shader.TileMode.CLAMP
-                        )
-                        canvas.drawRoundRect(waveRect, dpf2(5f), dpf2(5f), paint)
+                        setShader(g, effectRect.left, effectRect.top, curW, (0.32f * fade * intens).coerceIn(0f, 0.65f))
+                        canvas.drawRoundRect(effectRect, dpf2(5f), dpf2(5f), paint)
                         paint.shader = null
                     }
                     strokePaint.strokeWidth = dpf2(2f)
@@ -437,9 +454,9 @@ class MawTypingAnimHelper(private val editText: EditText) {
                     if (!g.erase) {
                         val barH = (g.rect.height() + dpf2(4f)) * (0.6f + 0.4f * (1f - t))
                         val barW = dpf2(3f) * sizeMul
-                        val bar = RectF(g.cx - barW * 0.5f, g.cy - barH * 0.5f, g.cx + barW * 0.5f, g.cy + barH * 0.5f)
+                        effectRect.set(g.cx - barW * 0.5f, g.cy - barH * 0.5f, g.cx + barW * 0.5f, g.cy + barH * 0.5f)
                         paint.color = MawGlass.withAlphaF(c, (0.75f * fade * intens).coerceIn(0f, 0.95f))
-                        canvas.drawRoundRect(bar, dpf2(1.5f), dpf2(1.5f), paint)
+                        canvas.drawRoundRect(effectRect, dpf2(1.5f), dpf2(1.5f), paint)
                     } else {
                         val w = max(dpf2(8f), g.rect.width() + dpf2(6f)) * sizeMul * (1f - 0.35f * easeOut)
                         strokePaint.strokeWidth = dpf2(2f)
@@ -451,7 +468,8 @@ class MawTypingAnimHelper(private val editText: EditText) {
         }
 
         // 2. Paint sparks / embers
-        for (s in sparks) {
+        for (index in sparks.indices) {
+            val s = sparks[index]
             val t = (s.age / max(0.05f, s.life)).coerceIn(0f, 1f)
             val alpha = ((1f - t) * 0.92f * intens).coerceIn(0f, 1f)
             val sz = s.size * sizeMul * (1f - 0.5f * t)

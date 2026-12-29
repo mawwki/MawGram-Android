@@ -8,10 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.View
@@ -53,6 +51,8 @@ class MawSplashOverlay(context: Context) : View(context) {
     private val rect = Rect()
     private val rectF = RectF()
     private val path = Path()
+    private val glow = MawAccentGlow()
+    private val metrics = Paint.FontMetrics()
 
     init {
         isClickable = true
@@ -75,6 +75,7 @@ class MawSplashOverlay(context: Context) : View(context) {
         fadeAnimator?.removeAllListeners()
         fadeAnimator?.cancel()
         fadeAnimator = null
+        logoBitmap = null
         super.onDetachedFromWindow()
     }
 
@@ -90,6 +91,7 @@ class MawSplashOverlay(context: Context) : View(context) {
             interpolator = MawMotion.effectsInInterpolator()
             addUpdateListener { va ->
                 fadeT = MawMotion.clamp01(va.animatedValue as Float)
+                this@MawSplashOverlay.alpha = fadeT
                 invalidate()
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -132,13 +134,6 @@ class MawSplashOverlay(context: Context) : View(context) {
         val dark = MawGlass.isDarkTheme()
         val accent = MawGlass.accentColor()
 
-        val layerAlpha = (fadeT * 255f).toInt().coerceIn(0, 255)
-        val saveCount = if (layerAlpha < 255) {
-            canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), layerAlpha)
-        } else {
-            canvas.save()
-        }
-
         rect.set(0, 0, w, h)
         when {
             MawGlass.enabled() -> {
@@ -166,9 +161,7 @@ class MawSplashOverlay(context: Context) : View(context) {
         run {
             val glowR = max(1f, dpf2(118f) * (0.94 + 0.06 * sin(elapsedSec * 2.8)).toFloat())
             val c0 = MawGlass.withAlphaF(accent, if (dark) 0.28f else 0.22f)
-            paint.shader = RadialGradient(0f, 0f, glowR, c0, MawGlass.withAlpha(accent, 0), Shader.TileMode.CLAMP)
-            canvas.drawCircle(0f, 0f, glowR, paint)
-            paint.shader = null
+            glow.paint(canvas, 0f, 0f, glowR, c0)
         }
 
         // 2. Rotating 10-lobe MD3E scalloped halo (138dp)
@@ -193,8 +186,8 @@ class MawSplashOverlay(context: Context) : View(context) {
         val fgColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         titlePaint.textSize = dpf2(34f)
         titlePaint.color = MawGlass.withAlphaF(fgColor, enterT)
-        val fm = titlePaint.fontMetrics
-        val baseline = titleY + dpf2(24f) - (fm.ascent + fm.descent) * 0.5f
+        titlePaint.getFontMetrics(metrics)
+        val baseline = titleY + dpf2(24f) - (metrics.ascent + metrics.descent) * 0.5f
         canvas.drawText("MawGram", 0f, baseline, titlePaint)
 
         val barW = dpf2(184f)
@@ -212,13 +205,12 @@ class MawSplashOverlay(context: Context) : View(context) {
         path.addRoundRect(rectF, barH * 0.5f, barH * 0.5f, Path.Direction.CW)
         canvas.clipPath(path)
         paint.color = MawGlass.withAlphaF(accent, enterT)
-        canvas.drawRoundRect(RectF(pillX, barY, pillX + pillW, barY + barH), barH * 0.5f, barH * 0.5f, paint)
+        canvas.drawRoundRect(pillX, barY, pillX + pillW, barY + barH, barH * 0.5f, barH * 0.5f, paint)
         canvas.restore()
 
         canvas.restore()
-        canvas.restoreToCount(saveCount)
 
-        if ((!fading || fadeT > 0.005f) && windowVisibility == View.VISIBLE) {
+        if (!fading && windowVisibility == View.VISIBLE && isShown) {
             postInvalidateOnAnimation()
         }
     }

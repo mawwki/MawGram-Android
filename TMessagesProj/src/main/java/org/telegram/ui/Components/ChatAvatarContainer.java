@@ -222,6 +222,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
 
             @Override
             protected void onDraw(Canvas canvas) {
+                imageReceiver.setAllowCustomAvatarShape(animatedEmojiDrawable == null &&
+                        ChatAvatarContainer.this.avatarDrawable.getAvatarType() == AvatarDrawable.AVATAR_TYPE_NORMAL &&
+                        ChatAvatarContainer.this.avatarDrawable.getCustomIcon() == null && avatarBaseRadius > 0);
                 if (allowDrawStories && animatedEmojiDrawable == null) {
                     params.originalAvatarRect.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
                     params.drawSegments = true;
@@ -750,6 +753,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         titleTextLargerCopyView.setRightDrawable2(titleTextView.getRightDrawable2());
         titleTextLargerCopyView.setRightDrawableOutside(titleTextView.getRightDrawableOutside());
         titleTextLargerCopyView.setLeftDrawable(titleTextView.getLeftDrawable());
+        titleTextLargerCopyView.copyMawGift(titleTextView);
         titleTextLargerCopyView.setText(titleTextView.getText());
         titleTextLargerCopyView.animate().alpha(0).setDuration(350).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).withEndAction(() -> {
             SimpleTextView titleTextLargerCopyView2 = this.titleTextLargerCopyView.get();
@@ -987,10 +991,6 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     public void setTitleIcons(Drawable leftIcon, Drawable mutedIcon) {
         this.mutedIcon = mutedIcon;
         titleTextView.setLeftDrawable(leftIcon);
-        final long roleUserId = parentFragment != null && parentFragment.getCurrentUser() != null
-            && MawOfficialChannel.hasRoleIcon(parentFragment.getCurrentUser().id) ? parentFragment.getCurrentUser().id : 0L;
-        titleTextView.setLeftDrawableOnClick(roleUserId != 0L
-            ? v -> MawOfficialChannel.showRoleBulletin(parentFragment, roleUserId) : null);
         if (!rightDrawableIsScamOrVerified && !rightDrawableIsScam) {
             if (mutedIcon != null) {
                 rightDrawable2ContentDescription = getString(R.string.NotificationsMuted);
@@ -1149,9 +1149,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         titleTextView.setRightDrawable2(drawable2);
         if (official && officialDrawable != null) {
             if (drawable1 == officialDrawable) {
-                titleTextView.setRightDrawableOnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && MawOfficialChannel.isOfficial(parentFragment.getCurrentUser())));
+                titleTextView.setRightDrawableOnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment));
             } else if (drawable2 == officialDrawable) {
-                titleTextView.setRightDrawable2OnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment, parentFragment != null && MawOfficialChannel.isOfficial(parentFragment.getCurrentUser())));
+                titleTextView.setRightDrawable2OnClick(v -> MawOfficialChannel.showOfficialBulletin(parentFragment));
             }
         }
         checkActionBar(animated);

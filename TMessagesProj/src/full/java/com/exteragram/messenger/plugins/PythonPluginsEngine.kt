@@ -1208,6 +1208,10 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
         callback: Utilities.Callback<String>?,
         delegate: PipController.InstallerDelegate?
     ) {
+        if (!MawPluginGuard.acceptInstall(filePath, pluginMetadata)) {
+            callback?.run(MawPluginGuard.unverifiedMessage())
+            return
+        }
         PluginsController.runOnPluginsQueue {
             var pluginId: String? = null
             var pluginFile: File? = null

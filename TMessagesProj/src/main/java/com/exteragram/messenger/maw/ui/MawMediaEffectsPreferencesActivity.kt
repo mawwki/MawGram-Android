@@ -1,5 +1,7 @@
 package com.exteragram.messenger.maw.ui
 
+import com.exteragram.messenger.maw.MawSetupLinks
+
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -180,6 +182,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         addChips(catsCard, "Где показывать", "cats_scope", arrayOf("Везде", "Личные", "Группы/Каналы"))
         root.addView(catsCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
+        MawSetupLinks.locate(this, glassRoot)
         fragmentView = glassRoot
         return glassRoot
     }
@@ -257,6 +260,8 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
 
         val lp1 = LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f).apply { rightMargin = dp(4f) }
         val lp2 = LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f).apply { leftMargin = dp(4f) }
+        MawSetupLinks.bind(pickFileBtn, "effects/video-file")
+        MawSetupLinks.bind(urlBtn, "effects/video-url")
         row.addView(pickFileBtn, lp1)
         row.addView(urlBtn, lp2)
         parent.addView(row)
@@ -488,6 +493,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
                     }
                 }
             }
+            MawSetupLinks.bind(tile, "effects/wallpaper-${item.index}")
             row.addView(tile, LayoutHelper.createLinear(96, 134, 0f, 0f, 8f, 0f))
         }
         parent.addView(hsv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
@@ -533,6 +539,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         }
         row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
         row.addView(sw, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+        MawSetupLinks.bind(row, "effects/$key")
         row.setOnClickListener { sw.toggle(true) }
         parent.addView(row)
     }
@@ -558,6 +565,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         }
         box.addView(header)
         box.addView(seek)
+        MawSetupLinks.bind(box, "effects/$key")
         parent.addView(box)
     }
 
@@ -598,9 +606,11 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
                 }
             }
             views.add(chip)
+            MawSetupLinks.bind(chip, "effects/$key")
             row.addView(chip, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 6f, 0f))
         }
         updateHighlight(MawConfig.intValue(key).coerceIn(0, labels.lastIndex))
+        MawSetupLinks.bind(hsv, "effects/$key")
         parent.addView(hsv)
     }
 

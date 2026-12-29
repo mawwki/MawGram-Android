@@ -45,7 +45,7 @@ object MawGiftPrefs {
 
     fun proxyPass(): String = BuildConfig.MAWGIFT_PROXY_PASS
 
-    /** Fail-closed: without a valid build-time proxy the API is completely disabled. */
+    /** Required for private API operations. Public recipient lookups also support the Desktop endpoint. */
     fun isProxyConfigured(): Boolean {
         val host = proxyHost()
         val port = proxyPort()
@@ -71,10 +71,28 @@ object MawGiftPrefs {
         get()?.edit()?.putInt(KEY_LAST_MOD_REV_PREFIX + userId, revision)?.apply()
     }
 
-    fun giftJson(userId: Long): String = get()?.getString(KEY_GIFT_PREFIX + userId, "")?.trim().orEmpty()
+    fun giftJson(viewer: Long, userId: Long): String {
+        val prefs = get() ?: return ""
+        val key = "${KEY_GIFT_PREFIX}${viewer}_$userId"
+        // Migrate the old public, recipient-only record on first access.
+        val legacy = KEY_GIFT_PREFIX + userId
+        val json = prefs.getString(key, null) ?: prefs.getString(legacy, null) ?: return ""
+        if (prefs.contains(legacy)) prefs.edit().putString(key, json).remove(legacy).apply()
+        return json
+    }
 
-    fun setGiftJson(userId: Long, json: String) {
-        get()?.edit()?.putString(KEY_GIFT_PREFIX + userId, json)?.apply()
+    fun setGiftJson(viewer: Long, userId: Long, json: String?) {
+        get()?.edit()?.putString("${KEY_GIFT_PREFIX}${viewer}_$userId", json)?.apply()
+    }
+
+    /** Called only on the public cache queue so logout never enumerates preferences on the UI thread. */
+    fun clearViewer(viewer: Long) {
+        if (viewer <= 0) return
+        val prefs = get() ?: return
+        val prefix = "${KEY_GIFT_PREFIX}${viewer}_"
+        val editor = prefs.edit()
+        for (key in prefs.all.keys) if (key.startsWith(prefix)) editor.remove(key)
+        editor.remove("desktop_$viewer").apply()
     }
 
     fun assetEtag(key: String): String = get()?.getString(KEY_ASSET_ETAG_PREFIX + key, "")?.trim().orEmpty()

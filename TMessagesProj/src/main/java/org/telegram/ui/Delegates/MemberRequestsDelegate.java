@@ -584,7 +584,7 @@ public class MemberRequestsDelegate implements MemberRequestCell.OnClickListener
             switch (viewType) {
                 default:
                 case 0:
-                    MemberRequestCell cell = new MemberRequestCell(parent.getContext(), MemberRequestsDelegate.this, isChannel);
+                    MemberRequestCell cell = new MemberRequestCell(parent.getContext(), MemberRequestsDelegate.this, isChannel, currentAccount);
                     view = cell;
                     break;
                 case 1:

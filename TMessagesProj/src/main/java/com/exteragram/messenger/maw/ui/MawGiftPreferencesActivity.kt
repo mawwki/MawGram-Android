@@ -1,11 +1,12 @@
 package com.exteragram.messenger.maw.ui
 
+import com.exteragram.messenger.maw.MawSetupLinks
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -15,6 +16,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.maw.MawGiftApi
 import com.exteragram.messenger.maw.MawGiftPrefs
+import com.exteragram.messenger.maw.MawGiftStore
 import com.exteragram.messenger.maw.MawGlass
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.R
@@ -68,31 +70,36 @@ class MawGiftPreferencesActivity : BaseFragment() {
         addSection(col, "Официальный API")
         val infoCard = createCard(context)
         addInfoRow(infoCard, "Контракт", "MawGift API v1.0")
-        addInfoRow(infoCard, "Адрес и прокси", "заданы сборкой, пользователю недоступны")
-        addInfoRow(
-            infoCard,
-            "Прокси",
-            if (MawGiftPrefs.isProxyConfigured()) "постоянный, из сборки" else "не задан — API отключён"
-        )
-        addInfoRow(
-            infoCard,
-            "Сеть",
-            when {
-                MawGiftApi.isNetworkEnabled() -> "запросы идут только через прокси"
-                MawGiftPrefs.isProxyConfigured() -> "отключена: адрес сервера — заглушка сборки"
-                else -> "полностью отключена (fail-closed)"
-            }
-        )
+        val desktop = MawGiftApi.allowsDesktopLookup()
+        addInfoRow(infoCard, "Источник", if (desktop) "MawGram Desktop · Komaru" else "Сервер из сборки")
+        if (desktop) {
+            val route = MawGiftApi.desktopRoute()
+            addInfoRow(infoCard, "Подключение", when (route) {
+                "SOCKS5" -> "HTTPS через SOCKS5"
+                "BLOCKED" -> "Настроенный SOCKS5 несовместим"
+                else -> "HTTPS"
+            })
+            addInfoRow(infoCard, "Загрузка", "Автоматически при открытии профиля")
+        } else {
+            addInfoRow(infoCard, "Прокси", if (MawGiftPrefs.isProxyConfigured()) "Из сборки" else "Не задан")
+            addInfoRow(infoCard, "Сеть", if (MawGiftApi.isNetworkEnabled()) "Только через прокси" else "Недоступна")
+        }
         addCard(col, infoCard)
 
         val safetyCard = createCard(context)
         addInfoRow(
             safetyCard,
             "Безопасность",
-            "Ответы проверяются по схеме; сервер не может выполнять команды на устройстве."
+            if (desktop) "Сервис 79-174-81-218.sslip.io получает ID открытого профиля и IP подключения. Данные входа и переписка не передаются."
+            else "Клиент проверяет формат ответов и использует только данные подарков."
         )
         addCard(col, safetyCard)
 
+        if (desktop) {
+            MawSetupLinks.locate(this, rootFrame)
+            fragmentView = rootFrame
+            return rootFrame
+        }
         addSection(col, "Управление подарками")
         val actions = createCard(context)
         addInfoRow(actions, "Токен в APK", "не хранится — только веб-логин")
@@ -108,6 +115,7 @@ class MawGiftPreferencesActivity : BaseFragment() {
         addInfoRow(helpCard, "Почему так", "токен больше не попадает в APK и его нельзя извлечь из приложения")
         addCard(col, helpCard)
 
+        MawSetupLinks.locate(this, rootFrame)
         fragmentView = rootFrame
         return rootFrame
     }
@@ -180,12 +188,11 @@ class MawGiftPreferencesActivity : BaseFragment() {
             text = value
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(10f), 0, 0, 0)
         }
         row.addView(tv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
-        row.addView(valTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
+        row.addView(valTv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1.65f))
+        if (onClick != null) MawSetupLinks.bind(row, "gift/panel")
         parent.addView(row)
     }
 }

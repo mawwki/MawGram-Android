@@ -231,6 +231,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }));
     }
 
+    public int setupRowId;
+
     public SettingsActivity() {
         this(null);
     }
@@ -270,7 +272,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void clearViews() {
         if (ignoreClearViews) return;
+        cancelHeaderAnimation();
         super.clearViews();
+    }
+
+    private void cancelHeaderAnimation() {
+        if (actionBarVisibleAnimator != null) {
+            actionBarVisibleAnimator.cancel();
+            actionBarVisibleAnimator = null;
+        }
     }
 
     @Override
@@ -302,13 +312,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 try {
-                    MawGlass.paintUnifiedWindowBackground(canvas, this);
-                } catch (Throwable ignore) {
+                    if (!MawGlass.paintUnifiedWindowBackground(canvas, this)) {
+                        canvas.drawColor(getThemedColor(Theme.key_windowBackgroundGray));
+                    }
+                } catch (RuntimeException e) {
+                    canvas.drawColor(getThemedColor(Theme.key_windowBackgroundGray));
+                    FileLog.e(e);
                 }
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
                 super.dispatchDraw(canvas);
-                glassEngine.invalidate();
                 if (!hasMainTabs) {
                     AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
                 }
@@ -393,7 +406,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         listView.adapter.setApplyBackground(false);
         listView.setSections();
         listView.setSectionsDrawBackground(!MawGlass.unifiedBackground());
-        BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight + MainTabsUiHelper.getFloatingTabsPadding(hasMainTabs));
         listView.setClipToPadding(false);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -567,11 +579,32 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarVisible(true, false);
 
         ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
+        if (setupRowId > 0) {
+            final int row = setupRowId;
+            setupRowId = 0;
+            listView.post(() -> {
+                if (listView == null) return;
+                int position = listView.findPositionByItemId(row);
+                if (position >= 0) {
+                    listView.scrollToPosition(position);
+                    listView.highlightRow(() -> listView.findPositionByItemId(row));
+                }
+            });
+        }
         return fragmentView = contentView;
     }
 
     @Override
+    protected void onViewCreated(View view) {
+        super.onViewCreated(view);
+        // The base glass setup resets list padding after createView(). Also cover reattachment
+        // without a fresh system-insets event.
+        applySettingsInsets(mSystemInsets);
+    }
+
+    @Override
     public void onFragmentDestroy() {
+        cancelHeaderAnimation();
         super.onFragmentDestroy();
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -675,10 +708,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (actionBarVisible == visible && !force) return;
 
         actionBarVisible = visible;
-        if (actionBarVisibleAnimator != null) {
-            actionBarVisibleAnimator.cancel();
-            actionBarVisibleAnimator = null;
-        }
+        cancelHeaderAnimation();
         if (!animated) {
             setActionBarVisibilityFactor(visible ? 1f : 0f);
         } else {
@@ -1104,9 +1134,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return true;
         }
 
-        if (item.id == -1) {
-            presentFragment(new DebugActivity());
-            return true;
+        if (item.instanceOf(SettingCell.Factory.class)) {
+            String route = com.exteragram.messenger.maw.MawSetupLinks.settingsUrl(item.id);
+            if (route != null) {
+                ItemOptions options = ItemOptions.makeOptions(this, view)
+                    .add(R.drawable.msg_link2, getString(R.string.CopyLink), () -> {
+                        if (AndroidUtilities.addToClipboard(route)) BulletinFactory.of(this).createCopyLinkBulletin().show();
+                    });
+                if (item.id == -1) options.add(R.drawable.msg_settings, getString(R.string.DebugMenu),
+                    () -> presentFragment(new DebugActivity()));
+                options.setScrimViewBackground(listView.getClipBackground(view)).show();
+                return true;
+            }
         }
 
         if (item.instanceOf(SettingsSearchCell.Factory.class)) {
@@ -1154,11 +1193,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @NonNull
     private WindowInsetsCompat onApplyWindowInsets(@NonNull View v, @NonNull WindowInsetsCompat insets) {
-        final Insets systemInsets = AndroidUtilities.getDefaultWindowInsets(insets, false);
-        navigationBarHeight = systemInsets.bottom;
-        updateActionBarFadeHeight(systemInsets.top);
-        BaseFragmentSimpleGlass.setListViewParams(listView, systemInsets.top, systemInsets.bottom, dp(12), additionNavigationBarHeight + MainTabsUiHelper.getFloatingTabsPadding(hasMainTabs));
+        mSystemInsets = AndroidUtilities.getDefaultWindowInsets(insets, false);
+        applySettingsInsets(mSystemInsets);
         return WindowInsetsCompat.CONSUMED;
+    }
+
+    private void applySettingsInsets(Insets systemInsets) {
+        navigationBarHeight = systemInsets.bottom;
+        additionNavigationBarHeight = MainTabsUiHelper.getAdditionalNavigationBarHeight(hasMainTabs);
+        updateActionBarFadeHeight(systemInsets.top);
+        final int tabsHeight = additionNavigationBarHeight + MainTabsUiHelper.getFloatingTabsPadding(hasMainTabs);
+        BaseFragmentSimpleGlass.setListViewParams(listView, systemInsets.top, navigationBarHeight, dp(12), tabsHeight + dp(8));
     }
 
     public static class AccountCell extends LinearLayout implements Theme.Colorable {

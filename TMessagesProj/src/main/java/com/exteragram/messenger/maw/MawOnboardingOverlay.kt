@@ -44,7 +44,7 @@ class MawOnboardingOverlay @JvmOverloads constructor(
     private data class StepInfo(val title: String, val subtitle: String, val badge: String)
 
     private val steps = arrayOf(
-        StepInfo("Добро пожаловать в MawGram", "Фирменный Liquid Glass, Material 3 Expressive и котики Комару", "Старт"),
+        StepInfo("Добро пожаловать в MawGram", "Фирменный Glass + MD3E, Material 3 Expressive и котики Комару", "Старт"),
         StepInfo("Стиль и стекло", "Выберите визуальный режим и прозрачность", "1 / 6"),
         StepInfo("Акцент и аватарки", "Цвет интерфейса и форма всех аватарок", "2 / 6"),
         StepInfo("Живые видео-обои", "Фон на чатах, списке диалогов и в настройках", "3 / 6"),
@@ -313,7 +313,6 @@ class MawOnboardingOverlay @JvmOverloads constructor(
                     MawGlass.setStyleMode(it); renderStep(currentStep, 0)
                 }
                 addStepToggle("Единый размытый фон везде", "maw_glass_unified_bg", fg)
-                addStepToggle("Стеклянные рамки и блики", "maw_glass_border", fg)
                 addStepSlider("Размытие стекла", "maw_glass_blur", 0, 48, " px", fg, sub)
                 addStepSlider("Прозрачность панелей", "maw_glass_opacity", 15, 85, "%", fg, sub)
             }
@@ -382,7 +381,7 @@ class MawOnboardingOverlay @JvmOverloads constructor(
                 val logo = ImageView(ctx).apply { setImageResource(R.drawable.mawgram_logo) }
                 stepBody.addView(logo, LayoutHelper.createLinear(76, 76, Gravity.CENTER_HORIZONTAL, 0, 8, 0, 14))
                 val summary = TextView(ctx).apply {
-                    text = "• Единый Liquid Glass фон везде\n• Настроенные аватарки и акцент\n• Комару на поле ввода и быстрые чаты\n\nНажмите «Начать», чтобы перейти к чатам!"
+                    text = "• Единый фон интерфейса\n• Настроенные аватарки и акцент\n• Комару на поле ввода и быстрые чаты\n\nНажмите «Начать», чтобы перейти к чатам!"
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
                     setTextColor(sub)

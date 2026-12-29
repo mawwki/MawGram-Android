@@ -747,7 +747,7 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
         }
     }
 
-    protected final boolean hasParentView() {
+    public final boolean hasParentView() {
         return !parentViews.isEmpty() || masterParent != null && masterParent.get() != null || getCallback() != null;
     }
 

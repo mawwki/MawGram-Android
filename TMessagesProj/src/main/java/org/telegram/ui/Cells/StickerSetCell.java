@@ -332,6 +332,7 @@ public class StickerSetCell extends FrameLayout implements Theme.Colorable {
 
     @SuppressLint("SetTextI18n")
     public void setStickersSet(TLRPC.TL_messages_stickerSet set, boolean divider, boolean search) {
+        imageView.getImageReceiver().setAllowCustomAvatarShape(false);
         iconThemed = false;
         needDivider = divider;
         stickersSet = set;

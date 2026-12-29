@@ -6,6 +6,8 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.RectF;
+import com.exteragram.messenger.maw.MawMotion;
 import android.graphics.Paint;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -357,6 +359,9 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
     private final Runnable restoreDrawSelector = () -> setSkipDrawSelector(false);
 
+    private final RectF pill = new RectF();
+    private float pillTarget = Float.NaN;
+    private boolean springSelector;
     private boolean drawCustomSelector;
     private void setSkipDrawSelector(boolean skipDrawSelector) {
         drawCustomSelector = skipDrawSelector;
@@ -370,7 +375,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             }
 
             if (child instanceof GlassTabView) {
-                ((GlassTabView) child).setSkipDrawSelector(skipDrawSelector);
+                ((GlassTabView) child).setSkipDrawSelector(skipDrawSelector || springSelector);
             }
         }
         invalidate();
@@ -384,15 +389,40 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
-        if (drawCustomSelector) {
-            final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
-            final float sWidth = getInterpolatedWidthByX(x, this);
-            final float sHeight = getHeight() - getPaddingTop() - getPaddingBottom();
-
-            canvas.drawRoundRect(
-                    x - sWidth / 2f, (getHeight() - sHeight) / 2f,
-                    x + sWidth / 2f, (getHeight() + sHeight) / 2f,
-                    sHeight / 2f, sHeight / 2f, selectorPaint);
+        boolean useSpring = MawMotion.usesMaterialTransitions();
+        View selected = useSpring ? findSelectedTab() : null;
+        if (springSelector != (selected != null)) {
+            springSelector = selected != null;
+            setSkipDrawSelector(drawCustomSelector);
+            pillTarget = Float.NaN;
+        }
+        if (springSelector) {
+            for (int i = 0; i < getChildCount(); i++) {
+                if (getChildAt(i) instanceof GlassTabView tab) tab.setSkipDrawSelector(true);
+            }
+            if (!isInLongPress && !drawCustomSelector) {
+                float target = selected.getX() + selected.getWidth() * .5f;
+                if (Float.isNaN(pillTarget) || MawMotion.systemReducedMotion()) {
+                    selectedTabPositionX.cancel();
+                    animatedLongSelectedViewCenterX = target;
+                } else if (Math.abs(target - pillTarget) > .1f) {
+                    selectedTabPositionX.animateToFinalPosition(target);
+                }
+                pillTarget = target;
+            } else {
+                pillTarget = animatedLongSelectedViewCenterX;
+            }
+        }
+        if (drawCustomSelector || springSelector) {
+            float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
+            float stretch = Math.min(dp(14), Math.abs(animatedLongSelectedViewOffsetX) * .18f
+                    + (Float.isNaN(pillTarget) ? 0f : Math.abs(pillTarget - x) * .065f));
+            float w = getInterpolatedWidthByX(x, this) + stretch;
+            float h = getHeight() - getPaddingTop() - getPaddingBottom();
+            pill.set(x - w / 2f, (getHeight() - h) / 2f, x + w / 2f, (getHeight() + h) / 2f);
+            int tint = Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), .16f);
+            selectorPaint.setColor(tint);
+            canvas.drawRoundRect(pill, h / 2f, h / 2f, selectorPaint);
         }
 
         super.dispatchDraw(canvas);
@@ -445,8 +475,8 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             .setStiffness(250)
             .setDampingRatio(0.25f));
         selectedTabPositionX.setSpring(new SpringForce(1f)
-            .setStiffness(SpringForce.STIFFNESS_MEDIUM)
-            .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY));
+            .setStiffness(480f)
+            .setDampingRatio(.76f));
     }
 
     private float animatedLongSelectedViewCenterX;

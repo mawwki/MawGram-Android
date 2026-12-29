@@ -8,6 +8,7 @@
 
 package org.telegram.ui.ActionBar;
 
+import com.exteragram.messenger.maw.MawGlass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.animation.Animator;
@@ -58,6 +59,7 @@ import androidx.core.graphics.ColorUtils;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.security.SensitiveRequestConfirmation;
+import com.exteragram.messenger.maw.MawMotion;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -75,6 +77,8 @@ import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AttachableDrawable;
 import org.telegram.ui.Components.EffectsTextView;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.PluginViewLayout;
 import org.telegram.ui.Components.LineProgressView;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
@@ -101,6 +105,13 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     private int customWidth = -1;
     private boolean customMaxHeight;
     private View customView;
+    private boolean pluginContent;
+    private boolean pluginCancelable = true;
+    private boolean pluginCancelOutside = true;
+
+    private boolean needsPluginHost() {
+        return pluginContent && !needStarsBalance && progressViewStyle == ALERT_TYPE_MESSAGE;
+    }
     private View bottomView;
     private View aboveMessageView;
     private int customViewHeight = LayoutHelper.WRAP_CONTENT;
@@ -372,7 +383,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
         backgroundPaddings = new Rect();
         if (progressStyle != ALERT_TYPE_SPINNER || blurredBackground) {
-            shadowDrawable = context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
+            shadowDrawable = new MawChrome.Panel(context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate(), 28, false);
             blurOpacity = progressStyle == ALERT_TYPE_SPINNER ? 0.55f : (isDark ? 0.80f : 0.985f);
             shadowDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor, PorterDuff.Mode.MULTIPLY));
             shadowDrawable.getPadding(backgroundPaddings);
@@ -386,8 +397,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     public void show() {
         if (!AndroidUtilities.isSafeToShow(getContext())) return;
         dismissed = false;
+        if (getWindow() != null && com.exteragram.messenger.maw.MawConfig.boolValue("maw_protect_screen")) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
         super.show();
-        if (progressViewContainer != null && progressViewStyle == ALERT_TYPE_SPINNER) {
+        if (pluginContent) BulletinFactory.onPluginWindowShown(this);
+        if (progressViewContainer != null && progressViewStyle == ALERT_TYPE_SPINNER && !MawMotion.usesMaterialTransitions()) {
             progressViewContainer.setScaleX(0);
             progressViewContainer.setScaleY(0);
             progressViewContainer.animate()
@@ -651,7 +666,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                             (getHeight() + h) / 2f
                     );
                 } else {
-                    r = dp(20);
+                    r = dp(MawGlass.expressivePanels() ? 28 : 20);
                     AndroidUtilities.rectTmp.set(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
                 }
 
@@ -673,6 +688,14 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 backgroundPaint.setColor(backgroundColor);
                 backgroundPaint.setAlpha((int) (backgroundPaint.getAlpha() * (blurAlpha * (blurOpacity - 1f) + 1f)));
                 canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, backgroundPaint);
+                if (MawGlass.borderEnabled()) {
+                    backgroundPaint.setStyle(Paint.Style.STROKE);
+                    backgroundPaint.setStrokeWidth(dp(1));
+                    backgroundPaint.setColor(MawGlass.RIM);
+                    AndroidUtilities.rectTmp.inset(dp(1) / 2f, dp(1) / 2f);
+                    canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, backgroundPaint);
+                    backgroundPaint.setStyle(Paint.Style.FILL);
+                }
             }
             super.draw(canvas);
         }
@@ -824,7 +847,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 containerView.setPadding(0, 0, 0, 0);
                 containerView.setBackground(shadowDrawable);
 
-                containerView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), dp(20)));
+                containerView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), dp(MawGlass.expressivePanels() ? 28 : 20)));
                 containerView.setClipToOutline(true);
 
                 drawBackground = false;
@@ -850,9 +873,19 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             fullscreenContainerView.addView(containerView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
             fullscreenContainerView.addView(starsBalanceCloud, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 48, 0, 0));
             rootView = fullscreenContainerView;
+        } else if (needsPluginHost()) {
+            // Keep the card centered at its own measured height. The transparent space above
+            // and below belongs to the same window so an actionable bulletin need not cover it.
+            FrameLayout host = new FrameLayout(getContext());
+            host.setOnClickListener(v -> {
+                if (pluginCancelable && pluginCancelOutside) cancel();
+            });
+            host.addView(containerView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT,
+                    LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+            rootView = host;
         }
         if (setContent) {
-            if (needStarsBalance) {
+            if (needStarsBalance || needsPluginHost()) {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
                 lp.gravity = Gravity.FILL;
                 setContentView(rootView, lp);
@@ -1074,7 +1107,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 ViewGroup viewGroup = (ViewGroup) customView.getParent();
                 viewGroup.removeView(customView);
             }
-            scrollContainer.addView(customView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, customViewHeight));
+            if (pluginContent) {
+                scrollContainer.addView(PluginViewLayout.wrap(customView, customViewHeight, Gravity.START | Gravity.TOP),
+                        LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            } else {
+                scrollContainer.addView(customView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, customViewHeight));
+            }
         }
         if (hasButtons) {
             if (!verticalButtons) {
@@ -1437,7 +1475,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             lastScreenWidth = AndroidUtilities.displaySize.x;
             containerView.getLayoutParams().width = getDialogWidth();
 
-            window.setWindowAnimations(R.style.DialogNoAnimation);
+            params.windowAnimations = R.style.DialogNoAnimation;
         } else if (progressViewStyle == ALERT_TYPE_SPINNER) {
             params.width = WindowManager.LayoutParams.MATCH_PARENT;
         } else {
@@ -1451,6 +1489,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
             lastScreenWidth = AndroidUtilities.displaySize.x;
             params.width = getDialogWidth();
+            if (needsPluginHost()) params.height = WindowManager.LayoutParams.MATCH_PARENT;
         }
         if (customView == null || !checkFocusable || !canTextInput(customView)) {
             params.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
@@ -1496,6 +1535,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             }
         }
 
+        // Let WindowManager animate the surface so dismiss callbacks remain synchronous.
+        if (!needStarsBalance && MawMotion.usesMaterialTransitions()) {
+            params.windowAnimations = MawMotion.transitionDuration(true) == 0
+                    ? R.style.DialogNoAnimation : R.style.MawDialogAnimation;
+        }
         window.setAttributes(params);
 
         return rootView;
@@ -1744,8 +1788,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     @Override
+    public void setCancelable(boolean cancelable) {
+        super.setCancelable(cancelable);
+        pluginCancelable = cancelable;
+    }
+
+    @Override
     public void setCanceledOnTouchOutside(boolean cancel) {
         super.setCanceledOnTouchOutside(cancel);
+        pluginCancelOutside = cancel;
+        if (cancel) pluginCancelable = true;
     }
 
     public void setTopImage(int resId, int backgroundColor) {
@@ -1981,6 +2033,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             alertDialog.items = items;
             alertDialog.itemIcons = icons;
             alertDialog.onClickListener = onClickListener;
+            return this;
+        }
+
+        public Builder forPlugin() {
+            alertDialog.pluginContent = true;
             return this;
         }
 

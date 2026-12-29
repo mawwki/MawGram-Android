@@ -83,7 +83,7 @@ open class PluginsMenuWrapper(
             addView(menuItemsContainer)
         }
 
-        swipeBack.addView(swipeBackScrollView)
+        swipeBack.addView(swipeBackScrollView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
         rebuildMenu(existingItems)
     }
@@ -100,7 +100,6 @@ open class PluginsMenuWrapper(
             LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, GAP_ITEM_HEIGHT)
         )
 
-        var totalHeight = 0
         for (record in items) {
             if (record.text.isNullOrEmpty()) {
                 continue
@@ -133,22 +132,8 @@ open class PluginsMenuWrapper(
                 item,
                 LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, itemHeight)
             )
-            totalHeight += itemHeight
             item.tag = record
         }
-
-        val maxHeight = AndroidUtilities.dp(436f)
-        val parent = menuItemsContainer.parent as? View ?: return
-        val layoutParams = (parent.layoutParams as? LinearLayout.LayoutParams)
-            ?: LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
-
-        layoutParams.height =
-            if (totalHeight > maxHeight && kotlin.math.abs(totalHeight - maxHeight) > SUBTITLE_ITEM_HEIGHT * 2) {
-                maxHeight
-            } else {
-                LayoutHelper.WRAP_CONTENT
-            }
-        parent.layoutParams = layoutParams
     }
 
     private fun createScrollView(context: Context): ScrollView {
@@ -157,6 +142,17 @@ open class PluginsMenuWrapper(
                 AnimatedFloat(this, 350, CubicBezierInterpolator.EASE_OUT_QUINT)
             private var topShadowDrawable: Drawable? = null
             private var wasCanScrollVertically = false
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // Measure actual row heights (including the gap) in pixels, also in small windows.
+                val cap = AndroidUtilities.dp(436f)
+                val available = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                    cap
+                } else {
+                    minOf(cap, MeasureSpec.getSize(heightMeasureSpec))
+                }
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST))
+            }
 
             override fun onNestedScroll(
                 target: View,

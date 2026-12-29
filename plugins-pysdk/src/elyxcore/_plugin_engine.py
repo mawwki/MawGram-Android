@@ -1064,6 +1064,10 @@ fragment.startActivityForResult(android.content.Intent.createChooser(shareIntent
     @joverride(arg_types=[String, Plugin, Utilities.Callback, PipController.InstallerDelegate])
     @safe_func
     def loadPluginFromFile(self, filePath, pluginMetadata, callback, delegate):
+        from com.exteragram.messenger.plugins import MawPluginGuard
+        if not MawPluginGuard.acceptInstall(filePath, pluginMetadata):
+            self.run_callback(callback, MawPluginGuard.unverifiedMessage())
+            return
         plugin = self.pending_installs.pop(filePath, None)
         if plugin is None:
             try:

@@ -67,6 +67,8 @@ import java.util.Objects
 class PluginSettingsActivity : BasePreferencesActivity,
     NotificationCenter.NotificationCenterDelegate, PluginSettingsTranslation.Listener {
 
+    override val useThemeSections: Boolean get() = true
+    private var settingsGeneration = 0
     private lateinit var plugin: Plugin
     private var customTitle: String? = null
     private var settingItems: List<SettingItem>? = null
@@ -114,26 +116,30 @@ class PluginSettingsActivity : BasePreferencesActivity,
         translation.text(customTitle ?: plugin.getName()).orEmpty()
 
     override fun onFragmentCreate(): Boolean {
+        if (!::plugin.isInitialized || !super.onFragmentCreate()) return false
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginSettingsRegistered)
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginSettingsUnregistered)
         translation.addListener(this)
         translation.resetFailed()
-        return super.onFragmentCreate()
+        return true
     }
 
     override fun onFragmentDestroy() {
+        settingsGeneration++
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginSettingsRegistered)
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginSettingsUnregistered)
-        translation.removeListener(this)
+        if (::plugin.isInitialized) translation.removeListener(this)
         super.onFragmentDestroy()
     }
 
     override fun didReceivedNotification(id: Int, account: Int, vararg args: Any?) {
+        if (isFinished || !::plugin.isInitialized) return
         when (id) {
             NotificationCenter.pluginSettingsRegistered -> {
                 val updatedPluginId = args.firstOrNull() as? String
                 if (updatedPluginId != null && plugin.getId() != updatedPluginId) return
 
+                val generation = ++settingsGeneration
                 val callback = createSubFragmentCallback
                 if (callback != null) {
                     PluginsController.runOnPluginsQueue {
@@ -148,11 +154,12 @@ class PluginSettingsActivity : BasePreferencesActivity,
                         }
 
                         AndroidUtilities.runOnUIThread {
+                            if (generation != settingsGeneration || isFinished) return@runOnUIThread
                             settingItems = subSettingsList
-                            listView.adapter?.update(true)
+                            if (preferencesListReady) listView.adapter?.update(true)
                         }
                     }
-                } else {
+                } else if (preferencesListReady) {
                     listView.adapter?.update(true)
                     resetItem?.let {
                         AndroidUtilities.updateViewVisibilityAnimated(
@@ -236,6 +243,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
     }
 
     override fun onTranslationChanged(failed: Boolean) {
+        if (!preferencesListReady) return
         listView.adapter?.update(true)
         actionBar?.setTitle(getTitle())
         updateTranslateItem(true)
@@ -290,6 +298,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
         tr(customTitle ?: plugin.getName())
 
         var found = false
+        val usedIds = HashSet<Int>(javaSettings.size)
         for (settingDef in javaSettings) {
             val iconResId = settingDef.icon
                 ?.takeIf { it.isNotEmpty() }
@@ -398,7 +407,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
                         val formattedText = tr(settingDef.text)?.let {
                             LocaleUtils.fullyFormatText(it, this, null)
                         } ?: ""
-                        UItem.asShadow(formattedText)
+                        UItem.asShadow(formattedText).apply { settingItem = settingDef }
                     }
 
                     is CustomSetting -> {
@@ -416,7 +425,10 @@ class PluginSettingsActivity : BasePreferencesActivity,
             }
 
             if (item != null) {
-                item.id = getStableId(settingDef)
+                var id = getStableId(settingDef)
+                // Duplicate labels, empty dividers and different keys with the same hash are legal.
+                while (id == -1 || id == 0 || !usedIds.add(id)) id++
+                item.id = id
                 val linkAlias = item.settingItem?.linkAlias
                 if (!targetSettingName.isNullOrEmpty() && linkAlias == targetSettingName) {
                     targetSettingItemId = item.id
@@ -479,8 +491,8 @@ class PluginSettingsActivity : BasePreferencesActivity,
             is NotificationsCheckCell -> toggleSwitch(item, key, !view.isChecked) { view.isChecked = it }
             is TextCell -> {
                 when (item.settingItem) {
-                    is SelectorSetting -> showSelectorDialog(item, view, key)
-                    is InputSetting -> showStringInputDialog(item, view, key)
+                    is SelectorSetting -> showSelectorDialog(item, key)
+                    is InputSetting -> showStringInputDialog(item, key)
                 }
             }
         }
@@ -527,12 +539,22 @@ class PluginSettingsActivity : BasePreferencesActivity,
         return false
     }
 
-    private fun showStringInputDialog(item: UItem, view: View, key: String) {
+    private fun updateValue(item: UItem, text: CharSequence) {
+        if (!preferencesListReady) return
+        val position = listView.findPositionByItemId(item.id)
+        if (position < 0) return
+        val current = listView.adapter?.getItem(position) ?: return
+        if (current.object2 != item.object2 || current.settingItem?.type != item.settingItem?.type) return
+        current.textValue = text
+        (listView.findViewByItemId(item.id) as? TextCell)?.setValue(text, true)
+    }
+
+    private fun showStringInputDialog(item: UItem, key: String) {
         val inputSetting = item.settingItem as? InputSetting ?: return
         if (parentActivity == null) return
 
         var dialog: AlertDialog? = null
-        val builder = AlertDialog.Builder(context, resourceProvider).apply {
+        val builder = AlertDialog.Builder(context, resourceProvider).forPlugin().apply {
             setTitle(item.text)
         }
 
@@ -589,7 +611,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
         val onDone = {
             val text = editText.text?.toString().orEmpty()
             dialog?.dismiss()
-            (view as TextCell).setValue(text, true)
+            updateValue(item, text)
             PluginsController.runOnPluginsQueue {
                 PluginsController.getInstance()
                     .setPluginSettingAndTriggerOnChange(plugin.getId(), key, text, inputSetting.onChangeCallback)
@@ -609,7 +631,6 @@ class PluginSettingsActivity : BasePreferencesActivity,
         )
         builder.makeCustomMaxHeight()
         builder.setView(container)
-        builder.setWidth(AndroidUtilities.dp(292f))
 
         builder.setPositiveButton(getString(R.string.Done)) { _, _ -> onDone() }
         builder.setNegativeButton(getString(R.string.Cancel)) { dialogInterface, _ -> dialogInterface.dismiss() }
@@ -626,7 +647,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
         showDialog(dialog)
     }
 
-    private fun showSelectorDialog(item: UItem, view: View, key: String) {
+    private fun showSelectorDialog(item: UItem, key: String) {
         val selectorSetting = item.settingItem as? SelectorSetting ?: return
         if (parentActivity == null) return
 
@@ -642,19 +663,20 @@ class PluginSettingsActivity : BasePreferencesActivity,
             val cell = RadioColorCell(parentActivity).apply {
                 setPadding(AndroidUtilities.dp(4f), 0, AndroidUtilities.dp(4f), 0)
                 setCheckColor(
-                    Theme.getColor(Theme.key_radioBackground),
-                    Theme.getColor(Theme.key_dialogRadioBackgroundChecked)
+                    Theme.getColor(Theme.key_radioBackground, resourceProvider),
+                    Theme.getColor(Theme.key_dialogRadioBackgroundChecked, resourceProvider)
                 )
                 setTextAndValue(selectorItems[i], currentValue == i)
                 background = Theme.createSelectorDrawable(
-                    Theme.getColor(Theme.key_listSelector),
+                    Theme.getColor(Theme.key_listSelector, resourceProvider),
                     Theme.RIPPLE_MASK_ALL
                 )
             }
             linearLayout.addView(cell)
             cell.setOnClickListener {
                 dialog?.dismiss()
-                (view as TextCell).setValue(selectorItems[i], true)
+                item.intValue = i
+                updateValue(item, selectorItems[i])
                 PluginsController.runOnPluginsQueue {
                     PluginsController.getInstance()
                         .setPluginSettingAndTriggerOnChange(plugin.getId(), key, i, selectorSetting.onChangeCallback)
@@ -662,7 +684,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
             }
         }
 
-        dialog = AlertDialog.Builder(parentActivity).apply {
+        dialog = AlertDialog.Builder(parentActivity, resourceProvider).forPlugin().apply {
             setTitle(item.text)
             setView(linearLayout)
             setNegativeButton(getString(R.string.Cancel), null)
@@ -671,23 +693,25 @@ class PluginSettingsActivity : BasePreferencesActivity,
         showDialog(dialog)
     }
 
-    private fun getStableId(item: SettingItem): Int = when (item) {
-        is SwitchSetting -> Objects.hash("switch", item.key)
-        is InputSetting -> Objects.hash("input", item.key)
-        is EditTextSetting -> Objects.hash("edit", item.key)
-        is SelectorSetting -> Objects.hash("selector", item.key)
-        is HeaderSetting -> Objects.hash("header", item.text)
-        is DividerSetting -> Objects.hash("divider", item.text)
-        is TextSetting -> Objects.hash("text", item.text)
-        is CustomSetting -> Objects.hash(
-            "custom",
-            item.item?.id ?: item.factory?.hashCode(),
-            item.factoryArgs?.hashCode()
-        )
-        else -> item.hashCode()
-    }
+    private fun getStableId(item: SettingItem): Int =
+        item.linkAlias?.takeIf { it.isNotEmpty() }?.let { Objects.hash(item.type, it) } ?: when (item) {
+            is SwitchSetting -> Objects.hash("switch", item.key)
+            is InputSetting -> Objects.hash("input", item.key)
+            is EditTextSetting -> Objects.hash("edit", item.key)
+            is SelectorSetting -> Objects.hash("selector", item.key)
+            is HeaderSetting -> Objects.hash("header", item.text)
+            is DividerSetting -> Objects.hash("divider", item.text)
+            is TextSetting -> Objects.hash("text", item.text)
+            is CustomSetting -> Objects.hash(
+                "custom",
+                item.sourceItemId,
+                item.factory?.viewType
+            )
+            else -> item.hashCode()
+        }
 
     private fun openSubFragmentNative(item: UItem, callback: PyObject) {
+        val generation = settingsGeneration
         PluginsController.runOnPluginsQueue {
             if (!PluginsController.getInstance().isPluginActive(plugin))
                 return@runOnPluginsQueue
@@ -703,6 +727,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
             }
 
             AndroidUtilities.runOnUIThread {
+                if (generation != settingsGeneration || !preferencesListReady || !isLastFragment) return@runOnUIThread
                 if (subSettingsList.isNotEmpty()) {
                     val originalText = (item.settingItem as? TextSetting)?.text ?: item.text
                     val title = originalText?.toString()?.takeIf { it.isNotEmpty() }
@@ -718,6 +743,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
                     presentFragment(
                         PluginSettingsActivity(plugin, title, subSettingsList, callback)
                             .setSettingsLinkPrefix(subPrefix)
+                            .apply { setCurrentAccount(this@PluginSettingsActivity.currentAccount) }
                     )
                 }
             }

@@ -13,46 +13,37 @@ import android.content.Intent;
 import org.telegram.messenger.support.JobIntentService;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public class KeepAliveJob extends JobIntentService {
 
-    private static volatile CountDownLatch countDownLatch;
-    private static volatile boolean startingJob;
-    private static final Object sync = new Object();
+    private static final int TIMEOUT_SECONDS = 60;
+    private static final Runnable timeout = KeepAliveJob::finishJobInternal;
+    // Only globalQueue changes this value. A worker waits on its own snapshot.
+    private static volatile CountDownLatch pendingJob;
 
     public static void startJob() {
         Utilities.globalQueue.postRunnable(() -> {
-            if (startingJob || countDownLatch != null) {
+            if (pendingJob != null) {
                 return;
             }
+            pendingJob = new CountDownLatch(1);
             try {
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.d("starting keep-alive job");
-                }
-                synchronized (sync) {
-                    startingJob = true;
-                }
+                // JobScheduler can reject or defer the work without throwing.
+                Utilities.globalQueue.postRunnable(timeout, TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
                 enqueueWork(ApplicationLoader.applicationContext, KeepAliveJob.class, 1000, new Intent());
-            } catch (Exception ignore) {
-
+            } catch (Exception e) {
+                finishJobInternal();
+                FileLog.e(e);
             }
         });
     }
 
     private static void finishJobInternal() {
-        synchronized (sync) {
-            if (countDownLatch != null) {
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.d("finish keep-alive job");
-                }
-                countDownLatch.countDown();
-            }
-            if (startingJob) {
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.d("finish queued keep-alive job");
-                }
-                startingJob = false;
-            }
+        if (pendingJob != null) {
+            Utilities.globalQueue.cancelRunnable(timeout);
+            pendingJob.countDown();
+            pendingJob = null;
         }
     }
 
@@ -60,31 +51,22 @@ public class KeepAliveJob extends JobIntentService {
         Utilities.globalQueue.postRunnable(KeepAliveJob::finishJobInternal);
     }
 
-    private static Runnable finishJobByTimeoutRunnable = KeepAliveJob::finishJobInternal;
-
     @Override
     protected void onHandleWork(Intent intent) {
-        synchronized (sync) {
-            if (!startingJob) {
-                return;
-            }
-            countDownLatch = new CountDownLatch(1);
+        CountDownLatch job = pendingJob;
+        if (job == null) {
+            return;
         }
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("started keep-alive job");
-        }
-        Utilities.globalQueue.postRunnable(finishJobByTimeoutRunnable, 60 * 1000);
         try {
-            countDownLatch.await();
-        } catch (Throwable ignore) {
-
-        }
-        Utilities.globalQueue.cancelRunnable(finishJobByTimeoutRunnable);
-        synchronized (sync) {
-            countDownLatch = null;
-        }
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("ended keep-alive job");
+            job.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            Utilities.globalQueue.postRunnable(() -> {
+                if (pendingJob == job) {
+                    finishJobInternal();
+                }
+            });
         }
     }
 }

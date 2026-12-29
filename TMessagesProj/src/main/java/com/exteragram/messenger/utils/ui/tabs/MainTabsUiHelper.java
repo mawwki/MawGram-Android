@@ -14,6 +14,7 @@
 
 package com.exteragram.messenger.utils.ui.tabs;
 
+import com.exteragram.messenger.maw.MawGlass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -74,7 +75,7 @@ public final class MainTabsUiHelper {
     }
 
     public static boolean isMaterial3NavigationBar() {
-        return ExteraConfig.getNewNavigationBarStyle();
+        return !MawGlass.enabled() && ExteraConfig.getNewNavigationBarStyle();
     }
 
     private static int getMaterial3ContainerHeightDp() {
@@ -116,8 +117,9 @@ public final class MainTabsUiHelper {
         final int tabsPaddingH = material3NavigationBar ? 0 : dp(FLOATING_TABS_INNER_PADDING_DP);
         final int tabsPaddingV = getTabsInnerPaddingVertical();
         tabsView.setPadding(tabsPaddingH, tabsPaddingV, tabsPaddingH, tabsPaddingV);
-        tabsView.setMaxWidth(material3NavigationBar ? 0 : dp(FLOATING_TABS_MAX_WIDTH_DP));
-        tabsView.setFillAvailableWidth(material3NavigationBar);
+        final boolean full = material3NavigationBar || MawGlass.enabled() && !AndroidUtilities.isTablet();
+        tabsView.setMaxWidth(full ? 0 : dp(FLOATING_TABS_MAX_WIDTH_DP));
+        tabsView.setFillAvailableWidth(full);
         tabsView.setSwipeSelectionEnabled(!material3NavigationBar);
         tabsView.setDrawTopDivider(material3NavigationBar);
     }
@@ -133,7 +135,8 @@ public final class MainTabsUiHelper {
         if (tabsView.getPaddingBottom() != paddingBottom) {
             tabsView.setPadding(tabsView.getPaddingLeft(), tabsView.getPaddingTop(), tabsView.getPaddingRight(), paddingBottom);
         }
-        wrapper.setPadding(leftInset, 0, rightInset, isMaterial3NavigationBar() ? 0 : bottomInset);
+        final int edge = MawGlass.enabled() ? dp(4) : 0;
+        wrapper.setPadding(leftInset + edge, 0, rightInset + edge, isMaterial3NavigationBar() ? 0 : bottomInset);
     }
 
     public static void applyTabsVisibilityScale(View wrapper, View tabsView, float scale) {
@@ -179,7 +182,7 @@ public final class MainTabsUiHelper {
     }
 
     public static int getBackgroundInset() {
-        return isMaterial3NavigationBar() ? 0 : dp(FLOATING_BACKGROUND_INSET_DP);
+        return MawGlass.enabled() ? dp(8) : isMaterial3NavigationBar() ? 0 : dp(FLOATING_BACKGROUND_INSET_DP);
     }
 
     private static float getMaterial3IndicatorTopDp() {

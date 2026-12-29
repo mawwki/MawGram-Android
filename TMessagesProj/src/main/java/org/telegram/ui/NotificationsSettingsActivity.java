@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -511,6 +512,31 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
         listView.setVerticalScrollBarEnabled(false);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setAdapter(adapter = new ListAdapter(context));
+        MawNativeSettings.ALERTS.bind(this, listView, rows -> {
+            rows.add(accountsAllRow, "all-accounts");
+            rows.add(accountsListRow, "accounts");
+            rows.add(privateRow, "private");
+            rows.add(groupRow, "groups");
+            rows.add(channelsRow, "channels");
+            rows.add(storiesRow, "stories");
+            rows.add(reactionsRow, "reactions");
+            rows.add(callsVibrateRow, "call-vibration");
+            rows.add(callsRingtoneRow, "ringtone");
+            rows.add(badgeNumberShowRow, "badge");
+            rows.add(badgeNumberMutedRow, "badge-muted");
+            rows.add(badgeNumberMessagesRow, "badge-messages");
+            rows.add(inappSoundRow, "sound");
+            rows.add(inappVibrateRow, "vibrate");
+            rows.add(inappPreviewRow, "preview");
+            rows.add(inchatSoundRow, "chat-sound");
+            rows.add(inappPriorityRow, "priority");
+            rows.add(contactJoinedRow, "contact-joined");
+            rows.add(pinnedMessageRow, "pinned");
+            rows.add(notificationsServiceRow, "service");
+            rows.add(notificationsServiceConnectionRow, "connection");
+            rows.add(repeatRow, "repeat");
+            rows.add(resetNotificationsRow, "reset");
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
             boolean enabled = false;
             if (getParentActivity() == null) {
@@ -734,15 +760,11 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                 getNotificationsController().updateBadge();
             } else if (position == notificationsServiceConnectionRow) {
                 SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                enabled = preferences.getBoolean("pushConnection", getMessagesController().backgroundConnection);
+                enabled = getConnectionsManager().isPushConnectionEnabled();
                 SharedPreferences.Editor editor = preferences.edit();
                 editor.putBoolean("pushConnection", !enabled);
                 editor.apply();
-                if (!enabled) {
-                    ConnectionsManager.getInstance(currentAccount).setPushConnectionEnabled(true);
-                } else {
-                    ConnectionsManager.getInstance(currentAccount).setPushConnectionEnabled(false);
-                }
+                getConnectionsManager().setPushConnectionEnabled(!enabled);
             } else if (position == accountsAllRow) {
                 SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
                 enabled = preferences.getBoolean("AllAccounts", true);
@@ -1029,7 +1051,7 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                     } else if (position == notificationsServiceRow) {
                         checkCell.setTextAndValueAndCheck(getString("NotificationsService", R.string.NotificationsService), getString("NotificationsServiceInfo", R.string.NotificationsServiceInfo), preferences.getBoolean("pushService", getMessagesController().keepAliveService), true, true);
                     } else if (position == notificationsServiceConnectionRow) {
-                        checkCell.setTextAndValueAndCheck(getString("NotificationsServiceConnection", R.string.NotificationsServiceConnection), getString("NotificationsServiceConnectionInfo", R.string.NotificationsServiceConnectionInfo), preferences.getBoolean("pushConnection", getMessagesController().backgroundConnection), true, true);
+                        checkCell.setTextAndValueAndCheck(getString("NotificationsServiceConnection", R.string.NotificationsServiceConnection), getString("NotificationsServiceConnectionInfo", R.string.NotificationsServiceConnectionInfo), getConnectionsManager().isPushConnectionEnabled(), true, true);
                     } else if (position == badgeNumberShowRow) {
                         checkCell.setTextAndCheck(getString("BadgeNumberShow", R.string.BadgeNumberShow), getNotificationsController().showBadgeNumber, true);
                     } else if (position == badgeNumberMutedRow) {

@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Cells;
 
+import com.exteragram.messenger.maw.MawRowBanner;
+
 import org.telegram.messenger.FileLog;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -347,6 +349,32 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
         return nameTextView.getText();
     }
 
+    private MawRowBanner memberBanner;
+
+    public void setMemberBanners(int account, boolean enabled) {
+        if (enabled && memberBanner == null) {
+            memberBanner = new MawRowBanner(this, account, nameTextView, statusTextView);
+        }
+        showMemberBanner = enabled;
+        if (!enabled && memberBanner != null) memberBanner.bind(0);
+    }
+
+    private boolean showMemberBanner;
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        if (memberBanner == null) {
+            super.dispatchDraw(canvas);
+            return;
+        }
+        memberBanner.beforeChildren(canvas, resourcesProvider);
+        try {
+            super.dispatchDraw(canvas);
+        } finally {
+            memberBanner.afterChildren();
+        }
+    }
+
     public void setData(Object object, CharSequence name, CharSequence status, int resId) {
         setData(object, null, name, status, resId, false);
     }
@@ -361,6 +389,10 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
     }
 
     public void setData(Object object, TLRPC.EncryptedChat ec, CharSequence name, CharSequence status, int resId, boolean divider) {
+        avatarImageView.getImageReceiver().setAllowCustomAvatarShape(object instanceof TLRPC.User ||
+                object instanceof TLRPC.Chat && !((TLRPC.Chat) object).monoforum);
+        nameTextView.setMawGift(currentAccount, object instanceof TLRPC.User u ? u.id : 0L, dp(18));
+        if (showMemberBanner) memberBanner.member(ec == null ? object : null);
         if (object == null && name == null && status == null) {
             currentStatus = null;
             currentName = null;

@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.formatNumber;
 import static org.telegram.messenger.LocaleController.getString;
@@ -113,6 +114,7 @@ public class StickersActivity extends BaseFragment implements NotificationCenter
     private static final int MENU_COPY = 3;
     private static final int MENU_REORDER = 4;
 
+    private MawNativeSettings.Binding settingLinks;
     private UniversalRecyclerView listView;
     @SuppressWarnings("FieldCanBeLocal")
     private LinearLayoutManager layoutManager;
@@ -255,6 +257,25 @@ public class StickersActivity extends BaseFragment implements NotificationCenter
         FrameLayout frameLayout = (FrameLayout) fragmentView;
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick);
+        MawNativeSettings page = currentType == TYPE_EMOJIPACKS ? MawNativeSettings.EMOJI :
+                currentType == TYPE_MASK ? MawNativeSettings.MASKS : MawNativeSettings.STICKERS;
+        settingLinks = page.attach(this, listView, rows -> {
+            for (int i = 0; i < listView.adapter.getItemCount(); i++) {
+                UItem entry = listView.adapter.getItem(i);
+                if (entry == null || entry.object instanceof TLRPC.TL_messages_stickerSet) continue;
+                switch (entry.id) {
+                    case ID_FEATURED -> rows.add(i, "featured");
+                    case ID_ARCHIVED -> rows.add(i, "archive");
+                    case ID_EMOJI -> rows.add(i, "emoji");
+                    case ID_QUICK_REACTION -> rows.add(i, "quick-reaction");
+                    case ID_SUGGEST_STICKERS -> rows.add(i, "suggest-stickers");
+                    case ID_LARGE_EMOJI -> rows.add(i, "large-emoji");
+                    case ID_DYNAMIC_PACK_ORDER -> rows.add(i, "dynamic-order");
+                    case ID_SHOW_MORE_FEATURED -> rows.add(i, "show-more");
+                    case ID_SUGGEST_EMOJI -> rows.add(i, "suggest-emoji");
+                }
+            }
+        });
         listView.setSections();
         listView.setFocusable(true);
         listView.setSectionsDrawBackground(true);
@@ -576,7 +597,7 @@ public class StickersActivity extends BaseFragment implements NotificationCenter
             toggleSelected((StickerSetCell) view);
             return true;
         }
-        return false;
+        return settingLinks.onItemClick(view, position);
     }
 
     private void whenReordered(int sectionId, ArrayList<UItem> items) {

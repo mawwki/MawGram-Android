@@ -151,6 +151,7 @@ public class ArchivedStickerSetCell extends FrameLayout implements Checkable {
     }
 
     public void setStickersSet(TLRPC.StickerSetCovered set, boolean divider) {
+        imageView.getImageReceiver().setAllowCustomAvatarShape(false);
         needDivider = divider;
         stickersSet = set;
         setWillNotDraw(!needDivider);

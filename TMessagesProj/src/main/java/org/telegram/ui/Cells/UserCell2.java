@@ -121,6 +121,7 @@ public class UserCell2 extends FrameLayout implements Theme.Colorable {
     }
 
     public void setData(TLObject object, CharSequence name, CharSequence status, int resId) {
+        nameTextView.setMawGift(currentAccount, object instanceof TLRPC.User u ? u.id : 0L, org.telegram.messenger.AndroidUtilities.dp(17));
         if (object == null && name == null && status == null) {
             currentStatus = null;
             currentName = null;

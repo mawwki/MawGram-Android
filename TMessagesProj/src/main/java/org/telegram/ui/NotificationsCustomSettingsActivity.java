@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.messenger.NotificationsController.TYPE_CHANNEL;
@@ -439,6 +440,31 @@ public class NotificationsCustomSettingsActivity extends BaseFragment implements
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         frameLayout.addView(emptyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setAdapter(adapter = new ListAdapter(context));
+        MawNativeSettings destination = switch (currentType) {
+            case TYPE_PRIVATE -> MawNativeSettings.PRIVATE;
+            case TYPE_GROUP -> MawNativeSettings.GROUPS;
+            case TYPE_CHANNEL -> MawNativeSettings.CHANNELS;
+            case TYPE_STORIES -> MawNativeSettings.STORIES;
+            case TYPE_REACTIONS_MESSAGES, TYPE_REACTIONS_STORIES -> MawNativeSettings.REACTIONS;
+            default -> null;
+        };
+        if (destination != null) destination.bind(this, listView, rows -> {
+            rows.add(showRow, "show");
+            rows.add(newRow, "new");
+            rows.add(importantRow, "important");
+            rows.add(messagesRow, "messages");
+            rows.add(storiesRow, "stories");
+            rows.add(previewRow, "preview");
+            rows.add(showSenderRow, "sender");
+            rows.add(soundRow, "sound");
+            rows.add(lightColorRow, "light");
+            rows.add(vibrateRow, "vibrate");
+            rows.add(popupRow, "popup");
+            rows.add(priorityRow, "importance");
+            rows.add(settingsEnd, "options");
+            rows.add(addExceptionRow, "add-exception");
+            rows.add(deleteExceptionsRow, "clear-exceptions");
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
             boolean enabled = false;
             if (getParentActivity() == null) {

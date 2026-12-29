@@ -503,6 +503,13 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     private final RectF mawTopicGlassRect = new RectF();
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        // The list of search results slides over the topic strip. Clip the material
+        // and its text together so neither can paint over the search filters.
+        canvas.save();
+        // Keep the same inset as the tabs' content while the panel is retracting.
+        // The search filters use these last 7dp as their own bottom margin.
+        canvas.clipRect(0, Math.max(0, sideMenuBackgroundMarginTop + dp(7)), getWidth(),
+                getHeight() - sideMenuBackgroundMarginBottom - dp(7));
         if (sideTabsContainer.getVisibility() == VISIBLE) {
             sideMenuBackgroundDrawable.setBounds(
                     (int) (sideTabsContainer.getTranslationX()),
@@ -529,8 +536,6 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             }
         }
 
-        canvas.save();
-        canvas.clipRect(0, 0, getWidth(), getHeight());
         super.dispatchDraw(canvas);
         canvas.restore();
     }
@@ -554,6 +559,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
     private BlurredBackgroundDrawable topMenuBackgroundDrawable;
     private float sideMenuBackgroundMarginBottom;
     private float sideMenuBackgroundMarginTop;
+    private float menuReveal = 1f;
 
     public void setSideMenuBackgroundDrawable(BlurredBackgroundDrawable sideMenuBackgroundDrawable) {
         this.sideMenuBackgroundDrawable = sideMenuBackgroundDrawable;
@@ -576,9 +582,12 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         invalidate();
     }
 
-    public void setSideMenuBackgroundMarginTop(float margin) {
+    public void setMenuViewport(float margin, float reveal) {
+        if (sideMenuBackgroundMarginTop == margin && menuReveal == reveal) return;
+        menuReveal = reveal;
         sideMenuBackgroundMarginTop = margin;
         sideTabsContainer.setTranslationY(margin);
+        checkUi_sideTabsPosition();
         checkUi_topicsVerticalPosition();
         checkSideTabsPadding(true);
         invalidate();
@@ -653,9 +662,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
 
         checkUi_topicsVerticalPosition();
 
-        final float leftTabsVisibility = getTabsVisibility(Position.LEFT);
-        sideTabsContainer.setTranslationX(lerp(-dp(64 + 7 + 7), 0, leftTabsVisibility));
-        sideTabsContainer.setVisibility(leftTabsVisibility > 0 ? VISIBLE : GONE);
+        checkUi_sideTabsPosition();
 
         applyToggleButtonColors();
         ThemeBind.colorFilter(closeButtonTop, Theme.key_featuredStickers_addButton, resourcesProvider, PorterDuff.Mode.SRC_IN);
@@ -664,13 +671,21 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
         invalidate();
     }
 
+    private void checkUi_sideTabsPosition() {
+        final float visible = getTabsVisibility(Position.LEFT) * menuReveal;
+        sideTabsContainer.setTranslationX(lerp(-dp(64 + 7 + 7), 0, visible));
+        sideTabsContainer.setVisibility(visible > 0 ? VISIBLE : GONE);
+    }
+
     private void checkUi_topicsVerticalPosition() {
         topTabsContainer.setAlpha(lerp(1.0f, 0f, sidemenuT));
-        topTabsContainer.setVisibility(((1f - sidemenuT) * animatorTopicsVisibility.getFloatValue() * (1f - animatorTabsHidden.getFloatValue())) > 0 ? View.VISIBLE : View.GONE);
+        final float visible = getTabsVisibility(topicBottom ? Position.BOTTOM : Position.TOP) * menuReveal;
+        topTabsContainer.setVisibility(visible > 0 ? View.VISIBLE : View.GONE);
+        final float hiddenHeight = (dp(TOP_TABS_HEIGHT) + dp(7)) * (1f - visible);
         if (topicBottom) {
-            topTabsContainer.setTranslationY(getMeasuredHeight() - dp(TOP_TABS_HEIGHT + 7 + 7) - sideMenuBackgroundMarginBottom + lerp(dp(TOP_TABS_HEIGHT + 7), 0, getTabsVisibility(Position.BOTTOM)));
+            topTabsContainer.setTranslationY(getMeasuredHeight() - dp(TOP_TABS_HEIGHT + 7 + 7) - sideMenuBackgroundMarginBottom + hiddenHeight);
         } else {
-            topTabsContainer.setTranslationY(sideMenuBackgroundMarginTop + lerp(-dp(TOP_TABS_HEIGHT + 7), 0, getTabsVisibility(Position.TOP)));
+            topTabsContainer.setTranslationY(sideMenuBackgroundMarginTop - hiddenHeight);
         }
     }
 

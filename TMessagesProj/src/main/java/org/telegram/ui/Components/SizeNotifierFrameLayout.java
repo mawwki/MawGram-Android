@@ -163,7 +163,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         adjustPanLayoutHelper = createAdjustPanLayoutHelper();
     }
 
-    private class BackgroundView extends View {
+    private class BackgroundView extends com.exteragram.messenger.maw.MawStudioBackdrop {
         public BackgroundView(Context context) {
             super(context);
         }
@@ -172,16 +172,14 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (useStudioTexture(canvas, !skipBackgroundDrawing)) return;
             if (!skipBackgroundDrawing && MawGlass.shouldUseAtmosphericWallpaper() && getWidth() > 0 && getHeight() > 0) {
                 mawBgRect.set(0, 0, getWidth(), getHeight());
                 MawGlass.paintWallpaperSlice(canvas, this, mawBgRect, false);
                 // The window visibility check is not optional: isAttachedToWindow() stays true while the app sits
                 // in the background, so without it this reposted itself 30 times a second behind the app, waking
                 // the main thread and re-mapping the wallpaper slice for a screen nobody could see.
-                if (MawGlass.figuresAnimated()
-                        && isAttachedToWindow() && getWindowVisibility() == View.VISIBLE) {
-                    postInvalidateDelayed(33L);
-                }
+                MawGlass.scheduleBackdrop(this, 33L);
                 return;
             }
             if (backgroundDrawable == null || skipBackgroundDrawing) {
@@ -466,6 +464,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(false);
         }
         paused = true;
+        if (backgroundView instanceof BackgroundView) ((BackgroundView) backgroundView).setStudioPaused(true);
     }
 
     public void onResume() {
@@ -473,6 +472,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(true);
         }
         paused = false;
+        if (backgroundView instanceof BackgroundView) ((BackgroundView) backgroundView).setStudioPaused(false);
     }
 
     @Override

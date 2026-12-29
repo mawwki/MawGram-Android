@@ -8,6 +8,7 @@
 
 package org.telegram.ui.Components;
 
+import com.exteragram.messenger.maw.MawGlass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -1698,7 +1699,7 @@ public class FilterTabsView extends FrameLayout {
 
             final int y = height / 2 - dp(14);
             selectorDrawable.setBounds((int) (indicatorX - dp(TAB_INTERNAL_PADDING) - add), y, (int) (indicatorX + indicatorWidth + dp(TAB_INTERNAL_PADDING) + add), y + dp(28));
-            selectorDrawable.setAlpha(31);
+            selectorDrawable.setAlpha(MawGlass.enabled() ? 48 : 31);
             selectorDrawable.draw(canvas);
             canvas.restore();
         }
@@ -1710,8 +1711,8 @@ public class FilterTabsView extends FrameLayout {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         clipPath.rewind();
-        clipPath.addRoundRect(dp(9), dp(9), w - dp(9), h - dp(9),
-            dp(16), dp(16), Path.Direction.CW);
+        float radius = MawGlass.expressivePanels() ? (h - dp(18)) / 2f : dp(16);
+        clipPath.addRoundRect(dp(9), dp(9), w - dp(9), h - dp(9), radius, radius, Path.Direction.CW);
     }
 
     @Override

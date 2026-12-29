@@ -209,6 +209,7 @@ public class GroupCreateUserCell extends FrameLayout implements Theme.Colorable 
     }
 
     public void setObject(Object object, CharSequence name, CharSequence status) {
+        nameTextView.setMawGift(currentAccount, object instanceof TLRPC.User u && !(showSelfAsSaved && UserObject.isUserSelf(u)) ? u.id : 0L, org.telegram.messenger.AndroidUtilities.dp(18));
         currentObject = object;
         currentStatus = status;
         currentName = name;
@@ -221,6 +222,7 @@ public class GroupCreateUserCell extends FrameLayout implements Theme.Colorable 
     }
 
     public void setPremium() {
+        nameTextView.setMawGift(currentAccount, 0, 0);
         currentPremium = true;
         currentObject = "premium";
         avatarImageView.setImageDrawable(makePremiumUsersDrawable(getContext(), false));
@@ -256,6 +258,7 @@ public class GroupCreateUserCell extends FrameLayout implements Theme.Colorable 
     }
 
     public void setMiniapps() {
+        nameTextView.setMawGift(currentAccount, 0, 0);
         currentMiniapps = true;
         currentObject = "miniapps";
         avatarImageView.setImageDrawable(makeMiniAppsDrawable(getContext(), false));

@@ -61,7 +61,12 @@
 
 ## Сборка из исходников
 
-1. Создайте файл `API_KEYS` в корне проекта с вашими Telegram API credentials:
+1. Зарегистрируйте приложение на [my.telegram.org/apps](https://my.telegram.org/apps).
+   Внесите оба значения в локальный файл `API_KEYS` в корне проекта
+   или в `$GRADLE_USER_HOME/gradle.properties` (по умолчанию `~/.gradle/gradle.properties`).
+   Если в Gradle указан хотя бы один параметр, оба берутся из Gradle.
+   `APP_ID` должен быть положительным целым числом, `APP_HASH` — строкой из 32 шестнадцатеричных цифр.
+   Допустимы двойные кавычки вокруг хеша. Не публикуйте свои ключи.
    ```properties
    APP_ID=YOUR_APP_ID
    APP_HASH=YOUR_APP_HASH
@@ -70,3 +75,7 @@
    ```bash
    ./gradlew :TMessagesProj:assembleFullArm64Release
    ```
+   Для проверки компиляции без регистрации приложения можно явно передать
+   `-PmawAllowMissingApiKeys=true`. Вход без действительной пары работать не будет.
+   В обычной сборке значения попадают в `BuildConfig`. При входе пользователь
+   проходит стандартную проверку Telegram, включая двухэтапную аутентификацию, если она включена.

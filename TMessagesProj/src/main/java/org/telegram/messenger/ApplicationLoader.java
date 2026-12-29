@@ -38,9 +38,11 @@ import androidx.work.Configuration.Provider;
 
 import com.exteragram.messenger.appicons.AppIconController;
 import com.exteragram.messenger.ExteraConfig;
-import com.exteragram.messenger.maw.MawBassSounds;
+import com.exteragram.messenger.maw.MawDogSound;
 import com.exteragram.messenger.maw.MawConfig;
 import com.exteragram.messenger.maw.MawFastStart;
+import com.exteragram.messenger.maw.MawAvatarFrames;
+import com.exteragram.messenger.maw.MawMemoryCache;
 import com.exteragram.messenger.maw.MawAyuController;
 import com.exteragram.messenger.maw.MawUpdater;
 import com.exteragram.messenger.maw.MawConfigBackup;
@@ -307,6 +309,18 @@ public class ApplicationLoader extends Application implements Provider {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (applicationHandler != null && !AppProcess.isPluginAnalyzer()) MawMemoryCache.onTrimMemory(level);
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        if (applicationHandler != null && !AppProcess.isPluginAnalyzer()) MawMemoryCache.onLowMemory();
+    }
+
+    @Override
     public void onCreate() {
         applicationLoaderInstance = this;
         try {
@@ -323,6 +337,8 @@ public class ApplicationLoader extends Application implements Provider {
         if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
             return;
         }
+
+        MawConfig.preload();
 
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();
@@ -371,6 +387,8 @@ public class ApplicationLoader extends Application implements Provider {
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
                     ensureCurrentNetworkGet(true);
+                    // Android may have stopped or refused the optional service in the background.
+                    startPushService();
                 }
             }
         };
@@ -414,12 +432,12 @@ public class ApplicationLoader extends Application implements Provider {
                     } catch (Throwable ignore) {
                     }
 
-                    android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
-                    // Only for developers: a release build must not put a stack trace into the clipboard on its own —
-                    // it overwrites what the user copied and every app on the device can read it
-                    if (clipboard != null && (BuildVars.DEBUG_VERSION || ExteraConfig.getPluginsEngine())) {
-                        android.content.ClipData clip = android.content.ClipData.newPlainText("MawGram Crash", stackTrace);
-                        clipboard.setPrimaryClip(clip);
+                    if (BuildConfig.DEBUG_VERSION) {
+                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                                applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (clipboard != null) {
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MawGram Crash", stackTrace));
+                        }
                     }
                 } catch (Throwable ex) {
                     FileLog.e(ex);
@@ -439,10 +457,26 @@ public class ApplicationLoader extends Application implements Provider {
         AppIconController.fixLauncherIconIfNeeded();
         try {
             MawConfig.init();
-            MawBassSounds.init();
             MawAyuController.initAsync();
             // Warm start: needs the config, and has to be registered before the first Activity starts, because
             // the service can only be started while the app is still in the foreground
+            ForegroundDetector.getInstance().addListener(new ForegroundDetector.Listener() {
+                @Override public void onBecameForeground() {
+                    MawAvatarFrames.setBackground(false);
+                    SmartCacheCleaner.onForeground();
+                    MawMemoryCache.onForeground();
+                }
+
+                @Override public void onBecameBackground() {
+                    MawAvatarFrames.setBackground(true);
+                    MawDogSound.release();
+                    MawMemoryCache.onBackground();
+                    SmartCacheCleaner.onBackground();
+                }
+            });
+            MawConfig.addListener(key -> {
+                if (key.startsWith("maw_smart_cache_")) SmartCacheCleaner.onSettingsChanged();
+            });
             MawFastStart.attach();
             // Automatic GitHub updates: checks releases when the app comes to the foreground (debounced)
             MawUpdater.attach();
@@ -495,22 +529,31 @@ public class ApplicationLoader extends Application implements Provider {
         NotificationCenter.sanitize();
     });
 
-    public static void startPushService() {
-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
-        boolean enabled;
-        if (preferences.contains("pushService")) {
-            enabled = preferences.getBoolean("pushService", true);
-        } else {
-            enabled = MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("keepAliveService", false);
-        }
-        if (enabled) {
-            try {
-                applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
-            } catch (Throwable ignore) {
-
+    static boolean isPushServiceEnabled() {
+        // The service is shared, but its switch and server default are per account.
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            UserConfig config = UserConfig.getInstance(account);
+            if (config.isConfigLoaded() ? !config.isClientActivated() : !config.getPreferences().contains("user")) {
+                continue;
             }
-        } else {
-            applicationContext.stopService(new Intent(applicationContext, NotificationsService.class));
+            SharedPreferences preferences = MessagesController.getNotificationsSettings(account);
+            if (preferences.getBoolean("pushService", MessagesController.getMainSettings(account).getBoolean("keepAliveService", false))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void startPushService() {
+        Intent service = new Intent(applicationContext, NotificationsService.class);
+        try {
+            if (isPushServiceEnabled()) {
+                applicationContext.startService(service);
+            } else {
+                applicationContext.stopService(service);
+            }
+        } catch (IllegalStateException | SecurityException e) {
+            FileLog.e(e);
         }
     }
 
@@ -564,7 +607,7 @@ public class ApplicationLoader extends Application implements Provider {
                     FileLog.d("No valid " + getPushProvider().getLogTitle() + " APK found.");
                 }
                 SharedConfig.pushStringStatus = "__NO_GOOGLE_PLAY_SERVICES__";
-                PushListenerController.sendRegistrationToServer(getPushProvider().getPushType(), null);
+                PushListenerController.onPushTokenResult(getPushProvider().getPushType(), null);
             }
         }, 1000);
     }

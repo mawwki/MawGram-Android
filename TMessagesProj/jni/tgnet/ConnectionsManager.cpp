@@ -3652,19 +3652,26 @@ void ConnectionsManager::setDelegate(ConnectiosManagerDelegate *connectiosManage
 }
 
 void ConnectionsManager::setPushConnectionEnabled(bool value) {
-    pushConnectionEnabled = value;
-    Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
-    if (datacenter != nullptr) {
+    // JNI callers run on different threads. Resolve the active DC on its network thread.
+    scheduleTask([this, value] {
+        if (pushConnectionEnabled == value) {
+            return;
+        }
+        pushConnectionEnabled = value;
+        Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
+        if (datacenter == nullptr) {
+            return;
+        }
         if (!pushConnectionEnabled) {
             Connection *connection = datacenter->getPushConnection(false);
             if (connection != nullptr) {
                 connection->suspendConnection();
             }
-        } else {
+        } else if (currentUserId != 0) {
             datacenter->createPushConnection()->setSessionId(pushSessionId);
             sendPing(datacenter, true);
         }
-    }
+    });
 }
 
 inline bool checkPhoneByPrefixesRules(std::string phone, std::string rules) {

@@ -127,6 +127,16 @@ public class GlassEngine {
         }
     }
 
+    /** Release registrations that belong to a discarded fragment view, including its view tree listener. */
+    public void clearViewRegistrations() {
+        setRoot(null);
+        viewPositionStates.clear();
+        downscaleScrollableNoiseSuppressors.clear();
+        externalCapturePosition.setEmpty();
+        externalCapturePositionInvalidated = true;
+        scrollEdgesCount = scrollOffsetX = scrollOffsetY = 0;
+    }
+
     public void addScrolledView(ViewPager viewPager) {
         if (viewPager == null) {
             return;
@@ -329,6 +339,7 @@ public class GlassEngine {
     }
 
     private void onPostDraw() {
+        if (rootView == null || !rootView.isShown()) return;
         Trace.beginSection("G.CheckPositions");
         hasInvalidatedDrawables = false;
         final boolean hasInvalidatedPositionsOrVisibility = checkDrawablePositionsIfNeeded();
@@ -435,6 +446,10 @@ public class GlassEngine {
         for (int a = 0, N = viewPositionStates.size(); a < N; a++) {
             final ViewPositionState state = viewPositionStates.get(a);
             if (!ViewPositionWatcher.computeRectInParent(state.view, rootView, tmpPositionRect)) {
+                if (state.visible) {
+                    state.visible = false;
+                    hasInvalidatedPositionsOrVisibility = true;
+                }
                 continue;
             }
 

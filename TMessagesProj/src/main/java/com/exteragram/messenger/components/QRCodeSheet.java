@@ -22,7 +22,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.RectF;
 import android.net.Uri;
 import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiManager;
@@ -143,10 +142,8 @@ public class QRCodeSheet extends BottomSheet {
                 super.onDraw(canvas);
 
                 int w = getMeasuredWidth();
-                @SuppressLint("DrawAllocation") RectF rect = new RectF();
-                rect.set((float) (getMeasuredWidth() - w) / 2, 0, (float) (getMeasuredWidth() + w) / 2, dp(4));
                 Theme.dialogs_onlineCirclePaint.setColor(getThemedColor(Theme.key_sheet_scrollUp));
-                canvas.drawRoundRect(rect, dp(2), dp(2), Theme.dialogs_onlineCirclePaint);
+                canvas.drawRoundRect(0, 0, w, dp(4), dp(2), dp(2), Theme.dialogs_onlineCirclePaint);
             }
         };
         linearLayout.addView(scrollUp, LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 18, 2, 18, 0));

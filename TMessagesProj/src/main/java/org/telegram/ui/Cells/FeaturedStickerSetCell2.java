@@ -166,6 +166,7 @@ public class FeaturedStickerSetCell2 extends FrameLayout implements Notification
     }
 
     public void setStickersSet(TLRPC.StickerSetCovered set, boolean divider, boolean unread, boolean forceInstalled, boolean animated) {
+        imageView.getImageReceiver().setAllowCustomAvatarShape(false);
         if (currentAnimation != null) {
             currentAnimation.cancel();
             currentAnimation = null;

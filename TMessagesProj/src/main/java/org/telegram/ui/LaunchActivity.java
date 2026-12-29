@@ -130,7 +130,6 @@ import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.AutoDeleteMediaTask;
 import org.telegram.messenger.BackupAgent;
 import org.telegram.messenger.BirthdayController;
 import org.telegram.messenger.BotGuardHelper;
@@ -452,6 +451,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     };
 
     private FlagSecureReason flagSecureReason;
+    private final MawConfig.ChangeListener mawScreenListener = key -> {
+        if ("maw_protect_screen".equals(key)) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (flagSecureReason != null) flagSecureReason.invalidate();
+            });
+        }
+    };
     private BroadcastReceiver debugThemeReceiver;
     private boolean debugInstantThemeSwitch;
     private WindowAnimatedInsetsProvider rootAnimatedInsetsListener;
@@ -523,7 +529,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         getWindow().setBackgroundDrawable(new ActivityWindowEmptyBackgroundDrawable());
         getWindow().setFormat(PixelFormat.OPAQUE);
 
-        flagSecureReason = new FlagSecureReason(getWindow(), () -> SharedConfig.passcodeHash.length() > 0 && !SharedConfig.allowScreenCapture);
+        flagSecureReason = new FlagSecureReason(getWindow(), () -> MawConfig.boolValue("maw_protect_screen")
+                || SharedConfig.passcodeHash.length() > 0 && !SharedConfig.allowScreenCapture);
+        MawConfig.addListener(mawScreenListener);
         flagSecureReason.attach();
 
         super.onCreate(savedInstanceState);
@@ -7425,6 +7433,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         super.onDestroy();
         onFinish();
         if (flagSecureReason != null) {
+            MawConfig.removeListener(mawScreenListener);
             flagSecureReason.detach();
         }
 
@@ -8462,7 +8471,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private static LaunchActivity staticInstanceForAlerts;
     private void checkFreeDiscSpace(final int force) {
         staticInstanceForAlerts = this;
-        AutoDeleteMediaTask.run();
         SharedConfig.checkLogsToDelete();
         if (Build.VERSION.SDK_INT >= 26 && force == 0 || checkFreeDiscSpaceShown) {
             return;

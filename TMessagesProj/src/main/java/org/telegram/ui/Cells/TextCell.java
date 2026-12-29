@@ -69,6 +69,16 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     public int valueImageRight;
     private boolean inDialogs;
     private boolean prioritizeTitleOverValue;
+    private boolean flexibleLabels;
+    private boolean stackedValue;
+
+    /** SDK labels can be translated at runtime. Size to this row, including split-screen widths. */
+    public void setFlexibleLabels(boolean enabled) {
+        flexibleLabels = enabled;
+        stackedValue = false;
+        textView.setMaxLines(enabled ? 6 : 1);
+        subtitleView.setMaxLines(enabled ? 16 : 1);
+    }
     private Theme.ResourcesProvider resourcesProvider;
     private boolean attached;
     private int loadingSize;
@@ -197,7 +207,42 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         lastWidth = width;
 
         int valueWidth;
-        if (prioritizeTitleOverValue) {
+        if (flexibleLabels) {
+            final int labels = Math.max(1, width - dp(leftPadding) -
+                    dp(imageView.getVisibility() == VISIBLE ? offsetFromImage : leftPadding));
+            int inlineValue = 0;
+            if (!TextUtils.isEmpty(valueText) || stackedValue) {
+                final int requested = TextUtils.isEmpty(valueText) ? 0 :
+                        (int) Math.ceil(valueTextView.getPaint().measureText(valueText, 0, valueText.length()));
+                CharSequence label = textView.getText();
+                final int title = TextUtils.isEmpty(label) ? 0 :
+                        (int) Math.ceil(textView.getTextPaint().measureText(label, 0, label.length()));
+                boolean stack = requested > 0 && (requested + title + dp(16) > labels
+                        || TextUtils.indexOf(valueText, '\n') >= 0);
+                if (stack != stackedValue || (stack && !TextUtils.equals(subtitleView.getText(), valueText))) {
+                    stackedValue = stack;
+                    setSubtitle(stack ? valueText : null);
+                    valueTextView.setVisibility(!stack && requested > 0 ? VISIBLE : GONE);
+                }
+                if (!stack && requested > 0) {
+                    inlineValue = Math.min(labels, requested + dp(2));
+                    if (!TextUtils.equals(valueTextView.getText(), valueText)) valueTextView.setText(valueText, false);
+                }
+            }
+            valueTextView.measure(MeasureSpec.makeMeasureSpec(inlineValue, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            valueSpoilersTextView.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY));
+            int available = Math.max(1, labels - (inlineValue == 0 ? 0 : inlineValue + dp(12)));
+            int textWidthSpec = MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY);
+            textView.measure(textWidthSpec, MeasureSpec.UNSPECIFIED);
+            int contentHeight = textView.getMeasuredHeight();
+            if (subtitleView.getVisibility() == VISIBLE) {
+                subtitleView.measure(textWidthSpec, MeasureSpec.UNSPECIFIED);
+                contentHeight += dp(4) + subtitleView.getMeasuredHeight();
+            }
+            height = Math.max(height, contentHeight + dp(20));
+        } else if (prioritizeTitleOverValue) {
             textView.measure(MeasureSpec.makeMeasureSpec(width - dp(71 + leftPadding), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
             subtitleView.measure(MeasureSpec.makeMeasureSpec(width - dp(71 + leftPadding), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
             valueTextView.measure(MeasureSpec.makeMeasureSpec(width - dp(103 + leftPadding) - textView.getTextWidth(), LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
@@ -541,6 +586,11 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     }
 
     public void setValue(CharSequence value, boolean animated) {
+        if (flexibleLabels) {
+            valueText = value;
+            valueTextView.setVisibility(TextUtils.isEmpty(value) ? GONE : VISIBLE);
+            requestLayout();
+        }
         valueTextView.setText(value == null ? "" : TextUtils.ellipsize(valueText = value, valueTextView.getPaint(), valueAvailableWidth > 0 ? valueAvailableWidth : AndroidUtilities.displaySize.x / 2.5f, TextUtils.TruncateAt.END), animated);
     }
 
@@ -1072,6 +1122,10 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     }
 
     public void reset() {
+        if (flexibleLabels) setFlexibleLabels(false);
+        valueText = null;
+        valueAvailableWidth = 0;
+        imageView.setTranslationY(0);
         textView.setText("");
         subtitleView.setText("");
         valueTextView.setText("", false);

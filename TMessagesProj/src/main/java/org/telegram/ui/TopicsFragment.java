@@ -54,6 +54,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.config.BottomNavigationBar;
+import com.exteragram.messenger.maw.MawDialogSurface;
 import com.exteragram.messenger.utils.ui.FabUiHelper;
 import com.exteragram.messenger.utils.ui.tabs.HideOnScrollTracker;
 import com.exteragram.messenger.utils.ui.tabs.MainTabsUiHelper;
@@ -3222,7 +3223,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             canvas.restore();
             canvas.save();
             canvas.translate(super.translationX, 0);
-            if (drawDivider) {
+            if (drawDivider && getMawDialogSurface() == null) {
                 int left = fullSeparator ? 0 : AndroidUtilities.dp(messagePaddingStart);
                 if (LocaleController.isRTL) {
                     canvas.drawLine(0 - super.translationX, getMeasuredHeight() - 1, getMeasuredWidth() - left, getMeasuredHeight() - 1, Theme.dividerPaint);
@@ -3385,15 +3386,20 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         }
 
         private void setHiddenT() {
+            if (!(forumIcon instanceof ForumUtilities.GeneralTopicDrawable)
+                    && !(topicIconInName != null && topicIconInName[0] instanceof ForumUtilities.GeneralTopicDrawable)) {
+                invalidate();
+                return;
+            }
+            final MawDialogSurface surface = getMawDialogSurface();
+            final int original = ColorUtils.blendARGB(getThemedColor(Theme.key_chats_archivePullDownBackground),
+                    getThemedColor(Theme.key_avatar_background2Saved), hiddenT);
+            final int color = surface == null ? original : surface.ink(original);
             if (forumIcon instanceof ForumUtilities.GeneralTopicDrawable) {
-                ((ForumUtilities.GeneralTopicDrawable) forumIcon).setColor(
-                        ColorUtils.blendARGB(getThemedColor(Theme.key_chats_archivePullDownBackground), getThemedColor(Theme.key_avatar_background2Saved), hiddenT)
-                );
+                ((ForumUtilities.GeneralTopicDrawable) forumIcon).setColor(color);
             }
             if (topicIconInName != null && topicIconInName[0] instanceof ForumUtilities.GeneralTopicDrawable) {
-                ((ForumUtilities.GeneralTopicDrawable) topicIconInName[0]).setColor(
-                        ColorUtils.blendARGB(getThemedColor(Theme.key_chats_archivePullDownBackground), getThemedColor(Theme.key_avatar_background2Saved), hiddenT)
-                );
+                ((ForumUtilities.GeneralTopicDrawable) topicIconInName[0]).setColor(color);
             }
             invalidate();
         }
@@ -4238,20 +4244,17 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     @Override
     public void setPreviewOpenedProgress(float progress) {
-        if (avatarContainer != null) {
-            avatarContainer.setAlpha(progress);
-            other.setAlpha(progress);
-            if (searchItem != null) {
-                searchItem.setAlpha(progress);
-            }
-            actionBar.getBackButton().setAlpha(progress);
+        // The background, title and menu share one opacity, including glass outlines.
+        if (actionBar != null) {
+            actionBar.setAlpha(progress);
+            actionBar.setVisibility(progress > 0f ? View.VISIBLE : View.INVISIBLE);
         }
     }
 
     @Override
     public void setPreviewReplaceProgress(float progress) {
+        setPreviewOpenedProgress(progress);
         if (avatarContainer != null) {
-            avatarContainer.setAlpha(progress);
             avatarContainer.setTranslationX((1f - progress) * AndroidUtilities.dp(40));
         }
     }

@@ -4,96 +4,55 @@ import android.content.ContentValues
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import org.json.JSONArray
-import org.json.JSONObject
+import android.util.AtomicFile
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.DialogObject
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.MessageObject
+import org.telegram.messenger.UserConfig
 import org.telegram.messenger.Utilities
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.io.FileNotFoundException
 
-/**
- * 1:1 port of AyuGram / Ghost Mode / Deleted Messages / Edit History / Bypass Protection / TTL Saver.
- * Zero-allocation hot-path lookups + Android 11-16 MediaStore Scoped Storage support for TTL Saver.
- */
 object MawAyuController {
 
-    data class EditEntry(val text: String, val editDate: Int)
-
-    // Packed (dialogId, msgId) sets — zero String allocation on ChatMessageCell.onDraw()!
-    private val channelDeleted = ConcurrentHashMap<Long, MutableSet<Int>>()
-    private val privateDeleted = ConcurrentHashMap.newKeySet<Int>() // TL_updateDeleteMessages (dialogId == 0)
-    private val editHistory = ConcurrentHashMap<String, MutableList<EditEntry>>()
-
     @Volatile
-    private var loaded = false
+    private var deleted = MawDeletedMarkers()
 
-    @Volatile
-    private var loading = false
+    private var loadStarted = false
 
-    private fun storeFile(name: String): File? {
-        val ctx = ApplicationLoader.applicationContext ?: return null
-        return File(ctx.filesDir, name)
-    }
+    // The old global JSON did not identify the owner. Never import it into a signed-in account.
+    private fun markerFile(): AtomicFile = AtomicFile(
+        File(ApplicationLoader.applicationContext.noBackupFilesDir, "maw_deleted_marks_v2")
+    )
 
     @JvmStatic
+    @Synchronized
     fun initAsync() {
-        if (loaded || loading) return
-        loading = true
+        if (loadStarted) return
+        loadStarted = true
         Utilities.globalQueue.postRunnable {
             try {
-                storeFile("maw_deleted_msgs.json")?.takeIf { it.exists() }?.let { f ->
-                    val arr = JSONArray(f.readText(Charsets.UTF_8))
-                    for (i in 0 until arr.length()) {
-                        val s = arr.optString(i)
-                        val sep = s.indexOf(':')
-                        if (sep > 0) {
-                            val did = s.substring(0, sep).toLongOrNull() ?: continue
-                            val mid = s.substring(sep + 1).toIntOrNull() ?: continue
-                            if (did == 0L) privateDeleted.add(mid)
-                            else channelDeleted.getOrPut(did) { ConcurrentHashMap.newKeySet() }.add(mid)
-                        }
-                    }
-                }
-            } catch (e: Throwable) {
-                FileLog.e("MawAyuController load deleted error", e)
+                deleted = markerFile().openRead().use { MawDeletedMarkers.readFrom(it) }
+            } catch (_: FileNotFoundException) {
+                // No markers yet.
+            } catch (e: Exception) {
+                FileLog.e("MawGram marker load failed", e)
             }
-            try {
-                storeFile("maw_edit_history.json")?.takeIf { it.exists() }?.let { f ->
-                    val obj = JSONObject(f.readText(Charsets.UTF_8))
-                    val keys = obj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val arr = obj.optJSONArray(k) ?: continue
-                        val list = mutableListOf<EditEntry>()
-                        for (i in 0 until arr.length()) {
-                            val item = arr.optJSONObject(i) ?: continue
-                            list.add(EditEntry(item.optString("t"), item.optInt("d")))
-                        }
-                        if (list.isNotEmpty()) editHistory[k] = list
-                    }
-                }
-            } catch (e: Throwable) {
-                FileLog.e("MawAyuController load edit history error", e)
-            }
-            loaded = true
-            loading = false
         }
     }
 
     // --- Ghost Mode ---
 
     @JvmStatic
-    fun shouldBlockRead(dialogId: Long): Boolean {
-        if (!MawConfig.ghostRead()) return false
-        if (MawConfig.consumeGhostRead(dialogId)) return false
-        return true
+    fun shouldBlockRead(currentAccount: Int, dialogId: Long): Boolean {
+        return MawConfig.ghostRead() && !MawKeepUnread.consumeAfterSend(currentAccount, dialogId)
     }
 
     @JvmStatic
-    fun onUserActionInChat(dialogId: Long) {
+    fun onUserActionInChat(currentAccount: Int, dialogId: Long) {
         if (MawConfig.ghostRead() && MawConfig.ghostReadAfterAction()) {
-            MawConfig.allowGhostRead(dialogId)
+            MawKeepUnread.allowAfterSend(currentAccount, dialogId)
         }
     }
 
@@ -111,26 +70,42 @@ object MawAyuController {
     }
 
     @JvmStatic
-    fun markMessageDeleted(dialogId: Long, msgId: Int) {
-        if (!loaded) initAsync()
-        val added = if (dialogId == 0L) {
-            privateDeleted.add(msgId)
-        } else {
-            channelDeleted.getOrPut(dialogId) { ConcurrentHashMap.newKeySet() }.add(msgId)
+    fun markMessagesDeleted(currentAccount: Int, ownerId: Long, channelDialogId: Long, messageIds: List<Int?>) {
+        if (ownerId <= 0 || messageIds.isEmpty()) return
+        initAsync()
+        val ids = messageIds.toList()
+        Utilities.globalQueue.postRunnable {
+            if (UserConfig.getInstance(currentAccount).getClientUserId() != ownerId) return@postRunnable
+            var changed = false
+            for (mid in ids) {
+                if (mid != null && !MessageObject.isEphemeralMessageId(mid) && deleted.add(ownerId, channelDialogId, mid)) {
+                    changed = true
+                }
+            }
+            if (changed) persistDeleted()
         }
-        if (added) persistDeletedAsync()
     }
 
     @JvmStatic
-    fun isMessageDeleted(dialogId: Long, msgId: Int): Boolean {
-        if (!loaded) {
-            initAsync()
-            return false
+    fun clearDeletedMarkers(ownerId: Long) {
+        if (ownerId <= 0) return
+        initAsync()
+        Utilities.globalQueue.postRunnable {
+            if (deleted.removeOwner(ownerId)) persistDeleted()
         }
-        val chanSet = channelDeleted[dialogId]
-        if (chanSet != null && chanSet.contains(msgId)) return true
-        // Private chats & basic groups receive TL_updateDeleteMessages with dialogId == 0
-        return privateDeleted.contains(msgId)
+    }
+
+    @JvmStatic
+    fun isMessageDeleted(message: MessageObject): Boolean {
+        val peer = message.messageOwner?.peer_id ?: return false
+        val dialogId = message.dialogId
+        if (message.scheduled || message.isEphemeral || message.isQuickReply || message.isSponsored ||
+            message.eventId != 0L || message.isSecret || message.isSecretMedia ||
+            !DialogObject.isUserDialog(dialogId) && !DialogObject.isChatDialog(dialogId)) return false
+        if (peer.channel_id == 0L && !(peer.chat_id > 0 && dialogId == -peer.chat_id ||
+                    peer.user_id > 0 && dialogId > 0)) return false
+        val ownerId = UserConfig.getInstance(message.currentAccount).getClientUserId()
+        return deleted.contains(ownerId, dialogId, peer.channel_id, message.id)
     }
 
     @JvmStatic
@@ -144,77 +119,20 @@ object MawAyuController {
     @JvmStatic
     fun isTranslucentDeleted(): Boolean = MawConfig.boolValue("translucent_deleted")
 
-    private fun persistDeletedAsync() {
-        Utilities.globalQueue.postRunnable {
+    // All loads, mutations and writes run in order on globalQueue, once per update batch.
+    private fun persistDeleted() {
+        try {
+            val file = markerFile()
+            val output = file.startWrite()
             try {
-                val f = storeFile("maw_deleted_msgs.json") ?: return@postRunnable
-                val arr = JSONArray()
-                var count = 0
-                for (mid in privateDeleted) {
-                    if (++count > 4000) break
-                    arr.put("0:$mid")
-                }
-                for ((did, set) in channelDeleted) {
-                    for (mid in set) {
-                        if (++count > 8000) break
-                        arr.put("$did:$mid")
-                    }
-                }
-                val tmp = File(f.parentFile, "maw_deleted_msgs.json.tmp")
-                tmp.writeText(arr.toString(), Charsets.UTF_8)
-                if (!tmp.renameTo(f)) {
-                    f.writeText(arr.toString(), Charsets.UTF_8)
-                    tmp.delete()
-                }
-            } catch (_: Throwable) {
+                deleted.writeTo(output)
+                file.finishWrite(output)
+            } catch (e: Exception) {
+                file.failWrite(output)
+                throw e
             }
-        }
-    }
-
-    // --- Edit History ---
-
-    @JvmStatic
-    fun recordEdit(dialogId: Long, msgId: Int, text: String?, editDate: Int) {
-        if (!MawConfig.boolValue("ayu_edit_history") || text.isNullOrEmpty()) return
-        if (!loaded) initAsync()
-        val key = "$dialogId:$msgId"
-        val list = editHistory.getOrPut(key) { mutableListOf() }
-        synchronized(list) {
-            if (list.lastOrNull()?.text == text) return
-            list.add(EditEntry(text, editDate))
-            if (list.size > 15) list.removeAt(0)
-        }
-        persistEditsAsync()
-    }
-
-    @JvmStatic
-    fun getEditHistory(dialogId: Long, msgId: Int): List<EditEntry> {
-        if (!loaded) initAsync()
-        return editHistory["$dialogId:$msgId"]?.toList() ?: emptyList()
-    }
-
-    private fun persistEditsAsync() {
-        Utilities.globalQueue.postRunnable {
-            try {
-                val f = storeFile("maw_edit_history.json") ?: return@postRunnable
-                val obj = JSONObject()
-                var total = 0
-                for ((k, list) in editHistory) {
-                    if (++total > 1500) break
-                    val arr = JSONArray()
-                    synchronized(list) {
-                        for (e in list) arr.put(JSONObject().put("t", e.text).put("d", e.editDate))
-                    }
-                    obj.put(k, arr)
-                }
-                val tmp = File(f.parentFile, "maw_edit_history.json.tmp")
-                tmp.writeText(obj.toString(), Charsets.UTF_8)
-                if (!tmp.renameTo(f)) {
-                    f.writeText(obj.toString(), Charsets.UTF_8)
-                    tmp.delete()
-                }
-            } catch (_: Throwable) {
-            }
+        } catch (e: Exception) {
+            FileLog.e("MawGram marker save failed", e)
         }
     }
 

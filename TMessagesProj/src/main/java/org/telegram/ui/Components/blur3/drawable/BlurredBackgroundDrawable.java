@@ -409,9 +409,20 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         return this;
     }
 
+    private static GlassRim mawRim;
+    private static float mawWidth;
+
     private GlassRim getRim() {
         if (rim != null) {
             return rim;
+        }
+        if (MawGlass.borderEnabled() && (boundProps.strokeWidthTop > 0 || boundProps.strokeWidthBottom > 0)) {
+            float width = dpf2(1);
+            if (mawRim == null || mawWidth != width) {
+                mawWidth = width;
+                mawRim = GlassRim.evenOf(width, MawGlass.RIM, width, MawGlass.RIM, 0, 0);
+            }
+            return mawRim;
         }
         if (rimFromColors == null) {
             rimFromColors = evenRim
@@ -774,7 +785,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     private boolean isLiquidGlassEffectEnabled() {
-        return liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled && Build.VERSION.SDK_INT >= 33;
+        return Build.VERSION.SDK_INT >= 33 && liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled;
     }
 
     private GlassSource pickSource() {
@@ -889,7 +900,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
             final Rect vb = boundProps.boundsWithPadding;
             MawGlass.paintVolumeShading(canvas, boundProps.path, vb.left, vb.top, vb.right, vb.bottom, glassDark, 0.85f * (glassAlphaNow / 255f));
         }
-        drawRim(canvas, getAlpha() / 255f);
+        if (rim != null || !MawGlass.expressivePanels() || MawGlass.borderEnabled()) drawRim(canvas, getAlpha() / 255f);
     }
 
     private static GlassSource softwareSource(GlassSource source) {

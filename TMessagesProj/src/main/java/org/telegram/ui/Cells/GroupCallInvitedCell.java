@@ -88,6 +88,7 @@ public class GroupCallInvitedCell extends FrameLayout implements Theme.Colorable
 
     public void setData(int account, Long uid, boolean calling, boolean isShadyJoin, boolean isShadyLeft) {
         currentUser = MessagesController.getInstance(account).getUser(uid);
+        nameTextView.setMawGift(account, currentUser == null ? 0 : currentUser.id, org.telegram.messenger.AndroidUtilities.dp(17));
         if (currentUser == null) {
             avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_ANONYMOUS);
         } else {

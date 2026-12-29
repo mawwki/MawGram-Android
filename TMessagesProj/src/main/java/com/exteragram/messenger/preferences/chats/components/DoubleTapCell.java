@@ -14,10 +14,7 @@
 
 package com.exteragram.messenger.preferences.chats.components;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -48,17 +45,24 @@ import org.telegram.ui.Components.LayoutHelper;
 
 public class DoubleTapCell extends LinearLayout implements CustomPreferenceCell {
 
-    private static final int[] ICON_WIDTH = new int[]{AndroidUtilities.dp(12), AndroidUtilities.dp(12)};
+    private static final int WAVE_MS = 700;
+    private static final int ICON_MS = 250;
+    private static final int TOTAL_MS = 230 + 2 * WAVE_MS;
+    private final Rect bubbleBounds = new Rect();
+    private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Drawable[] icons = new Drawable[2];
+    private final boolean[] iconSwapped = new boolean[2];
+    private final boolean[] hapticSent = new boolean[2];
+    private int iconColor;
+    private PorterDuffColorFilter iconFilter;
     private final RectF rect = new RectF();
     private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint[] circleOutlinePaint = new Paint[2];
+    private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final MessageDrawable[] messages = new MessageDrawable[]{
             new MessageDrawable(MessageDrawable.TYPE_TEXT, false, false),
             new MessageDrawable(MessageDrawable.TYPE_TEXT, true, false)
     };
     private final ValueAnimator[] animator = new ValueAnimator[2];
-    private final ValueAnimator[] circleAnimator = new ValueAnimator[2];
-    private final ValueAnimator[] circleSizeAnimator = new ValueAnimator[2];
     private final float[] circleSizeProgress = new float[4];
     private final float[] iconChangingProgress = new float[2];
     private final float[] circleProgress = new float[4];
@@ -77,12 +81,18 @@ public class DoubleTapCell extends LinearLayout implements CustomPreferenceCell 
         outlinePaint.setStrokeWidth(AndroidUtilities.dp(1f) / 2f);
         outlinePaint.setColor(PreviewColors.getOutlineColor());
 
+        circlePaint.setStyle(Paint.Style.STROKE);
         preview = new FrameLayout(context) {
-            @SuppressLint("DrawAllocation")
             @Override
             protected void onDraw(@NonNull Canvas canvas) {
-                Rect rect1 = new Rect();
-
+                int tint = Theme.getColor(Theme.key_chats_menuItemIcon);
+                if (iconFilter == null || tint != iconColor) {
+                    iconColor = tint;
+                    iconFilter = new PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY);
+                }
+                bubblePaint.setColor(PreviewColors.getBackgroundColor());
+                int mockColor = PreviewColors.getMockColor(true);
+                int save = canvas.save();
                 float stroke = outlinePaint.getStrokeWidth() / 2;
 
                 for (int i = 0; i < 2; i++) {
@@ -92,35 +102,31 @@ public class DoubleTapCell extends LinearLayout implements CustomPreferenceCell 
                         canvas.translate(0, AndroidUtilities.dp(80));
                         rect.set(stroke + getMeasuredWidth() / 2f + AndroidUtilities.dp(8), stroke + AndroidUtilities.dp(5), getMeasuredWidth() - AndroidUtilities.dp(8) - stroke, AndroidUtilities.dp(70) - stroke);
                     }
-                    rect.round(rect1);
-                    messages[i].setBounds(rect1);
-                    Theme.dialogs_onlineCirclePaint.setColor(PreviewColors.getBackgroundColor());
-                    messages[i].draw(canvas, Theme.dialogs_onlineCirclePaint);
+                    rect.round(bubbleBounds);
+                    messages[i].setBounds(bubbleBounds);
+                    messages[i].draw(canvas, bubblePaint);
                     messages[i].draw(canvas, outlinePaint);
 
+                    float cx = (i == 0 ? 1 : 3) * getMeasuredWidth() / 4f;
+                    float cy = getMeasuredHeight() / 4f + AndroidUtilities.dpf2(i == 0 ? 3f : -2f);
                     for (int j = 0; j < 2; j++) {
-                        circleOutlinePaint[j] = new Paint(Paint.ANTI_ALIAS_FLAG);
-                        circleOutlinePaint[j].setStyle(Paint.Style.STROKE);
-                        circleOutlinePaint[j].setColor(ColorUtils.blendARGB(0x00, PreviewColors.getMockColor(true), circleProgress[i + 2 * j]));
-                        circleOutlinePaint[j].setStrokeWidth(AndroidUtilities.dp(1.5f) * circleProgress[i + 2 * j] * circleProgress[i + 2 * j]);
-                        canvas.drawCircle((i == 0 ? 1 : 3) * getMeasuredWidth() / 4f, getMeasuredHeight() / 4f + AndroidUtilities.dpf2(i == 0 ? 3f : -2f), AndroidUtilities.dp(25 - 6 * j) * circleSizeProgress[i + 2 * j], circleOutlinePaint[j]);
+                        int index = i + 2 * j;
+                        float progress = circleProgress[index];
+                        if (progress <= 0f) continue;
+                        circlePaint.setColor(ColorUtils.blendARGB(0x00, mockColor, progress));
+                        circlePaint.setStrokeWidth(AndroidUtilities.dp(1.5f) * progress * progress);
+                        canvas.drawCircle(cx, cy, AndroidUtilities.dp(25 - 6 * j) * circleSizeProgress[index], circlePaint);
                     }
 
-                    Drawable icon = ContextCompat.getDrawable(context, actionIcon[i]);
-                    if (i == 0)
-                        icon.setBounds(getMeasuredWidth() / 4 - ICON_WIDTH[i], (int) (getMeasuredHeight() / 4 - ICON_WIDTH[i] + AndroidUtilities.dpf2(3f)), getMeasuredWidth() / 4 + ICON_WIDTH[i], (int) (getMeasuredHeight() / 4 + ICON_WIDTH[i] + AndroidUtilities.dpf2(3f)));
-                    else
-                        icon.setBounds(3 * getMeasuredWidth() / 4 - ICON_WIDTH[i], (int) (getMeasuredHeight() / 4 - ICON_WIDTH[i] - AndroidUtilities.dpf2(2f)), 3 * getMeasuredWidth() / 4 + ICON_WIDTH[i], (int) (getMeasuredHeight() / 4 + ICON_WIDTH[i] - AndroidUtilities.dpf2(2f)));
-
-                    icon.setBounds(
-                            icon.getBounds().left - AndroidUtilities.dp(4 - 4 * iconChangingProgress[i]),
-                            icon.getBounds().top - AndroidUtilities.dp(4 - 4 * iconChangingProgress[i]),
-                            icon.getBounds().right + AndroidUtilities.dp(4 - 4 * iconChangingProgress[i]),
-                            icon.getBounds().bottom + AndroidUtilities.dp(4 - 4 * iconChangingProgress[i])
-                    );
-                    icon.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(0x00, Theme.getColor(Theme.key_chats_menuItemIcon), iconChangingProgress[i]), PorterDuff.Mode.MULTIPLY));
+                    Drawable icon = icons[i];
+                    if (icon == null || iconChangingProgress[i] <= 0f) continue;
+                    int radius = AndroidUtilities.dp(12) + AndroidUtilities.dp(4 - 4 * iconChangingProgress[i]);
+                    icon.setBounds((int) cx - radius, (int) cy - radius, (int) cx + radius, (int) cy + radius);
+                    icon.setColorFilter(iconFilter);
+                    icon.setAlpha(Math.round(255 * iconChangingProgress[i]));
                     icon.draw(canvas);
                 }
+                canvas.restoreToCount(save);
             }
         };
         preview.setWillNotDraw(false);
@@ -128,81 +134,75 @@ public class DoubleTapCell extends LinearLayout implements CustomPreferenceCell 
         updateIcons(0, false);
     }
 
-    @SuppressLint("Recycle")
+    private void bindIcon(int side) {
+        int id = DoubleTapUtils.getDoubleTapActionIcon(side == 0
+                ? ExteraConfig.getDoubleTapAction() : ExteraConfig.getDoubleTapActionOutOwner(), side == 1);
+        if (id != actionIcon[side] || icons[side] == null) {
+            actionIcon[side] = id;
+            Drawable icon = ContextCompat.getDrawable(getContext(), id);
+            icons[side] = icon == null ? null : icon.mutate();
+        }
+    }
+
+    private static float ease(float t) {
+        return t <= 0f ? 0f : t >= 1f ? 1f : Easings.easeInOutQuad.getInterpolation(t);
+    }
+
+    // Each bubble owns a single timeline. Restarting one cannot replace the other bubble's waves.
+    private ValueAnimator timeline(int side) {
+        ValueAnimator timeline = ValueAnimator.ofFloat(0f, TOTAL_MS).setDuration(TOTAL_MS);
+        timeline.setInterpolator(null);
+        timeline.addUpdateListener(animation -> {
+            float elapsed = (float) animation.getAnimatedValue();
+            for (int wave = 0; wave < 2; wave++) {
+                int index = side + 2 * wave;
+                circleSizeProgress[index] = ease((elapsed - wave * 60f) / 1300f);
+                float t = (elapsed - 150f - wave * 80f) / WAVE_MS;
+                circleProgress[index] = t <= 1f ? ease(t) : 1f - ease(t - 1f);
+            }
+            if (elapsed >= ICON_MS && !iconSwapped[side]) {
+                iconSwapped[side] = true;
+                bindIcon(side);
+            }
+            iconChangingProgress[side] = elapsed < ICON_MS
+                    ? 1f - ease(elapsed / ICON_MS) : ease(elapsed / ICON_MS - 1f);
+            if (elapsed >= 2 * ICON_MS && !hapticSent[side]) {
+                hapticSent[side] = true;
+                if (isShown()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            }
+            preview.invalidate();
+        });
+        return timeline;
+    }
+
     public void updateIcons(int inv, boolean animate) {
-        for (int i = 0; i < 2; i++) {
-            if (i == 0 && inv == 2 || i == 1 && inv == 1) continue;
-            if (animate) {
-                int finalI = i;
-                for (int j = 0; j < 2; j++) {
-                    int finalJ = j;
-                    circleSizeAnimator[j] = ValueAnimator.ofFloat(0f, 1f).setDuration(1300);
-                    circleSizeAnimator[j].setStartDelay(j * 60L);
-                    circleSizeAnimator[j].setInterpolator(Easings.easeInOutQuad);
-                    circleSizeAnimator[j].addUpdateListener(animation -> {
-                        circleSizeProgress[finalJ * 2 + finalI] = (Float) animation.getAnimatedValue();
-                        invalidate();
-                    });
-
-                    circleAnimator[j] = ValueAnimator.ofFloat(0f, 1f).setDuration(700);
-                    circleAnimator[j].setStartDelay(150 + j * 80L);
-                    circleAnimator[j].setInterpolator(Easings.easeInOutQuad);
-                    circleAnimator[j].addUpdateListener(animation -> {
-                        circleProgress[finalJ * 2 + finalI] = (Float) animation.getAnimatedValue();
-                        invalidate();
-                    });
-                    circleAnimator[j].addListener(new AnimatorListenerAdapter() {
-                        @Override
-                        public void onAnimationEnd(Animator animation) {
-                            super.onAnimationEnd(animation);
-                            circleAnimator[finalJ].setFloatValues(1f, 0f);
-                            circleAnimator[finalJ].setDuration(700);
-                            circleAnimator[finalJ].removeAllListeners();
-                            circleAnimator[finalJ].start();
-                        }
-                    });
-                    circleSizeAnimator[j].start();
-                    circleAnimator[j].start();
-                }
-
-                animator[i] = ValueAnimator.ofFloat(1f, 0f).setDuration(250);
-                animator[i].setInterpolator(Easings.easeInOutQuad);
-                animator[i].addUpdateListener(animation -> {
-                    iconChangingProgress[finalI] = (Float) animation.getAnimatedValue();
-                    invalidate();
-                });
-                animator[i].addListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        super.onAnimationEnd(animation);
-                        actionIcon[finalI] = DoubleTapUtils.getDoubleTapActionIcon(finalI == 0 ? ExteraConfig.getDoubleTapAction() : ExteraConfig.getDoubleTapActionOutOwner(), finalI == 1);
-                        animator[finalI].setFloatValues(0f, 1f);
-                        animator[finalI].removeAllListeners();
-                        animator[finalI].addListener(new AnimatorListenerAdapter() {
-                            @Override
-                            public void onAnimationEnd(Animator animation) {
-                                super.onAnimationEnd(animation);
-                                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-                            }
-                        });
-                        animator[finalI].start();
-                    }
-                });
-                animator[i].start();
+        for (int side = 0; side < 2; side++) {
+            if (side == 0 && inv == 2 || side == 1 && inv == 1) continue;
+            if (animator[side] != null) animator[side].cancel();
+            circleSizeProgress[side] = circleSizeProgress[side + 2] = 0f;
+            circleProgress[side] = circleProgress[side + 2] = 0f;
+            iconChangingProgress[side] = 1f;
+            if (animate && isAttachedToWindow() && isShown()) {
+                iconSwapped[side] = hapticSent[side] = false;
+                if (animator[side] == null) animator[side] = timeline(side);
+                animator[side].start();
             } else {
-                circleSizeProgress[i] = 0f;
-                circleProgress[i] = 0f;
-                iconChangingProgress[i] = 1f;
-                actionIcon[i] = DoubleTapUtils.getDoubleTapActionIcon(i == 0 ? ExteraConfig.getDoubleTapAction() : ExteraConfig.getDoubleTapActionOutOwner(), i == 1);
-                invalidate();
+                bindIcon(side);
             }
         }
+        preview.invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        updateIcons(0, false);
+        super.onDetachedFromWindow();
     }
 
     @Override
     public void invalidate() {
         super.invalidate();
-        preview.invalidate();
+        if (preview != null) preview.invalidate();
     }
 
     @Override
@@ -220,6 +220,6 @@ public class DoubleTapCell extends LinearLayout implements CustomPreferenceCell 
     public boolean isSameCell(@Nullable Object object) {
         if (this == object) return true;
         if (!(object instanceof DoubleTapCell other)) return false;
-        return actionIcon == other.actionIcon;
+        return java.util.Arrays.equals(actionIcon, other.actionIcon);
     }
 }

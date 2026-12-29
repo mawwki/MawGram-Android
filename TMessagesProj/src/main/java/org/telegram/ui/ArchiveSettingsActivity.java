@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
@@ -89,6 +90,15 @@ public class ArchiveSettingsActivity extends BaseFragment implements Notificatio
         itemAnimator.setSupportsChangeAnimations(false);
         listView.setItemAnimator(itemAnimator);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        MawNativeSettings.ARCHIVE.bind(this, listView, rows -> {
+            for (int i = 0; i < items.size(); i++) {
+                switch (items.get(i).id) {
+                    case 1 -> rows.add(i, "unmuted");
+                    case 4 -> rows.add(i, "folders");
+                    case 7 -> rows.add(i, "new-chats");
+                }
+            }
+        });
         listView.setOnItemClickListener((view, position) -> {
             if (position < 0 || position >= items.size()) {
                 return;

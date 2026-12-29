@@ -8,10 +8,11 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.FileLog
-import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.UserConfig
-import org.telegram.messenger.Utilities
+import org.telegram.messenger.R
+import android.os.SystemClock
+import android.util.LruCache
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -19,11 +20,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Cache and background loader for MawGift tiers, public gifts and tier artwork.
- * All network access goes through [MawGiftApi] (proxy-only, fail-closed).
+ * Only open profiles and attached, visible names request public Desktop metadata.
  */
 object MawGiftStore {
 
-    private const val GIFT_RETRY_MS = 60_000L
+    private const val GIFT_RETRY_MS = 10_000L
     private const val ASSET_RETRY_MS = 60_000L
     private const val ASSET_CHECK_MS = 10 * 60 * 1000L
     private const val TIERS_TTL_MS = 10 * 60 * 1000L
@@ -37,10 +38,22 @@ object MawGiftStore {
     private var tiersCache: List<MawGiftApi.Tier>? = null
     private val tiersLoading = AtomicBoolean(false)
 
-    private val giftCache = ConcurrentHashMap<Long, MawGiftApi.Gift>()
-    private val giftLoaded = ConcurrentHashMap.newKeySet<Long>()
-    private val giftEtag = ConcurrentHashMap<Long, String>()
-    private val giftAttemptAt = ConcurrentHashMap<Long, Long>()
+    private data class Key(val account: Int, val viewer: Long, val user: Long)
+    private data class Entry(val gift: MawSupporterGift?, val etag: String?, val checked: Long, val retry: Long = 0)
+    private val entries = LruCache<Key, Entry>(512)
+    // Worker pools are bounded independently so scrolling cannot delay an open profile.
+    // A profile can overtake a lookup queued by a row which has since disappeared.
+    // Access to these fields is guarded by pending. Both queues may carry the same
+    // task, but only the first worker can claim it.
+    private class Lookup(var profile: Boolean) {
+        var queued: Runnable? = null
+        var claimed = false
+    }
+    private val pending = HashMap<Key, Lookup>()
+    private val profileExecutor = Executors.newFixedThreadPool(2)
+    private val badgeExecutor = Executors.newFixedThreadPool(4)
+    private val diskExecutor = Executors.newSingleThreadExecutor()
+    private val localArtwork = ConcurrentHashMap<String, Bitmap>()
 
     private val bitmaps = ConcurrentHashMap<String, Bitmap>()
     private val assetAttemptAt = ConcurrentHashMap<String, Long>()
@@ -128,87 +141,189 @@ object MawGiftStore {
 
     // --- Gifts ---
 
-    fun giftFor(userId: Long): MawGiftApi.Gift? {
-        if (BuildConfig.MAWGIFT_DISABLED) return null
-        giftCache[userId]?.let { return it }
-        if (giftLoaded.contains(userId)) return null
-        val json = MawGiftPrefs.giftJson(userId)
-        if (json.isNotEmpty()) {
-            try {
-                val g = MawGiftApi.parseGiftObject(org.json.JSONObject(json))
-                if (g != null && g.recipientId == userId) {
-                    giftCache[userId] = g
-                    giftLoaded.add(userId)
-                    return g
-                }
-            } catch (_: Throwable) {
-            }
-        }
-        giftLoaded.add(userId)
-        return null
+    fun giftFor(userId: Long, account: Int): MawSupporterGift? {
+        if (BuildConfig.MAWGIFT_DISABLED || userId <= 0 || account !in 0 until UserConfig.MAX_ACCOUNT_COUNT) return null
+        val viewer = UserConfig.getInstance(account).getClientUserId()
+        if (viewer <= 0) return null
+        return entries.get(Key(account, viewer, userId))?.gift
     }
 
     @JvmStatic
     fun ensureGift(account: Int, userId: Long) {
-        if (userId !in 1L..9_999_999_999_999L) return
-        if (!MawGiftApi.isNetworkEnabled()) return
-        val now = System.currentTimeMillis()
-        val last = giftAttemptAt[userId] ?: 0L
-        if (now - last < GIFT_RETRY_MS) return
-        if (!giftAttemptAt.replace(userId, last, now)) {
-            val cur = giftAttemptAt[userId] ?: 0L
-            if (now - cur < GIFT_RETRY_MS) return
-            giftAttemptAt[userId] = now
+        request(account, userId, false)
+    }
+
+    @JvmStatic
+    fun refreshProfile(account: Int, userId: Long) {
+        request(account, userId, true)
+    }
+
+    @JvmStatic
+    fun refreshVisible(account: Int, userId: Long): Long = request(account, userId, false)
+
+    private fun Key.isCurrent() = viewer == UserConfig.getInstance(account).getClientUserId()
+
+    // Publication and logout share one ordering. A late result cannot reinsert
+    // an entry after its lookup was cancelled, even if the account slot is reused.
+    private fun publish(key: Key, lookup: Lookup, entry: Entry, persist: Boolean = false): Boolean {
+        if (!key.isCurrent()) return false
+        synchronized(pending) {
+            if (pending[key] !== lookup) return false
+            entries.put(key, entry)
+            if (persist) diskExecutor.execute {
+                MawGiftPrefs.setGiftJson(key.viewer, key.user, entry.gift?.toJson())
+            }
         }
-        executor.execute {
+        return true
+    }
+
+    @JvmStatic
+    fun clearAccount(account: Int, viewer: Long) {
+        if (viewer <= 0 || account !in 0 until UserConfig.MAX_ACCOUNT_COUNT) return
+        synchronized(pending) {
+            val iterator = pending.keys.iterator()
+            while (iterator.hasNext()) {
+                val key = iterator.next()
+                if (key.account == account && key.viewer == viewer) iterator.remove()
+            }
+            for (key in entries.snapshot().keys) {
+                if (key.account == account && key.viewer == viewer) entries.remove(key)
+            }
+            diskExecutor.execute { MawGiftPrefs.clearViewer(viewer) }
+        }
+        modEtag.remove(viewer)
+        AndroidUtilities.runOnUIThread { MawGiftBinding.clearAccount(account, viewer) }
+    }
+
+    /** Returns the minimum delay until a visible row needs another lookup. */
+    private fun request(account: Int, userId: Long, profile: Boolean): Long {
+        if (BuildConfig.MAWGIFT_DISABLED || userId !in 1L..9_999_999_999_999L ||
+            account !in 0 until UserConfig.MAX_ACCOUNT_COUNT) return 0
+        val viewer = UserConfig.getInstance(account).getClientUserId()
+        if (viewer <= 0) return 0
+        val key = Key(account, viewer, userId)
+        val previous = entries.get(key)
+        if (previous != null) {
+            val now = SystemClock.elapsedRealtime()
+            if (previous.retry > now) return previous.retry - now
+            val ttl = when {
+                profile -> 5_000L
+                previous.gift == null -> 180_000L
+                else -> 30_000L
+            }
+            if (previous.checked != 0L && previous.checked + ttl > now) return previous.checked + ttl - now
+        }
+        val lookup = synchronized(pending) {
+            val active = pending[key]
+            if (active != null) {
+                if (profile && !active.profile) {
+                    active.profile = true
+                    if (!active.claimed) active.queued?.let { profileExecutor.execute(it) }
+                }
+                return 2_000L
+            }
+            Lookup(profile).also { pending[key] = it }
+        }
+        // Disk work is not queued behind slow network calls, even after a cold launch.
+        diskExecutor.execute {
+            var dispatched = false
+            var cached = previous?.gift
             try {
-                if (cachedTiers().isEmpty() || tiersStale()) loadTiersBlocking()
-                val etag = giftEtag[userId]
-                val resp = MawGiftApi.fetchGift(userId, etag)
-                if (resp.code == 304) {
-                    // Gift itself is unchanged, but the tier artwork may have been replaced
-                    // on the server: revalidate the cached image with If-None-Match.
-                    val cachedTier = giftFor(userId)?.tier
-                    if (cachedTier != null && loadAssetBlocking(cachedTier)) notifyUi(account)
+                if (!key.isCurrent()) return@execute
+                if (previous == null) {
+                    val json = MawGiftPrefs.giftJson(viewer, userId)
+                    cached = if (json.isBlank()) null else runCatching {
+                        MawSupporterGift.parse(org.json.JSONObject(json), userId)
+                    }.getOrNull()
+                    cached?.let { loadArtwork(it.tier) }
+                    if (!key.isCurrent()) return@execute
+                    if (!publish(key, lookup, Entry(cached, null, 0L))) return@execute
+                    if (cached != null) notifyGiftChanged(key)
+                }
+                val desktop = MawGiftApi.allowsDesktopLookup()
+                if (!desktop && !MawGiftApi.isNetworkEnabled()) return@execute
+                synchronized(pending) {
+                    if (!lookup.profile && !MawGiftBinding.isRequested(account, viewer, userId)) {
+                        pending.remove(key, lookup)
+                        return@execute
+                    }
+                }
+                if (!ApplicationLoader.isNetworkOnlineFast()) {
+                    publish(key, lookup, Entry(cached, previous?.etag, 0L, SystemClock.elapsedRealtime() + GIFT_RETRY_MS))
                     return@execute
                 }
-                if (resp.ok) {
-                    if (!resp.etag.isNullOrEmpty()) giftEtag[userId] = resp.etag!!
-                    val g = resp.gift
-                    if (g != null) {
-                        giftCache[userId] = g
-                        MawGiftPrefs.setGiftJson(userId, MawGiftApi.giftToJson(g))
-                        loadAssetBlocking(g.tier)
-                    } else {
-                        giftCache.remove(userId)
-                        MawGiftPrefs.setGiftJson(userId, "")
+                val local = cached
+                val task = Runnable fetch@{
+                    val current = key.isCurrent()
+                    synchronized(pending) {
+                        if (pending[key] !== lookup || lookup.claimed) return@fetch
+                        lookup.claimed = true
+                        lookup.queued = null
+                        if (!current || ApplicationLoader.mainInterfaceStopped || !ApplicationLoader.isScreenOn ||
+                            !lookup.profile && !MawGiftBinding.isRequested(account, viewer, userId)) {
+                            pending.remove(key, lookup)
+                            return@fetch
+                        }
                     }
-                    giftLoaded.add(userId)
-                    notifyUi(account)
+                    try {
+                        val response = MawGiftApi.fetchGift(userId, previous?.etag, desktop)
+                        if (!key.isCurrent()) return@fetch
+                        val now = SystemClock.elapsedRealtime()
+                        if (response.code == 304) {
+                            publish(key, lookup, Entry(local, previous?.etag, now))
+                        } else if (!response.ok) {
+                            publish(key, lookup, Entry(local, previous?.etag, 0L, now + GIFT_RETRY_MS))
+                        } else {
+                            val gift = response.gift
+                            if (gift != null) loadArtwork(gift.tier)
+                            if (!publish(key, lookup, Entry(gift, response.etag, now), local != gift)) return@fetch
+                            if (local != gift) notifyGiftChanged(key)
+                            if (gift != null && !desktop) {
+                                executor.execute {
+                                    if (tiersStale()) loadTiersBlocking()
+                                    if (loadAssetBlocking(gift.tier)) notifyGiftChanged(key, gift.tier)
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        publish(key, lookup, Entry(local, previous?.etag, 0L, SystemClock.elapsedRealtime() + GIFT_RETRY_MS))
+                        FileLog.e("MawGiftStore: public lookup failed (${e.javaClass.simpleName})")
+                    } finally {
+                        synchronized(pending) { pending.remove(key, lookup) }
+                    }
                 }
-            } catch (t: Throwable) {
-                FileLog.e("MawGiftStore.ensureGift failed", t)
+                synchronized(pending) {
+                    if (pending[key] !== lookup) return@execute
+                    lookup.queued = task
+                    (if (lookup.profile) profileExecutor else badgeExecutor).execute(task)
+                    dispatched = true
+                }
+            } catch (e: Exception) {
+                FileLog.e("MawGiftStore: cache read failed (${e.javaClass.simpleName})")
+            } finally {
+                if (!dispatched) synchronized(pending) { pending.remove(key, lookup) }
             }
+        }
+        return 2_000L
+    }
+
+    // Same bundled artwork as desktop (Telegram/Resources/art/komaru_*.png).
+    @Synchronized
+    private fun loadArtwork(tier: String) {
+        if (localArtwork.containsKey(tier)) return
+        if (MawGiftApi.isNetworkEnabled() && !bitmaps.containsKey(tier)) loadBitmapFromDisk(tier)
+        val resId = when (tier) {
+            "diamond" -> R.drawable.maw_komaru_diamond
+            "gold" -> R.drawable.maw_komaru_gold
+            else -> R.drawable.maw_komaru_silver
+        }
+        BitmapFactory.decodeResource(ApplicationLoader.applicationContext.resources, resId)?.let {
+            localArtwork[tier] = it
         }
     }
 
     @JvmStatic
-    fun putGift(account: Int, gift: MawGiftApi.Gift) {
-        giftCache[gift.recipientId] = gift
-        giftLoaded.add(gift.recipientId)
-        MawGiftPrefs.setGiftJson(gift.recipientId, MawGiftApi.giftToJson(gift))
-        executor.execute {
-            loadAssetBlocking(gift.tier)
-            notifyUi(account)
-        }
-    }
-
-    fun clearGift(account: Int, userId: Long) {
-        giftCache.remove(userId)
-        MawGiftPrefs.setGiftJson(userId, "")
-        giftLoaded.add(userId)
-        notifyUi(account)
-    }
+    fun artwork(tier: String): Bitmap? = bitmaps[tier] ?: localArtwork[tier]
 
     // --- Assets ---
 
@@ -257,8 +372,7 @@ object MawGiftStore {
         }
         val now = System.currentTimeMillis()
         if (!force) {
-            if (bitmaps.containsKey(tierId)) return false
-            if (loadBitmapFromDisk(tierId) != null) {
+            if (bitmaps.containsKey(tierId) || loadBitmapFromDisk(tierId) != null) {
                 // The image is on disk: revalidate with If-None-Match once in a while so a
                 // replacement picture served by the API is picked up without reinstalling.
                 val checked = MawGiftPrefs.assetCheckedAt(tierId)
@@ -287,7 +401,7 @@ object MawGiftStore {
             if (resp.code == 200 && resp.bytes != null) {
                 val bmp = MawGiftApi.decodeBoundedBitmap(resp.bytes, 128) ?: return false
                 bitmaps[tierId] = bmp
-                if (!resp.etag.isNullOrEmpty()) MawGiftPrefs.setAssetEtag(tierId, resp.etag!!)
+                if (!resp.etag.isNullOrEmpty()) MawGiftPrefs.setAssetEtag(tierId, resp.etag)
                 MawGiftPrefs.setAssetCheckedAt(tierId, now)
                 try {
                     val f = assetFile(tierId)
@@ -313,18 +427,9 @@ object MawGiftStore {
     /** Badge drawable for the user's active gift, or null if there is no gift / artwork is not ready yet. */
     @JvmStatic
     fun badgeDrawable(account: Int, userId: Long, sizePx: Int): Drawable? {
-        ensureGift(account, userId)
-        val gift = giftFor(userId) ?: return null
-        val bmp = bitmaps[gift.tier] ?: loadBitmapFromDisk(gift.tier) ?: run {
-            if (MawGiftApi.isNetworkEnabled()) {
-                executor.execute {
-                    loadAssetBlocking(gift.tier)
-                    if (bitmaps.containsKey(gift.tier)) notifyUi(account)
-                }
-            }
-            null
-        } ?: return null
-        return MawGiftBadgeDrawable(bmp, sizePx)
+        val gift = giftFor(userId, account) ?: return null
+        val bmp = artwork(gift.tier) ?: return null
+        return MawGiftBadgeDrawable(bmp, sizePx, gift.tier)
     }
 
     // --- Moderation etags ---
@@ -337,17 +442,13 @@ object MawGiftStore {
 
     // --- UI notifications ---
 
-    fun notifyUi(account: Int) {
+    private fun notifyGiftChanged(key: Key, artworkTier: String? = null) {
         AndroidUtilities.runOnUIThread {
-            try {
-                val acc = if (account in 0 until UserConfig.MAX_ACCOUNT_COUNT) account else UserConfig.selectedAccount
-                NotificationCenter.getInstance(acc).postNotificationName(
-                    NotificationCenter.updateInterfaces,
-                    MessagesController.UPDATE_MASK_EMOJI_STATUS or MessagesController.UPDATE_MASK_NAME
-                )
-            } catch (t: Throwable) {
-                FileLog.e("MawGiftStore notifyUi", t)
-            }
+            if (!key.isCurrent()) return@runOnUIThread
+            MawGiftBinding.changed(key.account, key.viewer, key.user, artworkTier)
+            NotificationCenter.getInstance(key.account).postNotificationName(
+                NotificationCenter.mawSupporterGiftChanged, key.user
+            )
         }
     }
 

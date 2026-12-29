@@ -2286,6 +2286,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private boolean canEditAvatar;
     private boolean isEvent;
     private int sharedMediaType;
+
+    private boolean matchesSharedMediaFilter(MessageObject message) {
+        return (sharedMediaType != MediaDataController.MEDIA_PHOTOS_ONLY && sharedMediaType != MediaDataController.MEDIA_VIDEOS_ONLY)
+                || MediaDataController.matchesMediaType(message, sharedMediaType);
+    }
     private long topicId;
     private long currentDialogId;
     private ReactionsLayoutInBubble.VisibleReaction currentFilterTag;
@@ -3197,6 +3202,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     public interface PhotoViewerProvider {
+        default int getSharedMediaType() {
+            return MediaDataController.MEDIA_PHOTOVIDEO;
+        }
+
         default void spoilerPressed() {
         }
         PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, TLRPC.FileLocation fileLocation, int index, boolean needPreview, boolean closing);
@@ -4598,8 +4607,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         } else if (id == NotificationCenter.mediaCountDidLoad) {
             long uid = (Long) args[0];
             long topicId = (Long) args[1];
-            if (this.topicId == topicId && (uid == currentDialogId || uid == mergeDialogId)) {
-                if (currentMessageObject == null || MediaDataController.getMediaType(currentMessageObject.messageOwner) == sharedMediaType) {
+            if (account == currentAccount && this.topicId == topicId && (uid == currentDialogId || uid == mergeDialogId) && (Integer) args[4] == sharedMediaType) {
+                if (currentMessageObject == null || MediaDataController.matchesMediaType(currentMessageObject, sharedMediaType)) {
                     if (uid == currentDialogId) {
                         totalImagesCount = (Integer) args[2];
                     } else {
@@ -4617,7 +4626,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         } else if (id == NotificationCenter.mediaDidLoad) {
             long uid = (Long) args[0];
             int guid = (Integer) args[3];
-            if ((uid == currentDialogId || uid == mergeDialogId) && guid == classGuid) {
+            if (account == currentAccount && (uid == currentDialogId || uid == mergeDialogId) && guid == classGuid && (Integer) args[4] == sharedMediaType) {
                 loadingMoreImages = false;
                 int loadIndex = uid == currentDialogId ? 0 : 1;
                 ArrayList<MessageObject> arr = (ArrayList<MessageObject>) args[2];
@@ -4635,7 +4644,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     int added = 0;
                     for (int a = 0; a < arr.size(); a++) {
                         MessageObject message = arr.get(a);
-                        if (message.isHiddenSensitive())
+                        if (message.isHiddenSensitive() || !matchesSharedMediaFilter(message))
                             continue;
                         if (imagesByIdsTemp[loadIndex].indexOfKey(message.getFeedRealId()) < 0) {
                             imagesByIdsTemp[loadIndex].put(message.getFeedRealId(), message);
@@ -4702,6 +4711,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     int added = 0;
                     for (int i = 0; i < arr.size(); i++) {
                         MessageObject message = arr.get(fromStart ? arr.size() - 1 - i : i);
+                        if (message.isHiddenSensitive() || !matchesSharedMediaFilter(message)) {
+                            continue;
+                        }
                         if (imagesByIds[loadIndex].indexOfKey(message.getFeedRealId()) < 0) {
                             added++;
                             if (opennedFromMedia) {
@@ -5023,7 +5035,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             AndroidUtilities.cancelRunOnUIThread(parentFragmentNullifier);
         }
 
-        currentAccount = UserConfig.selectedAccount;
+        currentAccount = fragment != null ? fragment.getCurrentAccount() : UserConfig.selectedAccount;
         centerImage.setCurrentAccount(currentAccount);
         leftImage.setCurrentAccount(currentAccount);
         rightImage.setCurrentAccount(currentAccount);
@@ -14879,7 +14891,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
         currentThumb = object != null ? object.thumb : null;
         isEvent = object != null && object.isEvent;
-        sharedMediaType = MediaDataController.MEDIA_PHOTOVIDEO;
+        // Capture this gallery's filter once. Other viewers or later tab changes
+        // must not influence pagination, merged chats or counts for this session.
+        startOffset = 0;
+        sharedMediaType = messages != null && placeProvider != null
+                ? placeProvider.getSharedMediaType() : MediaDataController.MEDIA_PHOTOVIDEO;
         allMediaItem.setText(getString("ShowAllMedia", R.string.ShowAllMedia));
         setItemVisible(sendItem, false, false);
         setItemVisible(pipItem, false, true);
@@ -15172,7 +15188,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         } else if (messages != null) {
             for (int i = 0; i < messages.size(); ++i) {
                 final MessageObject msg = messages.get(i);
-                if (i == index || !msg.isHiddenSensitive()) {
+                if (i == index || !msg.isHiddenSensitive() && matchesSharedMediaFilter(msg)) {
                     if (i == index) {
                         index = imagesArr.size();
                     }
@@ -15352,7 +15368,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         imagesArr.clear();
                         for (int i = 0; i < messageObjects.size(); ++i) {
                             MessageObject msg = messageObjects.get(i);
-                            if (MediaDataController.getMediaType(msg.messageOwner) != sharedMediaType || msg.isHiddenSensitive())
+                            if (!MediaDataController.matchesMediaType(msg, sharedMediaType) || msg.isHiddenSensitive())
                                 continue;
                             imagesArr.add(msg);
                             imagesByIds[0].put(msg.getFeedRealId(), msg);
@@ -15376,7 +15392,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         }
                     }
                     isFirstLoading = false;
-                } else if (MediaDataController.getMediaType(currentMessageObject.messageOwner) == sharedMediaType && (placeProvider == null || !placeProvider.forceAllInGroup())) {
+                } else if (MediaDataController.matchesMediaType(currentMessageObject, sharedMediaType) && (placeProvider == null || !placeProvider.forceAllInGroup())) {
                     MediaDataController.getInstance(currentAccount).getMediaCount(currentDialogId, topicId, sharedMediaType, classGuid, true);
                     if (mergeDialogId != 0) {
                         MediaDataController.getInstance(currentAccount).getMediaCount(mergeDialogId, topicId, sharedMediaType, classGuid, true);
@@ -18711,7 +18727,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 avatarsDialogId != 0 && MessagesController.getInstance(currentAccount).isPeerNoForwards(avatarsDialogId) ||
                 messageObject != null && (MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) ||
                 (messageObject.messageOwner != null && messageObject.messageOwner.noforwards)) || messageObject != null && messageObject.hasRevealedExtendedMedia() ||
-                isPageBlocksNoForwards(pageBlocksAdapter)
+                isPageBlocksNoForwards(pageBlocksAdapter) ||
+                com.exteragram.messenger.maw.MawConfig.boolValue("maw_protect_screen")
             ) {
                 windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
                 AndroidUtilities.logFlagSecure();

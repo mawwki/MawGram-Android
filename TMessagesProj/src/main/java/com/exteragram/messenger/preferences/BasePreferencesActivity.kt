@@ -64,6 +64,9 @@ import kotlin.math.roundToInt
 abstract class BasePreferencesActivity : BaseFragment() {
 
     internal lateinit var listView: UniversalRecyclerView
+    protected val preferencesListReady: Boolean get() = ::listView.isInitialized && fragmentView != null && !isFinished
+    protected open val useThemeSections: Boolean get() = false
+    private fun unifiedBackground() = !useThemeSections && MawGlass.unifiedBackground()
     private var pinnedHeader: View? = null
     protected lateinit var layoutManager: LinearLayoutManager
     private var headerFadeView: View? = null
@@ -96,7 +99,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
         }
 
         val contentView = HeaderContentView(context)
-        contentView.setBackgroundColor(if (MawGlass.unifiedBackground()) Color.TRANSPARENT else getThemedColor(Theme.key_windowBackgroundGray))
+        contentView.setBackgroundColor(if (unifiedBackground()) Color.TRANSPARENT else getThemedColor(Theme.key_windowBackgroundGray))
 
         actionBar.menu ?: actionBar.createMenu()
 
@@ -120,7 +123,8 @@ abstract class BasePreferencesActivity : BaseFragment() {
 
         listView = UniversalRecyclerView(this, ::fillItems, ::onClick, ::onLongClick).apply {
             setSections()
-            setSectionsDrawBackground(!MawGlass.unifiedBackground())
+            setUseThemeSections(this@BasePreferencesActivity.useThemeSections)
+            setSectionsDrawBackground(!unifiedBackground())
             if (needHideTitle()) actionBar.setAdaptiveBackground(this, true)
             adapter.setApplyBackground(false)
             setClipToPadding(false)
@@ -175,7 +179,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (!MawGlass.paintUnifiedWindowBackground(canvas, this)) {
+            if (useThemeSections || !MawGlass.paintUnifiedWindowBackground(canvas, this)) {
                 super.onDraw(canvas)
             }
         }
@@ -192,7 +196,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
         }
 
         override fun updateColors() {
-            setBackgroundColor(if (MawGlass.unifiedBackground()) Color.TRANSPARENT else getThemedColor(Theme.key_windowBackgroundGray))
+            setBackgroundColor(if (unifiedBackground()) Color.TRANSPARENT else getThemedColor(Theme.key_windowBackgroundGray))
             invalidate()
         }
     }
@@ -305,7 +309,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
         return false
     }
 
-    protected fun showCopyLinkOptions(view: View, settingLink: String) {
+    protected fun showCopyLinkOptions(view: View, settingLink: String, extra: (ItemOptions.() -> Unit)? = null) {
         ItemOptions.makeOptions(this, view).apply {
             add(R.drawable.msg_copy, getString(R.string.CopyLink)) {
                 if (AndroidUtilities.addToClipboard(settingLink))
@@ -313,6 +317,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
             }
 
             add(R.drawable.msg_share, getString(R.string.ShareLink)) { showShareLinkAlert(settingLink) }
+            extra?.invoke(this)
 
             setScrimViewBackground(listView.getClipBackground(view))
             setDismissOnMoveOutside(true)

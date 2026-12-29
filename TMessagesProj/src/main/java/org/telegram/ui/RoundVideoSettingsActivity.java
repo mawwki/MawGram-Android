@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
@@ -85,6 +86,13 @@ public class RoundVideoSettingsActivity extends BaseFragment {
         listView.setLayoutManager(new LinearLayoutManager(context));
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter = new ListAdapter(context));
+        MawNativeSettings.ROUND_VIDEO.bind(this, listView, rows -> {
+            rows.add(ROW_ENABLED, "camera2");
+            rows.add(ROW_OUTPUT_RESOLUTION, "resolution");
+            rows.add(ROW_CAMERA_RESOLUTION, "camera-quality");
+            rows.add(ROW_FRAME_RATE, "fps");
+            rows.add(ROW_BITRATE, "bitrate");
+        });
         listView.setOnItemClickListener((view, position) -> onRowClicked(position));
         frameLayout.addView(listView, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,

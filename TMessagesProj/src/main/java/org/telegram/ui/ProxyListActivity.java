@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.animation.Animator;
@@ -92,6 +93,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private static final ProxyDisableCondition[] PROXY_DISABLE_CONDITIONS = ProxyDisableCondition.values();
 
     private ListAdapter listAdapter;
+    private MawNativeSettings.Binding settingLinks;
     private RecyclerListView listView;
     @SuppressWarnings("FieldCanBeLocal")
     private LinearLayoutManager layoutManager;
@@ -690,6 +692,14 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 }
             }
         });
+        settingLinks = MawNativeSettings.PROXY.attach(this, listView, rows -> {
+            rows.add(useProxyRow, "enabled");
+            rows.add(proxyDisableRow, "disable");
+            rows.add(rotationRow, "rotation");
+            rows.add(rotationTimeoutRow, "timeout");
+            rows.add(proxyAddRow, "add");
+            rows.add(deleteAllRow, "delete-all");
+        });
         listView.setOnItemLongClickListener((view, position) -> {
             int actualPosition = getItemPosition(view, position);
             if (actualPosition >= proxyStartRow && actualPosition < proxyEndRow) {
@@ -711,7 +721,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 listAdapter.toggleSelected(actualPosition);
                 return true;
             }
-            return false;
+            return selectedItems.isEmpty() && settingLinks.onItemClick(view, position);
         });
 
         SimpleActionBarMenu actionMode = simpleActionBar.createActionMode();

@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -33,7 +34,7 @@ internal object MawSettingsUi {
     const val ROW_GAP_DP = 8f
 
     /** An action row: leading line icon ([iconRes], `R.drawable.maw_ic_*`), label and a tap handler. */
-    data class Action(val iconRes: Int, val label: String, val onClick: () -> Unit)
+    data class Action(val iconRes: Int, val label: String, val route: String? = null, val onClick: () -> Unit)
 
     /** Accent-tinted background of the 36dp icon badge. */
     fun iconBadgeColor(): Int {
@@ -57,7 +58,9 @@ internal object MawSettingsUi {
     }
 
     /** Builds a full-width action row: [icon badge] [label] [chevron]. */
-    fun actionRow(context: Context, item: Action): LinearLayout {
+    @JvmOverloads
+    fun actionRow(context: Context, item: Action, trailing: View? = null,
+                  showChevron: Boolean = true, onLabel: ((TextView) -> Unit)? = null): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -93,12 +96,15 @@ internal object MawSettingsUi {
 
         row.addView(badge, LayoutHelper.createLinear(36, 36))
         row.addView(label, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
-        row.addView(chevron, LayoutHelper.createLinear(18, 18))
+        onLabel?.invoke(label)
+        trailing?.let { row.addView(it, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT)) }
+        if (showChevron) row.addView(chevron, LayoutHelper.createLinear(18, 18))
 
         row.setOnClickListener {
             MawBassSounds.play(MawBassSounds.Sound.CLICK)
             item.onClick()
         }
+        item.route?.let { com.exteragram.messenger.maw.MawSetupLinks.bind(row, it) }
         return row
     }
 
@@ -125,8 +131,17 @@ internal object MawSettingsUi {
             text = title
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader))
-            setPadding(dp(12f), dp(16f), dp(12f), dp(2f))
+            val glass = MawGlass.enabled()
+            setTextColor(Theme.getColor(if (glass) Theme.key_windowBackgroundWhiteBlackText else Theme.key_windowBackgroundWhiteBlueHeader))
+            if (glass) {
+                background = GradientDrawable().apply {
+                    cornerRadius = dpf2(14f)
+                    setColor(MawGlass.withAlpha(Theme.getColor(Theme.key_windowBackgroundWhite), 220))
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) }
+            }
+            setPadding(dp(12f), dp(if (glass) 10f else 16f), dp(12f), dp(if (glass) 10f else 2f))
         }
     }
 }

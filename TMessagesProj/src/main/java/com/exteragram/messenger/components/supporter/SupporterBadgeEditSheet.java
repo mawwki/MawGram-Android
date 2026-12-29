@@ -250,7 +250,7 @@ public class SupporterBadgeEditSheet extends SupporterSheet {
         }
         AndroidUtilities.hideKeyboard(captionCell.editText);
         button.setLoading(true);
-        BadgesController.INSTANCE.updateBadge(new BadgeDTO(documentId, text.isEmpty() ? null : text), response -> AndroidUtilities.runOnUIThread(() -> {
+        BadgesController.INSTANCE.updateBadge(currentAccount, new BadgeDTO(documentId, text.isEmpty() ? null : text), response -> AndroidUtilities.runOnUIThread(() -> {
             button.setLoading(false);
             if ("ok".equals(response)) {
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_EMOJI_STATUS);

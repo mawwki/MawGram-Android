@@ -6,6 +6,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -25,6 +26,20 @@ public class ChatSearchTabs extends FrameLayout {
     }
 
     public float shownT;
+
+    @Override
+    public void draw(Canvas canvas) {
+        if (shownT >= 1f) {
+            super.draw(canvas);
+            return;
+        }
+        final int restore = canvas.save();
+        final int inset = org.telegram.messenger.AndroidUtilities.dp(7);
+        canvas.clipRect(0, 0, getWidth(), inset + (getHeight() - inset) * shownT);
+        super.draw(canvas);
+        canvas.restoreToCount(restore);
+    }
+
     public void setShown(float shownT) {
         this.shownT = shownT;
         for (int i = 0; i < getChildCount(); i++) {

@@ -43,6 +43,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.exteragram.messenger.maw.MawMotion;
+import com.exteragram.messenger.maw.MawTransition;
 import com.exteragram.messenger.utils.AppUtils;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -152,40 +154,35 @@ public class ViewPagerFixed extends FrameLayout {
     }
 
     public float getPositionVisibility(int position) {
-        if (getMeasuredWidth() == 0) {
-            return MathUtils.clamp(1 - Math.abs(getCurrentPosition() - position), 0, 1);
-        } else {
-            return MathUtils.clamp(1f - Math.abs(getPositionAnimated() - position), 0, 1);
-        }
+        // The indicator may cross several tabs, but only these two pages are on screen.
+        if (position == currentPosition) return getCurrentPositionAlpha();
+        if (position == nextPosition) return getNextPositionAlpha();
+        return 0f;
     }
 
     public float getPositionAnimated() {
-        float position = 0;
-        if (viewPages[0] != null && viewPages[0].getVisibility() == View.VISIBLE) {
-            final float t = Utilities.clamp(1f - Math.abs(viewPages[0].getTranslationX() / getAvailableTranslationX()), 1, 0);
-            position += currentPosition * t;
-        }
-        if (viewPages[1] != null && viewPages[1].getVisibility() == View.VISIBLE) {
-            final float t = Utilities.clamp(1f - Math.abs(viewPages[1].getTranslationX() / getAvailableTranslationX()), 1, 0);
-            position += nextPosition * t;
-        }
-        return position;
+        return currentPosition * getCurrentPositionAlpha() + nextPosition * getNextPositionAlpha();
+    }
+
+    private float getPageVisibility(int slot) {
+        final View page = viewPages[slot];
+        if (page == null || page.getVisibility() != View.VISIBLE) return 0f;
+        // Material tabs use fade-through. Their x offsets no longer
+        // represent visibility for fragment lifecycle callbacks or the selection indicator.
+        if (materialScroll) return slot == 0 ? 1f - currentProgress : currentProgress;
+        final float width = getAvailableTranslationX();
+        if (getMeasuredWidth() <= 0 || width <= 0) return slot == 0 ? 1f : 0f;
+        return MathUtils.clamp(1f - Math.abs(page.getTranslationX()) / width, 0f, 1f);
     }
 
     public float getCurrentPositionAlpha() {
-        if (viewPages[0] != null && viewPages[0].getVisibility() == View.VISIBLE) {
-            return Utilities.clamp(1f - Math.abs(viewPages[0].getTranslationX() / getAvailableTranslationX()), 1, 0);
-        }
-        return 0;
+        return getPageVisibility(0);
     }
     public int getNextPosition() {
         return nextPosition;
     }
     public float getNextPositionAlpha() {
-        if (viewPages[1] != null && viewPages[1].getVisibility() == View.VISIBLE) {
-            return Utilities.clamp(1f - Math.abs(viewPages[1].getTranslationX() / getAvailableTranslationX()), 1, 0);
-        }
-        return 0;
+        return getPageVisibility(1);
     }
 
     protected float getAvailableTranslationX() {
@@ -253,7 +250,37 @@ public class ViewPagerFixed extends FrameLayout {
         return manualScrolling != null && manualScrolling.isRunning();
     }
 
+    protected boolean usesMaterialTransitions() {
+        return false;
+    }
+
+    public boolean isPageTransitionRunning() {
+        return manualScrolling != null || tabsAnimationInProgress || startedTracking;
+    }
+
+    private boolean materialScroll;
     private ValueAnimator manualScrolling;
+
+    private void applyPageTransition(float progress) {
+        // ViewPagerActivity composites the pages for taps and drags alike.
+        currentProgress = progress;
+        viewPages[1].setTranslationX(0f);
+        invalidate();
+    }
+
+    private void configurePageSettle(ValueAnimator progress, int duration) {
+        if (usesMaterialTransitions() && nextPosition >= 0) {
+            tabsAnimation.setDuration(MawMotion.transitionDuration(true));
+            tabsAnimation.setInterpolator(MawMotion.transitionInterpolator(true));
+            // The parent listener is removed when a new drag interrupts a fling.
+            MawMotion.cacheDuring(progress, viewPages[0]);
+            MawMotion.cacheDuring(progress, viewPages[1]);
+        } else {
+            tabsAnimation.setDuration(duration);
+            tabsAnimation.setInterpolator(interpolator);
+        }
+    }
+
     public boolean scrollToPosition(int page) {
         if (page == currentPosition || (manualScrolling != null && nextPosition == page)) {
             return false;
@@ -276,13 +303,27 @@ public class ViewPagerFixed extends FrameLayout {
             setTranslationX(viewPages[1], -tX);
         }
 
+        materialScroll = usesMaterialTransitions();
         manualScrolling = ValueAnimator.ofFloat(0, 1);
+        if (materialScroll) {
+            currentProgress = 0f;
+            applyPageTransition(0f);
+            manualScrolling.setDuration(MawMotion.transitionDuration(true));
+            manualScrolling.setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, .15f, 1f));
+            MawMotion.cacheDuring(manualScrolling, viewPages[0]);
+            MawMotion.cacheDuring(manualScrolling, viewPages[1]);
+        } else {
+            manualScrolling.setDuration(getManualScrollDuration());
+            manualScrolling.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        }
         manualScrolling.addUpdateListener(anm -> {
             float progress = (float) anm.getAnimatedValue();
             if (viewPages[1] == null) {
                 return;
             }
-            if (animatingForward) {
+            if (materialScroll) {
+                applyPageTransition(progress);
+            } else if (animatingForward) {
                 setTranslationX(viewPages[1], viewPages[0].getMeasuredWidth() * (1f - progress));
                 setTranslationX(viewPages[0], -viewPages[0].getMeasuredWidth() * progress);
             } else {
@@ -300,6 +341,18 @@ public class ViewPagerFixed extends FrameLayout {
         manualScrolling.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
+                if (materialScroll) {
+                    materialScroll = false;
+                    currentProgress = 1f;
+                    for (View page : viewPages) {
+                        if (page == null) continue;
+                        page.setAlpha(1f);
+                        page.setScaleX(1f);
+                        page.setScaleY(1f);
+                    }
+                    viewPages[0].setTranslationX(animatingForward ? -getWidth() : getWidth());
+                    if (viewPages[1] != null) viewPages[1].setTranslationX(0f);
+                }
                 if (viewPages[1] != null) {
                     swapViews();
                     viewsByType.put(viewTypes[1], viewPages[1]);
@@ -318,8 +371,6 @@ public class ViewPagerFixed extends FrameLayout {
                 notificationsLocker.unlock();
             }
         });
-        manualScrolling.setDuration(getManualScrollDuration());
-        manualScrolling.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
         manualScrolling.start();
         return true;
     }
@@ -802,8 +853,6 @@ public class ViewPagerFixed extends FrameLayout {
                 ValueAnimator animator = ValueAnimator.ofFloat(0,1f);
                 animator.addUpdateListener(updateTabProgress);
                 tabsAnimation.playTogether(animator);
-                tabsAnimation.setInterpolator(interpolator);
-
                 int width = getMeasuredWidth();
                 int halfWidth = width / 2;
                 float distanceRatio = Math.min(1.0f, 1.0f * dx / (float) width);
@@ -818,7 +867,7 @@ public class ViewPagerFixed extends FrameLayout {
                 }
                 duration = Math.max(150, Math.min(duration, 600));
 
-                tabsAnimation.setDuration(duration);
+                configurePageSettle(animator, duration);
                 tabsAnimation.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animator) {
@@ -847,9 +896,9 @@ public class ViewPagerFixed extends FrameLayout {
                         notificationsLocker.unlock();
                     }
                 });
-                tabsAnimation.start();
                 tabsAnimationInProgress = true;
                 startedTracking = false;
+                tabsAnimation.start();
 
                 onTabAnimationUpdateInternal(false);
             } else {
@@ -925,6 +974,7 @@ public class ViewPagerFixed extends FrameLayout {
     }
 
     public void setPosition(int position) {
+        if (materialScroll && manualScrolling != null) manualScrolling.end();
         if (adapter == null) {
             currentPosition = position;
             onTabAnimationUpdateInternal(false);
@@ -983,6 +1033,7 @@ public class ViewPagerFixed extends FrameLayout {
     }
 
     public void rebuild(boolean animated) {
+        if (materialScroll && manualScrolling != null) manualScrolling.end();
         onTouchEvent(null);
         if (!adapter.hasStableId()) {
             animated = false;
@@ -1230,8 +1281,6 @@ public class ViewPagerFixed extends FrameLayout {
             ValueAnimator animator = ValueAnimator.ofFloat(0,1f);
             animator.addUpdateListener(updateTabProgress);
             tabsAnimation.playTogether(animator);
-            tabsAnimation.setInterpolator(interpolator);
-
             int width = getMeasuredWidth();
             int halfWidth = width / 2;
             float distanceRatio = Math.min(1.0f, 1.0f * dx / (float) width);
@@ -1246,7 +1295,7 @@ public class ViewPagerFixed extends FrameLayout {
             }
             duration = Math.max(150, Math.min(duration, 600));
 
-            tabsAnimation.setDuration(duration);
+            configurePageSettle(animator, duration);
             tabsAnimation.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animator) {
@@ -1275,9 +1324,9 @@ public class ViewPagerFixed extends FrameLayout {
                     notificationsLocker.unlock();
                 }
             });
-            tabsAnimation.start();
             tabsAnimationInProgress = true;
             startedTracking = false;
+            tabsAnimation.start();
 
             onTabAnimationUpdateInternal(false);
         } else {

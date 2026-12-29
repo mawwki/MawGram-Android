@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import com.exteragram.messenger.maw.MawNativeSettings;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import static org.telegram.messenger.LocaleController.formatString;
@@ -1313,6 +1314,20 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
         itemAnimator.setDelayAnimations(false);
         itemAnimator.setSupportsChangeAnimations(false);
         listView.setItemAnimator(itemAnimator);
+        MawNativeSettings.STORAGE.bind(this, listView, rows -> {
+            for (int i = 0; i < itemInners.size(); i++) {
+                ItemInner entry = itemInners.get(i);
+                if (entry.viewType == VIEW_TYPE_KEEP_MEDIA_CELL) {
+                    switch (entry.keepMediaType) {
+                        case KEEP_MEDIA_TYPE_USER -> rows.add(i, "private");
+                        case KEEP_MEDIA_TYPE_GROUP -> rows.add(i, "groups");
+                        case KEEP_MEDIA_TYPE_CHANNEL -> rows.add(i, "channels");
+                        case KEEP_MEDIA_TYPE_STORIES -> rows.add(i, "stories");
+                    }
+                } else if (entry.viewType == VIEW_TYPE_MAX_CACHE_SIZE) rows.add(i, "limit");
+                else if (entry.viewType == VIEW_TYPE_CLEAR_CACHE_BUTTON) rows.add(i, "clear");
+            }
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (getParentActivity() == null) {
                 return;

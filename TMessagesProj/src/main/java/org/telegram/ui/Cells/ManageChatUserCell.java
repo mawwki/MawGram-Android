@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Cells;
 
+import com.exteragram.messenger.maw.MawRowBanner;
+
 import org.telegram.messenger.FileLog;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -166,7 +168,37 @@ public class ManageChatUserCell extends FrameLayout implements Theme.Colorable {
         customImageView.setVisibility(visible ? VISIBLE : GONE);
     }
 
+    private MawRowBanner memberBanner;
+
+    public void setMemberBanners(int account, boolean enabled) {
+        if (enabled && memberBanner == null) {
+            memberBanner = new MawRowBanner(this, account, nameTextView, statusTextView);
+        }
+        showMemberBanner = enabled;
+        if (!enabled && memberBanner != null) memberBanner.bind(0);
+    }
+
+    private boolean showMemberBanner;
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        if (memberBanner == null) {
+            super.dispatchDraw(canvas);
+            return;
+        }
+        memberBanner.beforeChildren(canvas, resourcesProvider);
+        try {
+            super.dispatchDraw(canvas);
+        } finally {
+            memberBanner.afterChildren();
+        }
+    }
+
     public void setData(Object object, CharSequence name, CharSequence status, boolean divider) {
+        avatarImageView.getImageReceiver().setAllowCustomAvatarShape(object instanceof TLRPC.User ||
+                object instanceof TLRPC.Chat && !((TLRPC.Chat) object).monoforum);
+        nameTextView.setMawGift(currentAccount, object instanceof TLRPC.User u ? u.id : 0L, AndroidUtilities.dp(18));
+        if (showMemberBanner) memberBanner.member(object);
         if (object == null) {
             currentStatus = null;
             currentName = null;
