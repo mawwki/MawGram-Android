@@ -53,6 +53,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Path;
 import android.graphics.drawable.AnimatedVectorDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
@@ -943,7 +944,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return (int) (-getY() + scrollY * (1f - searchAnimationProgress));
         }
 
-        private Rect blurBounds = new Rect();
+        private final Rect blurBounds = new Rect();
+        private final RectF glassHeader = new RectF();
+        private final Path glassHeaderClip = new Path();
+        private final float[] glassHeaderRadii = new float[8];
         private final android.graphics.Paint mawTopFade = new android.graphics.Paint();
         private int fadeTint, fadeHeight;
 
@@ -1011,7 +1015,36 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !SharedConfig.chatBlurEnabled() || iBlur3SourceGlassFrosted == null || !BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider)) {
+            final boolean capture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceGlassFrosted != null
+                    && BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider);
+            if (MawGlass.enabled()) {
+                final int headerSave = canvas.save();
+                glassHeader.set(rectTmp);
+                if (top) {
+                    final float radius = Math.min(dp(24), Math.min(rectTmp.width(), rectTmp.height()) * .5f);
+                    Arrays.fill(glassHeaderRadii, 0f);
+                    Arrays.fill(glassHeaderRadii, 4, 8, radius);
+                    glassHeaderClip.rewind();
+                    glassHeaderClip.addRoundRect(glassHeader, glassHeaderRadii, Path.Direction.CW);
+                    canvas.clipPath(glassHeaderClip);
+                }
+                canvas.save();
+                canvas.translate(0, -y);
+                final float t = rectTmp.top + y;
+                final float b = rectTmp.bottom + y;
+                if (capture && canvas.isHardwareAccelerated()) {
+                    iBlur3SourceGlassFrosted.draw(canvas, rectTmp.left, t, rectTmp.right, b);
+                } else {
+                    panelSource.draw(canvas, rectTmp.left, t, rectTmp.right, b);
+                }
+                canvas.restore();
+                canvas.drawRect(rectTmp, blurScrimPaint);
+                if (top) MawGlass.paintGlassRim(canvas, glassHeaderClip, glassHeader, 1f, MawGlass.isDarkTheme(resourceProvider));
+                else MawGlass.paintGlassRim(canvas, glassHeader, 0f, 1f, MawGlass.isDarkTheme(resourceProvider));
+                canvas.restoreToCount(headerSave);
+                return;
+            }
+            if (!capture) {
                 canvas.drawRect(rectTmp, blurScrimPaint);
                 return;
             }
@@ -1814,6 +1847,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private float rightFragmentOpenedProgress;
 
         Paint paint = new Paint();
+        private final Path glassRows = new Path();
         RectF rectF = new RectF();
         private RecyclerListView animationSupportListView;
         LongSparseArray<View> animationSupportViewsByDialogId;
@@ -1824,6 +1858,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         boolean animateSwitchingSelector;
         UserListPoller poller;
         public int additionalPadding;
+
+        public boolean drawsRowBackdrops() {
+            return animationSupportListView == null;
+        }
 
         public DialogsRecyclerView(Context context, ViewPage page) {
             super(context);
@@ -1942,12 +1980,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
             float scrollOffset = rightFragmentTransitionIsOpen ? 0 : scrollYOffset;
 
+            final boolean glass = MawGlass.unifiedBackground() && MawGlass.blurStrength() > 0;
+            if (glass) glassRows.rewind();
             for (int i = 0; i < getChildCount(); i++) {
                 View view = getChildAt(i);
                 DialogCell dialogCell = null;
                 if (view instanceof DialogCell) {
                     dialogCell = (DialogCell) view;
                     dialogCell.setRightFragmentOpenedProgress(rightFragmentOpenedProgress);
+                    if (glass && drawsRowBackdrops()) {
+                        dialogCell.appendGlassBackdrop(canvas, this, glassRows);
+                    }
                     if (AndroidUtilities.isTablet()) {
                         dialogCell.setDialogSelected(dialogCell.getDialogId() == openedDialogId.dialogId);
                     }
@@ -2086,6 +2129,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
 
             if (animationSupportListView == null) {
+                if (glass && !glassRows.isEmpty()) {
+                    MawGlass.paintGlassBackdrop(canvas, this, glassRows, 1f);
+                }
                 super.dispatchDraw(canvas);
             }
 
@@ -2102,7 +2148,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             canvas.save();
                         }
                         canvas.translate(view.getX(), view.getY());
-                        canvas.drawRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight(), paint);
+                        if (!glass || !(view instanceof DialogCell)) {
+                            canvas.drawRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight(), paint);
+                        }
                         view.draw(canvas);
                         canvas.restore();
                     }
@@ -2543,8 +2591,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (!allowMoving || dialog == null || !isDialogPinned(dialog) || DialogObject.isFolderDialogId(dialogId)) {
                         return 0;
                     }
-                    movingView = (DialogCell) viewHolder.itemView;
-                    ThemeBind.backgroundColor(movingView, Theme.key_windowBackgroundWhite, DialogsActivity.this.getResourceProvider());
+                    if (!MawGlass.unifiedBackground() || MawGlass.blurStrength() == 0) {
+                        movingView = (DialogCell) viewHolder.itemView;
+                        ThemeBind.backgroundColor(movingView, Theme.key_windowBackgroundWhite, DialogsActivity.this.getResourceProvider());
+                    }
                     swipeFolderBack = false;
                     return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
                 } else {
@@ -2821,15 +2871,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         super(args);
 
         iBlur3SourceColor = glassEngine.createThemedColorSource(() -> mawChromeColorOr(getThemedColor(Theme.key_windowBackgroundWhite)));
+        panelSource = new MawGlassSource(() -> fragmentView, iBlur3SourceColor);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
 
-            iBlur3SourceGlass = new GlassSourceRenderNode(iBlur3SourceColor);
-            iBlur3SourceGlass.setUnderSource(iBlur3SourceColor);
+            iBlur3SourceGlass = new GlassSourceRenderNode(MawGlass.enabled() ? panelSource : iBlur3SourceColor);
+            iBlur3SourceGlass.setUnderSource(panelSource);
             iBlur3SourceGlass.setScrollableNoiseSuppressor(scrollableViewNoiseSuppressor, DownscaleScrollableNoiseSuppressor.DRAW_GLASS);
 
-            iBlur3SourceGlassFrosted = new GlassSourceRenderNode(null);
-            iBlur3SourceGlassFrosted.setUnderSource(iBlur3SourceColor);
+            iBlur3SourceGlassFrosted = new GlassSourceRenderNode(MawGlass.enabled() ? panelSource : null);
+            iBlur3SourceGlassFrosted.setUnderSource(panelSource);
             iBlur3SourceGlassFrosted.setScrollableNoiseSuppressor(scrollableViewNoiseSuppressor, DownscaleScrollableNoiseSuppressor.DRAW_FROSTED_GLASS);
 
             iBlur3FactoryLiquidGlass = new BlurredBackgroundDrawableViewFactory(iBlur3SourceGlass);
@@ -2845,9 +2896,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             scrollableViewNoiseSuppressor = null;
             iBlur3SourceGlassFrosted = null;
             iBlur3SourceGlass = null;
-            iBlur3FactoryFrostedLiquidGlass = new BlurredBackgroundDrawableViewFactory(iBlur3SourceColor);
-            iBlur3FactoryLiquidGlass = new BlurredBackgroundDrawableViewFactory(iBlur3SourceColor);
-            iBlur3FactoryBlur = new BlurredBackgroundDrawableViewFactory(iBlur3SourceColor);
+            final var source = MawGlass.enabled() ? panelSource : iBlur3SourceColor;
+            iBlur3FactoryFrostedLiquidGlass = new BlurredBackgroundDrawableViewFactory(source);
+            iBlur3FactoryLiquidGlass = new BlurredBackgroundDrawableViewFactory(source);
+            iBlur3FactoryBlur = new BlurredBackgroundDrawableViewFactory(source);
         }
 
         iBlur3FactoryFade = new BlurredBackgroundDrawableViewFactory(iBlur3SourceColor);
@@ -2899,7 +2951,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     public void setChildMainTabsVisible(boolean visible) {
         if (mainTabsActivityController != null) {
-            mainTabsActivityController.setTabsVisible(visible);
+            mainTabsActivityController.setTabsVisible(visible && !hasInlineFragment());
         }
     }
 
@@ -3266,7 +3318,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      */
     private int mawChromeColor() {
         try {
-            return MawGlass.accentSurfaceColor(MawGlass.isDarkTheme(resourceProvider));
+            final boolean dark = MawGlass.isDarkTheme(resourceProvider);
+            return MawGlass.enabled() ? MawGlass.glassPanelColor(dark) : MawGlass.accentSurfaceColor(dark);
         } catch (Throwable ignore) {
             return 0;
         }
@@ -5595,7 +5648,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             final FrameLayout.LayoutParams layoutParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
             contentView.addView(actionBar, layoutParams);
             if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT) {
-                // Pre-blurred video wallpaper keyframe is rendered at 120fps by MawGlass.paintUnifiedWindowBackground (zero GPU lag!)
                 try {
                     mawQuickBar = new MawQuickChatsBarView(context, currentAccount, peerId -> {
                         if (peerId == null || peerId == 0L) return;
@@ -5793,7 +5845,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 transitionPage.animationSupportDialogsAdapter.setDialogsListFrozen(true);
                 transitionPage.layoutManager.setNeedFixEndGap(false);
                 setDialogsListFrozen(true);
-                hideFloatingButton(anotherFragmentOpened);
+                // Pane visibility is derived from its owner, independently of scroll hiding.
+                updateFloatingButtonVisibility(false);
+                checkUi_mainTabsVisible();
                 transitionPage.dialogsAdapter.notifyDataSetChanged();
                 transitionPage.animationSupportDialogsAdapter.notifyDataSetChanged();
                 float scrollOffset = !open ? scrollYOffset : -scrollYOffset;
@@ -5833,6 +5887,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 updateFilterTabs(false, true);
                 checkUi_searchFieldHint();
                 updateDialogsHint();
+                checkUi_mainTabsVisible();
+                updateFloatingButtonVisibility(false);
                 if (!hasFragment() && DialogsActivity.this.getParentLayout() != null) {
                     DialogsActivity.this.getParentLayout().updateTitleOverlay();
                 }
@@ -5870,6 +5926,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 checkUi_topPanelVisible();
                 checkUi_filterTabsVisible();
                 checkUi_searchFieldVisibility();
+                checkUi_mainTabsVisible();
+                updateFloatingButtonVisibility(false);
                 if (viewPages[0] != null && viewPages[0].listView != null) {
                     viewPages[0].listView.requestLayout();
                 }
@@ -9415,7 +9473,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void updateFloatingButtonVisibility(boolean animated) {
-        final boolean isVisible = !(shouldHideDialogsFabBySetting() || onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
+        final boolean isVisible = !(hasInlineFragment() || shouldHideDialogsFabBySetting() || onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
 
         if (floatingButton3 != null) {
             floatingButton3.setButtonVisible(isVisible, animated);
@@ -11742,9 +11800,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void hideFloatingButton(boolean hide, boolean updateMainTabsHiddenByScroll) {
-        if (hasRightFragment()) {
-            hide = true;
-        }
         if (hide && floatingForceVisible) {
             return;
         }
@@ -14382,8 +14437,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         updateContextViewPosition();
     }
 
+    private boolean hasInlineFragment() {
+        return rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment();
+    }
+
     private void checkUi_mainTabsVisible() {
-        final boolean mainTabsVisible = BottomNavigationBar.visible() && !searching && !mainTabsHiddenByScroll && !isParentPreviewActive() && (blurredView == null || blurredView.getBackground() == null || blurredView.getVisibility() == View.GONE);
+        final boolean mainTabsVisible = BottomNavigationBar.visible() && !hasInlineFragment() && !searching && !mainTabsHiddenByScroll && !isParentPreviewActive() && (blurredView == null || blurredView.getBackground() == null || blurredView.getVisibility() == View.GONE);
         final boolean mainTabsVisibilityChanged = animatorBottomTabsOffset.getValue() != mainTabsVisible;
         animatorBottomTabsOffset.setValue(mainTabsVisible, true);
         if (mainTabsVisibilityChanged && BottomNavigationBar.floating()) {
@@ -14561,6 +14620,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private final @Nullable GlassSourceRenderNode iBlur3SourceGlassFrosted;
     private final @Nullable GlassSourceRenderNode iBlur3SourceGlass;
     private final @NonNull GlassSourceColor iBlur3SourceColor;
+    private final MawGlassSource panelSource;
     private final @NonNull BlurredBackgroundDrawableViewFactory iBlur3FactoryFrostedLiquidGlass;
     private final @NonNull BlurredBackgroundDrawableViewFactory iBlur3FactoryBlur;
     private final @NonNull BlurredBackgroundDrawableViewFactory iBlur3FactoryLiquidGlass;

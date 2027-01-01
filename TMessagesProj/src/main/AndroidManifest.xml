@@ -107,9 +107,7 @@
     <application
         android:name=".ApplicationLoader"
         android:label="@string/exteraAppName"
-        android:allowBackup="true"
-        android:restoreAnyVersion="true"
-        android:backupAgent=".BackupAgent"
+        android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:theme="@style/Theme.TMessages.Start"
@@ -119,7 +117,8 @@
         android:preserveLegacyExternalStorage="true"
         android:allowAudioPlaybackCapture="true"
         tools:replace="android:supportsRtl"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:enableOnBackInvokedCallback="true">
 
         <meta-data
@@ -396,6 +395,7 @@
 
         <receiver
             android:name=".SmsReceiver"
+            android:permission="com.google.android.gms.auth.api.phone.permission.SEND"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.auth.api.phone.SMS_RETRIEVED"/>
@@ -431,6 +431,7 @@
 
         <service
             android:name=".AuthenticatorService"
+            android:permission="android.permission.ACCOUNT_MANAGER"
             android:exported="true"
             android:foregroundServiceType="dataSync"
         >
@@ -443,7 +444,7 @@
 
         <service
             android:name=".ContactsSyncAdapterService"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="dataSync"
         >
             <intent-filter>
@@ -464,13 +465,13 @@
         <service
             android:name=".BringAppForegroundService"
             android:enabled="true"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="mediaPlayback"
         />
         <service
             android:name=".NotificationsService"
             android:enabled="true"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="dataSync"
         />
         <service
@@ -481,19 +482,19 @@
         <service
             android:name=".VideoEncodingService"
             android:enabled="true"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="dataSync"
         />
         <service
             android:name="org.telegram.ui.Stories.recorder.StoryUploadingService"
             android:enabled="true"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="dataSync"
         />
         <service
             android:name=".ImportingService"
             android:enabled="true"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="dataSync"
         />
         <service
@@ -505,7 +506,7 @@
         <service
             android:name=".LocationSharingService"
             android:enabled="true"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="location"
         />
         <service
@@ -516,7 +517,7 @@
         />
         <service
             android:name=".MusicPlayerService"
-            android:exported="true"
+            android:exported="false"
             android:enabled="true"
             android:foregroundServiceType="mediaPlayback"
         />
@@ -540,7 +541,7 @@
             </intent-filter>
         </service>
 
-        <receiver android:name="com.exteragram.messenger.updater.UpdaterUtils$UpdateReceiver" android:exported="true">
+        <receiver android:name="com.exteragram.messenger.updater.UpdaterUtils$UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
@@ -628,7 +629,8 @@
         <provider
             android:authorities="${applicationId}.call_sound_provider"
             android:name=".voip.CallNotificationSoundProvider"
-            android:exported="true"/>
+            android:exported="false"
+            android:grantUriPermissions="true"/>
 
         <receiver android:name=".ChatsWidgetProvider" android:exported="false">
             <meta-data android:name="android.appwidget.provider"

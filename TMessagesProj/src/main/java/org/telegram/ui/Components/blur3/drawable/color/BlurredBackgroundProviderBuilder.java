@@ -27,6 +27,22 @@ public class BlurredBackgroundProviderBuilder implements BlurredBackgroundProvid
     private ColorProvider backgroundColor;
     private float strokeWidthTop, strokeWidthBottom, shadowRadius, shadowDx, shadowDy;
     private boolean shadowAlwaysVisible;
+    private float glassTintOpacity = -1f;
+    private boolean preferFrostedGlass;
+
+    public BlurredBackgroundProviderBuilder setPreferFrostedGlass() {
+        preferFrostedGlass = true;
+        return this;
+    }
+
+    @Override public boolean prefersFrostedGlass() { return preferFrostedGlass; }
+
+    public BlurredBackgroundProviderBuilder setGlassTintOpacity(float opacity) {
+        glassTintOpacity = opacity;
+        return this;
+    }
+
+    @Override public float getGlassTintOpacity() { return glassTintOpacity; }
 
     public BlurredBackgroundProviderBuilder setShadowColor(@ColorInt int light, @ColorInt int dark) {
         shadowColor = create(light, dark);

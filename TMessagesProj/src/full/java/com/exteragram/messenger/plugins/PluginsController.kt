@@ -80,9 +80,8 @@ class PluginsController private constructor() : PluginsHooks {
 
     val settings = ConcurrentHashMap<String, List<SettingItem>>()
 
-    private val menuItemsById = ConcurrentHashMap<String, MenuItemRecord>()
-    private val menuItemsByMenuType =
-        ConcurrentHashMap<String, CopyOnWriteArrayList<MenuItemRecord>>()
+    private val menuItems = OwnedRegistry<MenuItemRecord>()
+    private val menuLock = Any()
 
     private val hooks = ConcurrentHashMap<String, MutableSet<HookRecord>>()
     private val interestedPluginsCache = ConcurrentHashMap<String, List<String>>()
@@ -279,7 +278,7 @@ class PluginsController private constructor() : PluginsHooks {
             }
             fun shutdownNext(index: Int) {
                 if (index == engines.size) {
-                    for (pluginId in (plugins.keys + hooks.keys + settings.keys + menuItemsById.values.map { it.pluginId }).toSet()) {
+                    for (pluginId in (plugins.keys + hooks.keys + settings.keys + menuItems.snapshot().map { it.pluginId }).toSet()) {
                         runCatching { cleanupPlugin(pluginId) }
                             .onFailure { FileLog.e("Failed to clean up plugin $pluginId", it) }
                     }
@@ -675,16 +674,15 @@ class PluginsController private constructor() : PluginsHooks {
         if (pluginId.isNullOrEmpty() || newHook == null) {
             return
         }
-        if (stopping || !pluginsEngine) {
-            newHook.cleanup()
-            return
+        val accepted = synchronized(hooksCacheLock) {
+            if (stopping || !pluginsEngine) false else {
+                hooks.computeIfAbsent(pluginId) { CopyOnWriteArraySet() }.add(newHook)
+                interestedPluginsCache.clear()
+                hooksCacheDirty = true
+                true
+            }
         }
-        val pluginHooks = hooks.computeIfAbsent(pluginId) { CopyOnWriteArraySet() }
-        if (pluginHooks.add(newHook)) {
-            FileLog.d(logMessage)
-            interestedPluginsCache.clear()
-            hooksCacheDirty = true
-        }
+        if (accepted) FileLog.d(logMessage) else runCatching { newHook.cleanup() }.onFailure { FileLog.e(it) }
     }
 
     fun addEventHook(pluginId: String?, hookName: String, matchSubstring: Boolean, priority: Int) {
@@ -699,32 +697,19 @@ class PluginsController private constructor() : PluginsHooks {
         if (pluginId.isNullOrEmpty()) {
             return
         }
-        val pluginHooks = hooks[pluginId]
-        if (!pluginHooks.isNullOrEmpty()) {
-            val toKeep = ArrayList<HookRecord>()
-            val toRemove = ArrayList<HookRecord>()
-            for (record in pluginHooks) {
-                if (filter(record)) {
-                    toRemove.add(record)
-                } else {
-                    toKeep.add(record)
-                }
-            }
-
-            if (toRemove.isNotEmpty()) {
-                toRemove.forEach(HookRecord::cleanup)
-
-                if (toKeep.isEmpty()) {
-                    hooks.remove(pluginId)
-                } else {
-                    hooks[pluginId] = CopyOnWriteArraySet(toKeep)
-                }
-
-                FileLog.d(logMessage)
+        val removed = synchronized(hooksCacheLock) {
+            val owned = hooks[pluginId] ?: return@synchronized emptyList<HookRecord>()
+            val matches = owned.filter(filter)
+            owned.removeAll(matches.toSet())
+            if (owned.isEmpty()) hooks.remove(pluginId)
+            if (matches.isNotEmpty()) {
                 interestedPluginsCache.clear()
                 hooksCacheDirty = true
             }
+            matches
         }
+        removed.forEach { record -> runCatching { record.cleanup() }.onFailure { FileLog.e(it) } }
+        if (removed.isNotEmpty()) FileLog.d(logMessage)
     }
 
     fun removeEventHook(pluginId: String?, hookName: String) {
@@ -778,15 +763,13 @@ class PluginsController private constructor() : PluginsHooks {
 
     fun removeHooksByPluginId(pluginId: String?) {
         if (!pluginId.isNullOrEmpty()) {
-            val pluginHooks = hooks.remove(pluginId)
-            if (pluginHooks != null) {
-                for (record in pluginHooks) {
-                    runCatching { record.cleanup() }.onFailure { FileLog.e(it) }
-                }
-                FileLog.d("Removed all (${pluginHooks.size}) hooks for plugin $pluginId")
+            val removed = synchronized(hooksCacheLock) {
+                val records = hooks.remove(pluginId)?.toList().orEmpty()
                 interestedPluginsCache.clear()
                 hooksCacheDirty = true
+                records
             }
+            removed.forEach { record -> runCatching { record.cleanup() }.onFailure { FileLog.e(it) } }
         }
     }
 
@@ -798,29 +781,9 @@ class PluginsController private constructor() : PluginsHooks {
             val record = MenuItemRecord(pluginId, pyMenuItemData)
             val menuType = record.menuType ?: return null
 
-            val existing = menuItemsById[record.itemId]
-            if (existing != null && existing.pluginId != pluginId) {
-                FileLog.w("Plugin $pluginId tried to add a menu item: ${record.itemId}, which is already used by plugin ${existing.pluginId}")
-                return null
-            }
-            if (existing != null) {
-                menuItemsByMenuType[existing.menuType]?.remove(existing)
-                existing.markRemoved()
-            }
-
-            menuItemsById[record.itemId] = record
-            menuItemsByMenuType.compute(menuType) { _, currentCowList ->
-                val mutableList = if (currentCowList == null) {
-                    ArrayList<MenuItemRecord>()
-                } else {
-                    ArrayList(currentCowList).apply {
-                        removeAll { it.itemId == record.itemId }
-                    }
-                }
-                mutableList.add(record)
-                mutableList.sortWith(Comparator.comparingInt<MenuItemRecord> { it.priority }
-                    .reversed())
-                CopyOnWriteArrayList(mutableList)
+            synchronized(menuLock) {
+                if (stopping || !pluginsEngine) return null
+                menuItems.put(pluginId, record.itemId, record)?.markRemoved()
             }
             FileLog.d("Added menu item: ${record.itemId} for plugin $pluginId in type $menuType")
             notifyMenuItemsUpdated()
@@ -831,42 +794,20 @@ class PluginsController private constructor() : PluginsHooks {
     }
 
     fun removeMenuItem(pluginId: String?, itemId: String?): Boolean {
-        if (itemId.isNullOrEmpty()) {
-            return false
-        }
-
-        val record = menuItemsById.remove(itemId)
-        if (record != null && record.menuType != null) {
-            if (record.pluginId != pluginId) {
-                menuItemsById[itemId] = record
-                return false
-            }
-            menuItemsByMenuType[record.menuType]?.remove(record)
-            record.markRemoved()
-            FileLog.d("Removed menu item: $itemId for plugin $pluginId")
-            notifyMenuItemsUpdated()
-            return true
-        }
-        return false
+        if (pluginId.isNullOrEmpty() || itemId.isNullOrEmpty()) return false
+        val removed = synchronized(menuLock) {
+            menuItems.remove(pluginId, itemId)?.also { it.markRemoved() }
+        } ?: return false
+        notifyMenuItemsUpdated()
+        return true
     }
 
     fun removeMenuItemsByPluginId(pluginId: String?) {
-        if (pluginId.isNullOrEmpty()) {
-            return
+        if (pluginId.isNullOrEmpty()) return
+        val removed = synchronized(menuLock) {
+            menuItems.removeOwner(pluginId).also { records -> records.forEach { it.markRemoved() } }
         }
-        val itemsToRemove = ArrayList<String>()
-        for (record in menuItemsById.values) {
-            if (record.pluginId == pluginId) {
-                itemsToRemove.add(record.itemId)
-            }
-        }
-        if (itemsToRemove.isEmpty()) {
-            return
-        }
-        for (itemId in itemsToRemove) {
-            removeMenuItem(pluginId, itemId)
-        }
-        FileLog.d("Removed all menu items for plugin: $pluginId")
+        if (removed.isNotEmpty()) notifyMenuItemsUpdated()
     }
 
     fun getMenuItemsForLocation(
@@ -888,18 +829,10 @@ class PluginsController private constructor() : PluginsHooks {
             return Collections.emptyList()
         }
 
-        val candidates = LinkedHashSet<MenuItemRecord>()
-        val baseCandidates = menuItemsByMenuType[menuType]
-        if (!baseCandidates.isNullOrEmpty()) {
-            candidates.addAll(baseCandidates)
-        }
-
-        if (PluginsConstants.MenuItemTypes.MAIN_MENU == menuType) {
-            val drawerCandidates = menuItemsByMenuType[PluginsConstants.MenuItemTypes.DRAWER_MENU]
-            if (!drawerCandidates.isNullOrEmpty()) {
-                candidates.addAll(drawerCandidates)
-            }
-        }
+        val candidates = menuItems.snapshot().filter {
+            it.menuType == menuType || (menuType == PluginsConstants.MenuItemTypes.MAIN_MENU &&
+                it.menuType == PluginsConstants.MenuItemTypes.DRAWER_MENU)
+        }.sortedByDescending { it.priority }
 
         if (candidates.isEmpty()) {
             return Collections.emptyList()
@@ -940,9 +873,9 @@ class PluginsController private constructor() : PluginsHooks {
         }
     }
 
-    private fun getInterestedPluginIds(eventName: String?): List<String> {
+    private fun getInterestedPluginIds(eventName: String?): List<String> = synchronized(hooksCacheLock) {
         if (eventName.isNullOrEmpty()) {
-            return Collections.emptyList()
+            return@synchronized Collections.emptyList()
         }
 
         var potentialPluginIds = interestedPluginsCache[eventName]
@@ -997,7 +930,7 @@ class PluginsController private constructor() : PluginsHooks {
             }
         }
 
-        return potentialPluginIds ?: Collections.emptyList()
+        potentialPluginIds ?: Collections.emptyList()
     }
 
     private fun rebuildHooksCacheIfNeeded() {

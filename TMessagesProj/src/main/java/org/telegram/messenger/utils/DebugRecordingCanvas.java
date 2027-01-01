@@ -1,5 +1,7 @@
 package org.telegram.messenger.utils;
 
+import org.telegram.messenger.BuildConfig;
+
 import android.graphics.Bitmap;
 import android.graphics.NinePatch;
 import android.graphics.Canvas;
@@ -135,7 +137,7 @@ public class DebugRecordingCanvas extends Canvas {
     private void validate(@NonNull Command cmd) {
         String desc = cmd.toString();
         if (desc.contains("⚠")) {
-            Log.w(TAG, "recorded [" + mCommands.size() + "] " + desc);
+            if (BuildConfig.DEBUG_VERSION) Log.w(TAG, "recorded [" + mCommands.size() + "] " + cmd.getClass().getSimpleName());
         }
     }
 
@@ -1083,16 +1085,16 @@ public class DebugRecordingCanvas extends Canvas {
      * are additionally emitted at WARN level so they stand out in the log.
      */
     public void logCommands() {
-        Log.i(TAG, "=== DebugRecordingCanvas: " + mCommands.size() + " command(s) ===");
+        if (BuildConfig.DEBUG_VERSION) Log.i(TAG, "=== DebugRecordingCanvas: " + mCommands.size() + " command(s) ===");
         for (int i = 0; i < mCommands.size(); i++) {
-            String line = "[" + i + "] " + mCommands.get(i);
-            if (line.contains("⚠")) {
-                Log.w(TAG, line);
+            String line = "[" + i + "] " + mCommands.get(i).getClass().getSimpleName();
+            if (mCommands.get(i).toString().contains("⚠")) {
+                if (BuildConfig.DEBUG_VERSION) Log.w(TAG, line);
             } else {
-                Log.i(TAG, line);
+                if (BuildConfig.DEBUG_VERSION) Log.i(TAG, line);
             }
         }
-        Log.i(TAG, "=== end ===");
+        if (BuildConfig.DEBUG_VERSION) Log.i(TAG, "=== end ===");
     }
 
     /**

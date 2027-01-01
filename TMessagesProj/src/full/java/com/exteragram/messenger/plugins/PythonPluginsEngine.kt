@@ -94,6 +94,7 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
         private val VERSION_PATTERN = Pattern.compile("^(>=|<=|==|>|<)(.+)$")
         private val SDK_REQUIRED_MODULES = arrayOf(
             "_sdk_version",
+            MawPluginGuard.RUNTIME_POLICY,
             "base_plugin",
             "plugin_settings"
         )
@@ -385,6 +386,7 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
         sys["path"]?.callAttr("append", sdkDir.absolutePath)
 
         try {
+            MawPluginGuard.activateRuntimePolicy(currentPython, getPluginsController().pluginsDir.absolutePath)
             val sdkInfo = currentPython.getModule("_sdk_version")
             sdkInitialized = sdkInfo.callAttr("__start__")?.toBoolean() == true
             val sdkVersion = sdkInfo["__version__"]
@@ -499,17 +501,19 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
         if (!pluginsSafeMode) {
             try {
                 val pySettingsModule = currentPython.getModule("plugin_settings")
-                val allPrefs = getPluginsController().preferences.all
+                val legacySettings = getPluginsController().preferences.all.filterKeys {
+                    it.startsWith("plugin_setting_")
+                }
                 val keysToDeletePy = pySettingsModule.callAttr(
                     "init",
                     getPluginsController().pluginsDir.absolutePath,
-                    allPrefs
+                    legacySettings
                 )
                 val keysToDelete = keysToDeletePy.toJava(Array<String>::class.java)
                 if (keysToDelete.isNotEmpty()) {
                     getPluginsController().preferences.edit {
                         for (key in keysToDelete) {
-                            remove(key)
+                            if (key in legacySettings) remove(key)
                         }
                     }
                     FileLog.d("Migrated ${keysToDelete.size} plugin settings from SharedPreferences to JSON.")

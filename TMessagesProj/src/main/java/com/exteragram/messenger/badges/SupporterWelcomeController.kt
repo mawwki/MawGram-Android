@@ -98,7 +98,7 @@ object SupporterWelcomeController : NotificationCenter.NotificationCenterDelegat
     private fun start() {
         if (started) return
         started = true
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.activeAccountChanged)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.activeAccountChanged)
         ForegroundDetector.getInstance()?.addListener(object : ForegroundDetector.Listener {
             override fun onBecameForeground() {
                 scheduleRetry()

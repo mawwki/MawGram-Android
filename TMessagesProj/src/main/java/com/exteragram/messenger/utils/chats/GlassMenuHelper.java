@@ -22,9 +22,8 @@ import android.graphics.RectF;
 import android.view.View;
 import android.view.ViewGroup;
 
-import androidx.core.content.ContextCompat;
-
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.R;
@@ -69,7 +68,7 @@ public class GlassMenuHelper {
     }
 
     public static int separatorColor(boolean glass, Theme.ResourcesProvider resourcesProvider) {
-        if (!glass) {
+        if (!glass && !MawGlass.enabled()) {
             return Theme.getColor(Theme.key_actionBarDefaultSubmenuSeparator, resourcesProvider);
         }
         final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
@@ -114,7 +113,7 @@ public class GlassMenuHelper {
         } else {
             // restore popup
             popupLayout.setGlassBackgroundFactory(null);
-            popupLayout.setBackgroundDrawable(ContextCompat.getDrawable(popupLayout.getContext(), R.drawable.popup_fixed_alert4).mutate());
+            popupLayout.setPopupBackground(R.drawable.popup_fixed_alert4);
             popupLayout.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
             if (popupLayout.getSwipeBack() != null) {
                 popupLayout.getSwipeBack().setForegroundDrawable(null);
@@ -165,7 +164,12 @@ public class GlassMenuHelper {
 
     private static BlurredBackgroundProviderBuilder scrimMenuGlass(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
+                // Detached actions and the text list share a menu material. Ordinary card
+                // transparency is too low here, especially over photos. Own the tint so
+                // BlurredBackgroundDrawable does not normalize it back to card opacity.
+                .setGlassTintOpacity(menuTintOpacity())
                 .setBackgroundColor((r, isDark) -> {
+                    if (MawGlass.enabled()) return MawGlass.withAlpha(MawGlass.glassPanelColor(isDark), Math.round(255 * menuTintOpacity()));
                     final int color = Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground);
                     if (!LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR)) {
                         return color;
@@ -178,8 +182,15 @@ public class GlassMenuHelper {
                 .setStrokeWidth(0, 0);
     }
 
+    private static float menuTintOpacity() {
+        return MawGlass.enabled() ? Math.max(0.78f, MawGlass.glassPanelAlpha()) : -1f;
+    }
+
     public static BlurredBackgroundProvider scrimMenuBackground(Theme.ResourcesProvider resourcesProvider) {
         return scrimMenuGlass(resourcesProvider)
+                // A whole panel needs the same visible rim as the fallback popup.
+                // Interior fills stay rimless to avoid a second contour over the panel.
+                .setStrokeWidth(MawGlass.enabled() ? dpf2(1f) : 0, MawGlass.enabled() ? dpf2(1f) : 0)
                 .setShadowColor(0x26000000, 0)
                 .setShadowLayer(dpf2(4f), 0, 0)
                 .setShadowAlwaysVisible()

@@ -459,7 +459,7 @@ public class ContactsController extends BaseController {
                 }
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
     }
 

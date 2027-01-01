@@ -970,6 +970,7 @@ public class FilterTabsView extends FrameLayout {
 
     private int scrollingToChild = -1;
     private final GradientDrawable selectorDrawable;
+    private final RectF selectorBounds = new RectF();
 
     private int tabLineColorKey = Theme.key_actionBarTabLine;
     private int activeTextColorKey = Theme.key_actionBarTabActiveText;
@@ -1016,41 +1017,51 @@ public class FilterTabsView extends FrameLayout {
     private final SparseIntArray positionToX = new SparseIntArray(5);
 
     private boolean animationRunning;
-    private long lastAnimationTime;
-    private float animationTime;
     private int previousPosition;
     private int previousId;
     DefaultItemAnimator itemAnimator;
     private Drawable lockDrawable;
     private int lockDrawableColor;
 
-    private final Runnable animationRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!animatingIndicator) {
-                return;
-            }
-            long newTime = SystemClock.elapsedRealtime();
-            long dt = (newTime - lastAnimationTime);
-            if (dt > 17) {
-                dt = 17;
-            }
-            animationTime += dt / 320.0f;
-            setAnimationIdicatorProgress(interpolator.getInterpolation(animationTime));
-            if (animationTime > 1.0f) {
-                animationTime = 1.0f;
-            }
-            if (animationTime < 1.0f) {
-                AndroidUtilities.runOnUIThread(animationRunnable);
-            } else {
-                animatingIndicator = false;
-                setEnabled(true);
-                if (delegate != null) {
-                    delegate.onPageScrolled(1.0f);
+    private ValueAnimator indicatorAnimator;
+
+    private void cancelIndicatorAnimation(boolean finish) {
+        ValueAnimator previous = indicatorAnimator;
+        indicatorAnimator = null;
+        if (previous != null) previous.cancel();
+        if (animatingIndicator) {
+            animatingIndicator = false;
+            setEnabled(true);
+            if (finish) setAnimationIdicatorProgress(1f);
+        }
+    }
+
+    private void startIndicatorAnimation() {
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        indicatorAnimator = animator;
+        animator.setDuration(320);
+        animator.setInterpolator(interpolator);
+        animator.addUpdateListener(value -> setAnimationIdicatorProgress((float) value.getAnimatedValue()));
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (animation == indicatorAnimator) {
+                    indicatorAnimator = null;
+                    animatingIndicator = false;
+                    setEnabled(true);
                 }
             }
-        }
-    };
+        });
+        animator.start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelIndicatorAnimation(true);
+        lastEditingAnimationTime = 0;
+        super.onDetachedFromWindow();
+    }
+
 
     private float animationValue;
     private final Property<FilterTabsView, Float> COLORS = new AnimationProperties.FloatProperty<FilterTabsView>("animationValue") {
@@ -1326,7 +1337,7 @@ public class FilterTabsView extends FrameLayout {
     }
 
     public void stopAnimatingIndicator() {
-        animatingIndicator = false;
+        cancelIndicatorAnimation(false);
     }
 
     BlurredBackgroundDrawable blurredBackgroundDrawable;
@@ -1352,17 +1363,11 @@ public class FilterTabsView extends FrameLayout {
         currentPosition = position;
         selectedTabId = tab.id;
 
-        if (animatingIndicator) {
-            AndroidUtilities.cancelRunOnUIThread(animationRunnable);
-            animatingIndicator = false;
-        }
-
-        animationTime = 0;
+        cancelIndicatorAnimation(false);
         animatingIndicatorProgress = 0;
         animatingIndicator = true;
         setEnabled(false);
 
-        AndroidUtilities.runOnUIThread(animationRunnable, 16);
 
         if (delegate != null) {
             delegate.onPageSelected(tab, scrollingForward);
@@ -1370,6 +1375,7 @@ public class FilterTabsView extends FrameLayout {
             oldAnimatedTab = currentPosition;
         }
         scrollToChild(position, true);
+        startIndicatorAnimation();
     }
 
     public void selectFirstTab() {
@@ -1579,35 +1585,29 @@ public class FilterTabsView extends FrameLayout {
 
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
+        // The selected folder's glass sits below its text and unread counter.
+        final boolean glass = child == listView && MawGlass.enabled();
+        if (glass) drawSelector(canvas);
         boolean result = super.drawChild(canvas, child, drawingTime);
-        if (child == listView) {
+        if (child == listView && !glass) {
             drawSelector(canvas);
         }
-        long newTime = SystemClock.elapsedRealtime();
-        long dt = Math.min(17, newTime - lastEditingAnimationTime);
-        lastEditingAnimationTime = newTime;
+        if (child != listView) return result;
+        long now = com.exteragram.messenger.maw.MawFrameClock.nowNanos();
+        float dt = lastEditingAnimationTime == 0 ? 0 : Math.max(0L, now - lastEditingAnimationTime) / 1_000_000f;
+        lastEditingAnimationTime = now;
         boolean invalidate = false;
-        if (isEditing || editingAnimationProgress != 0.0f) {
-            if (editingForwardAnimation) {
-                boolean lessZero = editingAnimationProgress <= 0;
-                editingAnimationProgress += dt / 420.0f;
-                if (!isEditing && lessZero && editingAnimationProgress >= 0) {
-                    editingAnimationProgress = 0;
-                }
-                if (editingAnimationProgress >= 1.0f) {
-                    editingAnimationProgress = 1.0f;
-                    editingForwardAnimation = false;
-                }
+        if (isEditing || editingAnimationProgress != 0f) {
+            // Integrate a triangular cycle analytically, including late frames.
+            float phase = editingForwardAnimation ? editingAnimationProgress + 1f : 3f - editingAnimationProgress;
+            float nextZero = phase < 1f ? 1f : phase < 3f ? 3f : 5f;
+            float next = phase + dt / 420f;
+            if (!isEditing && next >= nextZero) {
+                editingAnimationProgress = 0f;
             } else {
-                boolean greaterZero = editingAnimationProgress >= 0;
-                editingAnimationProgress -= dt / 420.0f;
-                if (!isEditing && greaterZero && editingAnimationProgress <= 0) {
-                    editingAnimationProgress = 0;
-                }
-                if (editingAnimationProgress <= -1.0f) {
-                    editingAnimationProgress = -1.0f;
-                    editingForwardAnimation = true;
-                }
+                next %= 4f;
+                editingAnimationProgress = next < 2f ? next - 1f : 3f - next;
+                editingForwardAnimation = next < 2f;
             }
             invalidate = true;
         }
@@ -1631,14 +1631,13 @@ public class FilterTabsView extends FrameLayout {
         if (invalidate) {
             listView.invalidateViews();
             listView.invalidate();
-            invalidate();
+            com.exteragram.messenger.maw.MawFrameClock.request(this);
         }
         return result;
     }
 
     private void drawSelector(Canvas canvas) {
         final int height = getMeasuredHeight();
-        selectorDrawable.setAlpha((int) (255 * listView.getAlpha()));
         float indicatorX = 0;
         float indicatorWidth = 0;
         float counterVisible = 0;
@@ -1699,8 +1698,16 @@ public class FilterTabsView extends FrameLayout {
 
             final int y = height / 2 - dp(14);
             selectorDrawable.setBounds((int) (indicatorX - dp(TAB_INTERNAL_PADDING) - add), y, (int) (indicatorX + indicatorWidth + dp(TAB_INTERNAL_PADDING) + add), y + dp(28));
-            selectorDrawable.setAlpha(MawGlass.enabled() ? 48 : 31);
-            selectorDrawable.draw(canvas);
+            if (MawGlass.enabled()) {
+                selectorBounds.set(selectorDrawable.getBounds());
+                final int tint = selectorDrawable.getColor() != null
+                        ? selectorDrawable.getColor().getDefaultColor() : MawGlass.accentColor();
+                MawGlass.paintGlassPill(canvas, selectorBounds, selectorBounds.height() / 2f, tint,
+                        listView.getAlpha(), true);
+            } else {
+                selectorDrawable.setAlpha(31);
+                selectorDrawable.draw(canvas);
+            }
             canvas.restore();
         }
     }
@@ -1809,14 +1816,7 @@ public class FilterTabsView extends FrameLayout {
         if (prevLayoutWidth != r - l) {
             prevLayoutWidth = r - l;
             scrollingToChild = -1;
-            if (animatingIndicator) {
-                AndroidUtilities.cancelRunOnUIThread(animationRunnable);
-                animatingIndicator = false;
-                setEnabled(true);
-                if (delegate != null) {
-                    delegate.onPageScrolled(1.0f);
-                }
-            }
+            cancelIndicatorAnimation(true);
         }
     }
 
@@ -1896,6 +1896,7 @@ public class FilterTabsView extends FrameLayout {
 
     public void setIsEditing(boolean value) {
         isEditing = value;
+        lastEditingAnimationTime = 0;
         editingForwardAnimation = true;
         listView.invalidateViews();
         listView.invalidate();

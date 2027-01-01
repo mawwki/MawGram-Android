@@ -211,7 +211,7 @@ public class ApplicationLoader extends Application implements Provider {
         try {
             LocaleController.getInstance(); //TODO improve
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
 
         IconManager.INSTANCE.initialize(false);
@@ -238,7 +238,7 @@ public class ApplicationLoader extends Application implements Provider {
             IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
             ApplicationLoader.applicationContext.registerReceiver(networkStateReceiver, filter);
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
 
         try {
@@ -247,7 +247,7 @@ public class ApplicationLoader extends Application implements Provider {
             final BroadcastReceiver mReceiver = new ScreenReceiver();
             applicationContext.registerReceiver(mReceiver, filter);
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
 
         LiteMode.registerBatteryReceiver();
@@ -259,7 +259,7 @@ public class ApplicationLoader extends Application implements Provider {
                 FileLog.d("screen state = " + isScreenOn);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
 
         SharedConfig.loadConfig();
@@ -404,13 +404,13 @@ public class ApplicationLoader extends Application implements Provider {
         {
             var oldDefaultUncaughtExceptionHandler = Thread.getDefaultUncaughtExceptionHandler();
             Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
-                var stackTrace = Log.getStackTraceString(e);
                 try {
                     // we cant check crash source, so we just check if plugins engine is enabled
                     if (ExteraConfig.getPluginsEngine()) {
                         var editor = PluginsController.getInstance().getPreferences().edit();
                         editor.putBoolean("had_crash", true).apply();
 
+                        String stackTrace = Log.getStackTraceString(e);
                         String pluginId = null;
                         for (String id : PluginsController.getInstance().getPlugins().keySet()) {
                             if (stackTrace.contains(id)) {
@@ -419,32 +419,23 @@ public class ApplicationLoader extends Application implements Provider {
                         }
                         if (pluginId != null) {
                             editor.putString("crashed_plugin_id", pluginId).apply();
-                            FileLog.e("Plugin crash detected for plugin: " + pluginId);
+                            FileLog.e("Plugin crash detected");
                         }
                     }
 
-                    try {
-                        File extDir = ApplicationLoader.applicationContext.getExternalFilesDir(null);
-                        File target = extDir != null ? new File(extDir, "maw_crash.txt") : new File(ApplicationLoader.applicationContext.getFilesDir(), "maw_crash.txt");
+                    if (BuildConfig.DEBUG_VERSION && BuildVars.LOGS_ENABLED) {
+                        File target = new File(applicationContext.getFilesDir(), "maw_crash.txt");
                         try (java.io.FileOutputStream fos = new java.io.FileOutputStream(target)) {
-                            fos.write(stackTrace.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            fos.write(PrivateLog.describe(e).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                         }
-                    } catch (Throwable ignore) {
+                        FileLog.e("Uncaught error", e);
                     }
-
-                    if (BuildConfig.DEBUG_VERSION) {
-                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
-                                applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (clipboard != null) {
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MawGram Crash", stackTrace));
-                        }
+                } catch (Throwable ignored) {
+                    // A diagnostic failure must not replace the original exception.
+                } finally {
+                    if (oldDefaultUncaughtExceptionHandler != null) {
+                        oldDefaultUncaughtExceptionHandler.uncaughtException(t, e);
                     }
-                } catch (Throwable ex) {
-                    FileLog.e(ex);
-                }
-                FileLog.e(stackTrace);
-                if (oldDefaultUncaughtExceptionHandler != null) {
-                    oldDefaultUncaughtExceptionHandler.uncaughtException(t, e);
                 }
             });
         }
@@ -569,7 +560,7 @@ public class ApplicationLoader extends Application implements Provider {
             VideoCapturerDevice.checkScreenCapturerSize();
             AndroidUtilities.resetTabletFlag();
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
     }
 

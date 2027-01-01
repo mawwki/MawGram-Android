@@ -14,18 +14,22 @@ object MawTransition {
     fun progress(@Suppress("UNUSED_PARAMETER") opening: Boolean, elapsed: Float): Float =
         cubicBezier(0.22, 1.0, 0.36, 1.0, elapsed.toDouble()).toFloat()
 
-    @JvmStatic fun scale(visible: Float) = 0.97f + 0.03f * visible
+    @JvmStatic fun scale(visible: Float) = 0.98f + 0.02f * visible.coerceIn(0f, 1f)
 
-    // One surface at a time, also when a finger reverses a swipe.
+    // Source-over blending keeps full coverage only if the lower page stays opaque.
+    @JvmStatic fun pageAlpha(progress: Float, incoming: Boolean) =
+        if (incoming) progress.coerceIn(0f, 1f) else 1f
+
+    // Mutually exclusive header labels in the sliding preview share a single page.
     @JvmStatic fun tabAlpha(progress: Float, incoming: Boolean): Float {
         val split = .32f
         val t = if (incoming) (progress - split) / (1f - split) else 1f - progress / split
         return t.coerceIn(0f, 1f)
     }
 
-    // Slightly enlarge the page underneath so the opposite edge stays covered.
-    @JvmStatic fun backgroundScale(visible: Float) = 1f + 0.04f * visible
-    @JvmStatic fun parallax(width: Int, visible: Float) = width * 0.018f * visible
+    // Recede the opaque outgoing content over the navigation owner's full-size floor.
+    @JvmStatic fun backgroundScale(visible: Float) = 1f - 0.02f * visible.coerceIn(0f, 1f)
+    @JvmStatic fun parallax(width: Int, visible: Float) = width * 0.018f * visible.coerceIn(0f, 1f)
 
     @JvmStatic
     fun cubicBezier(x1: Double, y1: Double, x2: Double, y2: Double, x: Double): Double {

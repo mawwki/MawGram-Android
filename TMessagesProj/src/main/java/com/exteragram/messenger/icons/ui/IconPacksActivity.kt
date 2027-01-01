@@ -56,7 +56,7 @@ class IconPacksActivity : BasePreferencesActivity(), NotificationCenter.Notifica
     private var reorderRunnable: Runnable? = null
 
     override fun onFragmentCreate(): Boolean {
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.iconPackUpdated)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.iconPackUpdated)
         return super.onFragmentCreate()
     }
 

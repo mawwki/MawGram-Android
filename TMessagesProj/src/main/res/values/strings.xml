@@ -1915,7 +1915,12 @@
     <string name="NewMessageTitle">New Message</string>
     <string name="InviteFriendsHelp">Select contacts to invite them to Telegram</string>
     <string name="InviteToTelegram">INVITE TO TELEGRAM</string>
+    <string name="ShareTelegram">Share Telegram…</string>
     <string name="ShareTelegram2">Share Telegram</string>
+    <string name="NoContactsYet">You have no contacts on Telegram yet</string>
+    <string name="NoContactsYetLine1">Invite friends to try Telegram</string>
+    <string name="NoContactsYetLine2">Find people nearby</string>
+    <string name="NoContactsYetLine3">Find people by username</string>
     <string name="UpdateContactsTitle">Update contacts?</string>
     <string name="UpdateContactsMessage">Telegram has detected many unsynced contacts, would you like to sync them now? Choose \'OK\' if you\'re using your own device, SIM card and Google account.</string>
     <string name="SortedByName">Sorted by name</string>
@@ -2471,6 +2476,10 @@
     <string name="DoNotTranslate">Do Not Translate</string>
     <string name="Languages_one">%1$d Language</string>
     <string name="Languages_other">%1$d Languages</string>
+    <string name="Languages_few">%1$d Languages</string>
+    <string name="Languages_many">%1$d Languages</string>
+    <string name="Languages_two">%1$d Languages</string>
+    <string name="Languages_zero">%1$d Languages</string>
     <string name="ChooseLanguages">Choose languages</string>
     <string name="TranslateMessagesInfo1">The ‘Translate’ button will appear when you make a single tap on a text message.</string>
     <string name="Language">Language</string>
@@ -3474,6 +3483,12 @@
     <string name="YourEmailSkipWarningText">No, seriously.\n\nIf you forget your password, you will lose access to your Telegram account. There will be no way to restore it.</string>
     <string name="YourEmailAlmostThere">Almost there!</string>
     <string name="YourEmailAlmostThereText">Please check your email (don\'t forget the spam folder) to complete Two-Step Verification setup.</string>
+    <string name="PleaseEnterFirstPassword">Enter a password</string>
+    <string name="PleaseEnterPassword">Enter a new password</string>
+    <string name="YourEmailCode">Email code</string>
+    <string name="YourEmailCodeInfo">To confirm your email address, enter the code we sent to %1$s.</string>
+    <string name="EmailPasswordConfirmText3">To set up your recovery email, enter the code we sent to %1$s. Remember to check your spam folder.</string>
+    <string name="YourPasswordSuccessText">Your two-step verification password is now active.</string>
     <string name="YourPasswordSuccess">Success!</string>
     <string name="YourPasswordChangedSuccessText">Your password for Two-Step Verification has been changed.</string>
     <string name="YourEmailSuccessText">Your recovery email for Two-Step Verification is now active.</string>
@@ -3525,6 +3540,8 @@
     <string name="RestoreEmailTroubleText2">If you don’t have access to your recovery email, your remaining options are either to remember your password or wait 7 days until your password is reset.</string>
     <string name="RestoreEmailNoAccess">Unable to access %1$s?</string>
     <string name="ResetPasswordWait">You recently requested a password reset that was canceled. Please wait %1$s before making a new request.</string>
+    <string name="ResetAccountButton">RESET ACCOUNT</string>
+    <string name="ResetMyAccountText">Resetting your account will delete all your chats, messages, photos, videos and files.</string>
     <string name="ResetMyAccount">RESET MY ACCOUNT</string>
     <string name="ResetMyAccountWarning">Warning</string>
     <string name="ResetMyAccountWarningText">This action can\'t be undone.\n\nIf you reset your account, all your messages and chats will be deleted.</string>
@@ -3999,9 +4016,14 @@
     <string name="AddToTheGroup">Add %1$s to the group?</string>
     <string name="AddManyMembersAlertTitle_one">Add member</string>
     <string name="AddManyMembersAlertTitle_other">Add %1$d members</string>
+    <string name="AddManyMembersAlertTitle_few">Add %1$d members</string>
+    <string name="AddManyMembersAlertTitle_many">Add %1$d members</string>
+    <string name="AddManyMembersAlertTitle_two">Add %1$d members</string>
     <string name="AddMembersAlertNamesText">Are you sure you want to add %1$s to **%2$s**?</string>
     <string name="AddManyMembersAlertNamesText_one">Are you sure you want to add member to **%2$s**?</string>
     <string name="AddManyMembersAlertNamesText_other">Are you sure you want to add %1$d members to **%2$s**?</string>
+    <string name="AddManyMembersAlertNamesText_few">Are you sure you want to add %1$d members to **%2$s**?</string>
+    <string name="AddManyMembersAlertNamesText_two">Are you sure you want to add %1$d members to **%2$s**?</string>
     <string name="AddMembersForwardMessages">Show the last 100 messages to the new members</string>
     <string name="AddOneMemberForwardMessages">Show the last 100 messages to **%1$s**</string>
     <string name="SendMessagesToText">Do you want to send this message to **%1$s**?</string>
@@ -5182,6 +5204,11 @@
     <string name="formatterGiveawayCard">dd MMM yyyy</string>
     <string name="formatterGiveawayMonthDay">MMMM dd</string>
     <string name="formatterGiveawayMonthDayYear">MMMM dd, yyyy</string>
+    <string name="UseProxyForCalls">Use proxy for calls</string>
+    <string name="UseProxyForCallsInfo">Proxy servers may reduce call quality.</string>
+    <string name="WidgetPasscodeEnable2">Your app passcode **does not protect** widgets on your home screen.</string>
+    <string name="formatterMonthName">MMMM</string>
+    <string name="formatterMonthYear2">MMMM yyyy</string>
     <string name="formatterMonthYear">MMM yyyy</string>
     <string name="formatterMonthOnly">MMMM</string>
     <string name="formatterStats12H">MMM dd yyyy, h:mm a</string>
@@ -6000,8 +6027,8 @@
     <string name="TopicClosedByAdmin">The topic is closed</string>
     <string name="AlmostDone">Almost done</string>
     <string name="TopicEmptyViewDescription">Send first message to start the topic</string>
-    <string name="NotificationTopicExceptionsDesctription_one">%s, %d exception</string>
-    <string name="NotificationTopicExceptionsDesctription_other">%s, %d exceptions</string>
+    <string name="NotificationTopicExceptionsDesctription_one">%1$s, %2$d exception</string>
+    <string name="NotificationTopicExceptionsDesctription_other">%1$s, %2$d exceptions</string>
     <string name="FloatingDebugEnable">Enable floating debug</string>
     <string name="FloatingDebugDisable">Disable floating debug</string>
     <string name="DebugClearLocalDatabaseSuccess">Cleared local database.</string>
@@ -6352,7 +6379,7 @@
     <string name="ChannelInviteViaLinkRestricted2">This user can\'t be invited</string>
     <string name="ChannelInviteViaLinkRestricted3">This users can\'t be invited</string>
     <string name="StoragePathFreeInternal">%1$s free, high speed</string>
-    <string name="StoragePathFreeExternal">%1$s free, slow speed</string>\
+    <string name="StoragePathFreeExternal">%1$s free, slow speed</string>
     <string name="StoragePathFreeValueExternal">%1$s free, slow speed %2$s</string>
     <string name="AccDescrLiteBatteryWhenBelow">enabled when below %s%%</string>
     <string name="AccDescrRateTranscriptionUp">Rate up</string>
@@ -6672,10 +6699,10 @@
     <string name="StorySave">Save to profile</string>
     <string name="StorySavedTitle_one">%d story saved to your profile</string>
     <string name="StorySavedTitle_other">%d stories saved to your profile</string>
-    <string name="StoryAddedToAlbumTitle_one">%d story saved to **%s**</string>
-    <string name="StoryAddedToAlbumTitle_other">%d stories saved to **%s**</string>
-    <string name="StoryRemovedFromAlbumTitle_one">%d story removed from **%s**</string>
-    <string name="StoryRemovedFromAlbumTitle_other">%d stories removed from**%s**</string>
+    <string name="StoryAddedToAlbumTitle_one">%1$d story saved to **%2$s**</string>
+    <string name="StoryAddedToAlbumTitle_other">%1$d stories saved to **%2$s**</string>
+    <string name="StoryRemovedFromAlbumTitle_one">%1$d story removed from **%2$s**</string>
+    <string name="StoryRemovedFromAlbumTitle_other">%1$d stories removed from**%2$s**</string>
     <string name="StorySavedSubtitle">Saved stories can be viewed by others on your profile until you remove them.</string>
     <string name="StoryArchived_one">%d story is hidden from your profile</string>
     <string name="StoryArchived_other">%d stories are hidden from your profile</string>
@@ -7355,8 +7382,8 @@
     <string name="UnconfirmedAuthSingleBot">%1$s connected to your account from %2$s. Was this you?</string>
     <string name="UnconfirmedAuthMultiple_one">We detected new %d login to your account. Is it you?</string>
     <string name="UnconfirmedAuthMultiple_other">We detected new %d logins to your account. Is it you?</string>
-    <string name="UnconfirmedAuthMultipleFrom_one">We detected new %d login to your account from %s. Is it you?</string>
-    <string name="UnconfirmedAuthMultipleFrom_other">We detected new %d logins to your account from %s. Is it you?</string>
+    <string name="UnconfirmedAuthMultipleFrom_one">We detected new %1$d login to your account from %2$s. Is it you?</string>
+    <string name="UnconfirmedAuthMultipleFrom_other">We detected new %1$d logins to your account from %2$s. Is it you?</string>
     <string name="UnconfirmedAuthDeniedTitle_one">New Login Prevented</string>
     <string name="UnconfirmedAuthDeniedTitle_other">New Logins Prevented</string>
     <string name="UnconfirmedAuthDeniedMessageSingle">We have terminated the login attempt from %s.</string>
@@ -8934,12 +8961,12 @@
     <string name="Gift2HideChannelInfo">You can hide your name and message from all visitors of this channel except its admins.</string>
     <string name="Gift2HideSelf">Hide My Name</string>
     <string name="Gift2HideSelfInfo">Hide my name and message from visitors to my profile</string>
-    <string name="Gift2AuctionInfo_one">%d gift is dropped at varying intervals to the top %d bidder by bid amount.</string>
-    <string name="Gift2AuctionInfo_other">%d gifts are dropped at varying intervals to the top %d bidders by bid amount.</string>
-    <string name="Gift2AuctionInfoLearnMore2_one">%d gift is dropped at varying intervals to the top %d bidder by bid amount. **Learn More >**</string>
-    <string name="Gift2AuctionInfoLearnMore2_other">%d gifts are dropped at varying intervals to the top %d bidders by bid amount. **Learn More >**</string>
-    <string name="Gift2AuctionInfo2_one">Top **%d** bidder will get an **%s**\nthis round.</string>
-    <string name="Gift2AuctionInfo2_other">Top **%d** bidders will get an **%s**\nthis round.</string>
+    <string name="Gift2AuctionInfo_one">%1$d gift is dropped at varying intervals to the top %2$d bidder by bid amount.</string>
+    <string name="Gift2AuctionInfo_other">%1$d gifts are dropped at varying intervals to the top %2$d bidders by bid amount.</string>
+    <string name="Gift2AuctionInfoLearnMore2_one">%1$d gift is dropped at varying intervals to the top %2$d bidder by bid amount. **Learn More >**</string>
+    <string name="Gift2AuctionInfoLearnMore2_other">%1$d gifts are dropped at varying intervals to the top %2$d bidders by bid amount. **Learn More >**</string>
+    <string name="Gift2AuctionInfo2_one">Top **%1$d** bidder will get an **%2$s**\nthis round.</string>
+    <string name="Gift2AuctionInfo2_other">Top **%1$d** bidders will get an **%2$s**\nthis round.</string>
     <string name="Gift2AuctionInfo3">**%1$s** gifts are dropped in **%2$d** rounds\nto the top **%3$d** bidders. %4$s</string>
     <string name="Gift2AuctionTableStarted">Started</string>
     <string name="Gift2AuctionTableEnded">Ended</string>
@@ -9006,7 +9033,7 @@
     <string name="Gift2SendYourBalance_other">Your balance is %d Stars</string>
     <string name="Gift2ActionTitle">Gift from </string>
     <string name="Gift2ActionTitleTo">Gift for </string>
-    <string name="Gift2AveragePriceHint">**%d Stars** is the average sale price for **%s** gifts.</string>
+    <string name="Gift2AveragePriceHint">**%1$d Stars** is the average sale price for **%2$s** gifts.</string>
     <string name="Gift2ActionWonActionText">You bought this gift at auction for %s Stars.</string>
     <string name="Gift2ActionUpgradeTitle">Upgrade from </string>
     <string name="Gift2ActionUpgradeUnknownTitle">Upgrade from unknown</string>
@@ -9109,8 +9136,8 @@
     <string name="Gift2InfoConverted_other">You converted this gift to **%d** Stars.</string>
     <string name="Gift2InfoChannelConverted_one">Your channel converted this gift to **%d** Star.</string>
     <string name="Gift2InfoChannelConverted_other">Your channel converted this gift to **%d** Stars.</string>
-    <string name="Gift2InfoOutConverted_one">%2$s converted this gift to **%d** Star.</string>
-    <string name="Gift2InfoOutConverted_other">%2$s converted this gift to **%d** Stars.</string>
+    <string name="Gift2InfoOutConverted_one">%2$s converted this gift to **%1$d** Star.</string>
+    <string name="Gift2InfoOutConverted_other">%2$s converted this gift to **%1$d** Stars.</string>
     <string name="Gift2InfoOutPinned">%1$s kept this gift in your Profile.</string>
     <string name="Gift2InSenderHidden2">Only you can see the senderʼs name.</string>
     <string name="Gift2InSenderMessageHidden2">Only you can see the senderʼs name and message.</string>
@@ -9965,30 +9992,30 @@
     <string name="SuggestAPostBelowHint">Tap here to suggest a post for %s</string>
     <string name="SuggestAPostBelowSubtitle">Tap to offer a price for publishing</string>
     <string name="SuggestAPostBelowSubtitleStars">⭐️ %s for publishing anytime</string>
-    <string name="SuggestAPostBelowSubtitleStarsAndTime">⭐️ %s %s</string>
+    <string name="SuggestAPostBelowSubtitleStarsAndTime">⭐️ %1$s %2$s</string>
     <string name="SuggestAPostTooMuch">You can offer maximum %s</string>
     <string name="SuggestAPostTooSmall">You must offer minimum %s</string>
 
     <string name="SuggestionAgreementReached">🤝 **Agreement Reached!**</string>
 
-    <string name="SuggestionAgreementReachedUser1">📆 Your post will be automatically published on **%s** **%s**</string>
+    <string name="SuggestionAgreementReachedUser1">📆 Your post will be automatically published on **%1$s** **%2$s**</string>
     <string name="SuggestionAgreementReachedUser1PresentPerfect">📆 Your post has been published on **%s**</string>
-    <string name="SuggestionAgreementReachedUser1PastSimple">📆 Your post was automatically published on **%s** **%s**</string>
-    <string name="SuggestionAgreementReachedAdmin1">📆 This post will be automatically published **%s** **%s**</string>
+    <string name="SuggestionAgreementReachedUser1PastSimple">📆 Your post was automatically published on **%1$s** **%2$s**</string>
+    <string name="SuggestionAgreementReachedAdmin1">📆 This post will be automatically published **%1$s** **%2$s**</string>
     <string name="SuggestionAgreementReachedAdmin1PresentPerfect">📆 This post has been published on **%s**</string>
-    <string name="SuggestionAgreementReachedAdmin1PastSimple">📆 This post was automatically published on **%s** **%s**</string>
+    <string name="SuggestionAgreementReachedAdmin1PastSimple">📆 This post was automatically published on **%1$s** **%2$s**</string>
 
     <string name="SuggestionAgreementReachedUser2">💰 You have been charged ⭐️ **%s**.</string>
-    <string name="SuggestionAgreementReachedAdmin2">💰 **%s** has been charged ⭐️ **%s**.</string>
-    <string name="SuggestionAgreementReachedUser3Stars">⏳ **%s** will receive your **Stars** once the post has been live for **%d** hours.</string>
-    <string name="SuggestionAgreementReachedAdmin3Stars">⏳ **%s** will receive the **Stars** once the post has been live for **%d** hours.</string>
-    <string name="SuggestionAgreementReachedUser4Stars">🔁 If **%s** removes the post before it has been live for **%d** hours, your **Stars** will be refunded.</string>
-    <string name="SuggestionAgreementReachedAdmin4Stars">🔁 If **%s** removes the post before it has been live for **%d** hours, **Stars** will be refunded to user.</string>
+    <string name="SuggestionAgreementReachedAdmin2">💰 **%1$s** has been charged ⭐️ **%2$s**.</string>
+    <string name="SuggestionAgreementReachedUser3Stars">⏳ **%1$s** will receive your **Stars** once the post has been live for **%2$d** hours.</string>
+    <string name="SuggestionAgreementReachedAdmin3Stars">⏳ **%1$s** will receive the **Stars** once the post has been live for **%2$d** hours.</string>
+    <string name="SuggestionAgreementReachedUser4Stars">🔁 If **%1$s** removes the post before it has been live for **%2$d** hours, your **Stars** will be refunded.</string>
+    <string name="SuggestionAgreementReachedAdmin4Stars">🔁 If **%1$s** removes the post before it has been live for **%2$d** hours, **Stars** will be refunded to user.</string>
 
-    <string name="SuggestionAgreementReachedUser3TON">⏳ **%s** will receive your **TON** once the post has been live for **%d** hours.</string>
-    <string name="SuggestionAgreementReachedAdmin3TON">⏳ **%s** will receive the **TON** once the post has been live for **%d** hours.</string>
-    <string name="SuggestionAgreementReachedUser4TON">🔁 If **%s** removes the post before it has been live for **%d** hours, your **TON** will be refunded.</string>
-    <string name="SuggestionAgreementReachedAdmin4TON">🔁 If **%s** removes the post before it has been live for **%d** hours, **TON** will be refunded to user.</string>
+    <string name="SuggestionAgreementReachedUser3TON">⏳ **%1$s** will receive your **TON** once the post has been live for **%2$d** hours.</string>
+    <string name="SuggestionAgreementReachedAdmin3TON">⏳ **%1$s** will receive the **TON** once the post has been live for **%2$d** hours.</string>
+    <string name="SuggestionAgreementReachedUser4TON">🔁 If **%1$s** removes the post before it has been live for **%2$d** hours, your **TON** will be refunded.</string>
+    <string name="SuggestionAgreementReachedAdmin4TON">🔁 If **%1$s** removes the post before it has been live for **%2$d** hours, **TON** will be refunded to user.</string>
 
     <string name="SuggestionAgreementDeclinedYou">❌ **%s** rejected your message.</string>
     <string name="SuggestionAgreementDeclinedThis">❌ **%s** rejected this message.</string>
@@ -10198,11 +10225,11 @@
     <string name="StarRatingDescription">This rating reflects **%s\'s** activity\non Telegram. What affects it:</string>
     <string name="StarRatingSelfDescription">This rating reflects your activity\non Telegram. What affects it:</string>
     <string name="StarRatingTitle1">Gifts from Telegram</string>
-    <string name="StarRatingDescription1">%s 100% of the Stars spent on gifts purchased from Telegram.</string>
+    <string name="StarRatingDescription1" formatted="false">%1$s 100% of the Stars spent on gifts purchased from Telegram.</string>
     <string name="StarRatingTitle2">Gifts and Posts from Users</string>
-    <string name="StarRatingDescription2">%s 20% of the Stars spent on resold gifts, paid messages and channel posts.</string>
+    <string name="StarRatingDescription2" formatted="false">%1$s 20% of the Stars spent on resold gifts, paid messages and channel posts.</string>
     <string name="StarRatingTitle3">Refunds and Conversions</string>
-    <string name="StarRatingDescription3">%s 10x of refunded Stars and 85% of bought gifts converted to Stars.</string>
+    <string name="StarRatingDescription3" formatted="false">%1$s 10x of refunded Stars and 85% of bought gifts converted to Stars.</string>
     <string name="StarRatingButtonUnderstood">Understood</string>
     <string name="StoriesAlbum">Album</string>
     <string name="StoriesAlbumCreateNew">Create a New Album</string>
@@ -10326,8 +10353,8 @@
     <string name="GiftAuctionInfoText">Join the battle for exclusive gifts.</string>
     <string name="GiftAuctionInfo1Header_one">Top %d Bidder</string>
     <string name="GiftAuctionInfo1Header_other">Top %d Bidders</string>
-    <string name="GiftAuctionInfo1Text_one">%d gift is dropped at varying intervals to the top %d bidder by bid amount.</string>
-    <string name="GiftAuctionInfo1Text_other">%d gifts are dropped at varying intervals to the top %d bidders by bid amount.</string>
+    <string name="GiftAuctionInfo1Text_one">%1$d gift is dropped at varying intervals to the top %2$d bidder by bid amount.</string>
+    <string name="GiftAuctionInfo1Text_other">%1$d gifts are dropped at varying intervals to the top %2$d bidders by bid amount.</string>
     <string name="GiftAuctionInfo2Header">Bid Carryover</string>
     <string name="GiftAuctionInfo2Text_one">If your bid leaves the top %d, it will automatically join the next round.</string>
     <string name="GiftAuctionInfo2Text_other">If your bid leaves the top %d, it will automatically join the next round.</string>
@@ -10473,9 +10500,9 @@
     <string name="Gift2ActiveAuctionsActiveStatusOutbid">You\'ve been outbid.</string>
     <string name="Gift2ActiveAuctionsActiveStatusEarly">You\'ve placed an early bid.</string>
 
-    <string name="Gift2ActiveAuctionsActiveRound">Round %s of %s</string>
+    <string name="Gift2ActiveAuctionsActiveRound">Round %1$s of %2$s</string>
     <string name="Gift2ActiveAuctionsActiveRaiseBid">Raise Bid</string>
-    <string name="Gift2ActiveAuctionsActiveBidActive">Your bid **%s** is ranked **#%d**</string>
+    <string name="Gift2ActiveAuctionsActiveBidActive">Your bid **%1$s** is ranked **#%2$d**</string>
     <string name="Gift2ActiveAuctionsActiveBidOutbid">Your bid **%s** is outbid</string>
     <string name="Gift2AuctionsItemsBought2_one">%1$d %2$s item bought ></string>
     <string name="Gift2AuctionsItemsBought2_other">%1$d %2$s items bought ></string>
@@ -10490,7 +10517,7 @@
     <string name="Gift2AuctionsBidHasBeenPlaced">Your bid has been placed</string>
     <string name="Gift2AuctionsBidHasBeenIncreased">Your bid has been increased</string>
     <string name="Gift2AuctionsChangeRecipient">Change Recipient</string>
-    <string name="Gift2AuctionsChangeRecipient2">You’ve already placed a bid on this gift for **%s.** Do you want to raise your bid and change the recipient to **%s?**</string>
+    <string name="Gift2AuctionsChangeRecipient2">You’ve already placed a bid on this gift for **%1$s.** Do you want to raise your bid and change the recipient to **%2$s?**</string>
     <string name="Passkey">Passkeys</string>
     <string name="PasskeyDeleteTitle">Delete Passkey</string>
     <string name="PasskeyDeleteText">Once deleted, this passkey can\'t be used to log in.\n\nDon\'t forget to remove it from your password manager too.</string>
@@ -10549,7 +10576,7 @@
     <string name="GiftOfferRowValue">Value</string>
     <string name="GiftOfferRowDuration">Duration</string>
     <string name="GiftOfferPay">Pay ⭐️%s</string>
-    <string name="GiftOfferPayMulti">Pay %s and %s</string>
+    <string name="GiftOfferPayMulti">Pay %1$s and %2$s</string>
     <string name="GiftOfferPayMultiPart">⭐️%s</string>
     <string name="GiftOfferSellFor">Sell for ⭐️%s</string>
     <string name="GiftOfferAmount">⭐️ %s</string>
@@ -11695,17 +11722,17 @@
     <string name="MawCopyDonationDetails">Copy payment details</string>
     <string name="MawPreferences">MawGram settings</string>
     <string name="MawVisual">Appearance</string>
-    <string name="MawVisualInfo">Style, wallpapers, optimization</string>
+    <string name="MawVisualInfo">Style, wallpapers, chats and folders</string>
     <string name="MawCustomize">Colors and shapes</string>
     <string name="MawCustomizeInfo">Background shapes and gradients</string>
     <string name="MawMessages">Messages</string>
-    <string name="MawMessagesInfo">AyuGram, edit history and quick chats</string>
+    <string name="MawMessagesInfo">Appearance, input, media, notifications</string>
     <string name="MawTranslate">Translation</string>
     <string name="MawTranslateInfo">Service, language and whole chats</string>
     <string name="MawPrivate">Privacy</string>
     <string name="MawPrivateInfo">Ghost mode, streaming and safety</string>
     <string name="MawNetwork">Network</string>
-    <string name="MawNetworkInfo">Proxy, downloads and startup</string>
+    <string name="MawNetworkInfo">Proxy, downloads and speed</string>
     <string name="MawPlugins">Plugins</string>
     <string name="MawPluginsInfo">Python, engine and analysis</string>
     <string name="MawUpdateCheckTitle">MawGram updates</string>
@@ -11714,13 +11741,13 @@
     <string name="MawDogPlay">Play the dog sound</string>
     <string name="MawUpdateDog">Dachshund with a sausage</string>
     <string name="MawUpdates">Updates</string>
-    <string name="MawUpdatesInfo">APK versions and checks</string>
-    <string name="MawEffects">Effects</string>
-    <string name="MawEffectsInfo">Cats, sounds and live wallpapers</string>
+    <string name="MawUpdatesInfo">Updates and backups</string>
+    <string name="MawEffects">Fun</string>
+    <string name="MawEffectsInfo">Cats and interface sounds</string>
     <string name="MawMore">More</string>
     <string name="MawStyleEdit">Style, accent and glass</string>
     <string name="MawNoDialogAvatars">Hide avatars in the chat list</string>
-    <string name="MawVisualTitle">Appearance and performance</string>
+    <string name="MawVisualTitle">Appearance</string>
     <string name="MawOptimization">Optimization</string>
     <string name="MawSmartCache">Smart cache cleanup</string>
     <string name="MawCacheLimit">Disk cache limit</string>
@@ -11778,7 +11805,7 @@
     <string name="MawStudioAccentInvalid">Enter a six-digit hex color such as #7CC6E8.</string>
     <string name="MawStudioPrevious">Previous wallpaper</string>
     <string name="MawStudioNext">Next wallpaper</string>
-    <string name="MawStudioRate">Studio frame rate (fps)</string>
+    <string name="MawStudioRate">Studio frame rate · Automatic</string>
     <string name="MawEmojiSave">Add to favorite emoji</string>
     <string name="MawEmojiForget">Remove from favorite emoji</string>
     <string name="MawEmojiHelp">Favorite emoji</string>
@@ -11889,7 +11916,7 @@
     <string name="MawPrefDeletedNone">No label</string>
     <string name="MawPrefTrash">Trash</string>
     <string name="MawPrefInputEffects">Typing effects and quick chats</string>
-    <string name="MawPrefInputLive">Typing animation and live wallpapers</string>
+    <string name="MawPrefInputLive">Typing animation</string>
     <string name="MawPrefGhostMode">Ghost mode</string>
     <string name="MawPrefGhostAll">Enable all ghost mode options</string>
     <string name="MawPrefGhostRead">Hide read receipts</string>
@@ -12088,4 +12115,13 @@
     <string name="MawDeveloperAndroidInfo">This is a developer of the Android version of MawGram</string>
     <string name="MawDeveloperWindowsTitle">Windows developer</string>
     <string name="MawDeveloperWindowsInfo">This is a developer of the Windows version of MawGram</string>
+    <string name="MawStudioRateAuto">Frame rate follows the display automatically.</string>
+    <string name="MawChatListProfile">Chat list and profile</string>
+    <string name="MawGeneralOptions">General options</string>
+    <string name="MawDownloads">Downloads and speed</string>
+    <string name="MawIdentity">Phone number and ID</string>
+    <string name="MawBackupSync">Backups and sync</string>
+    <string name="MawAccentPicker">Accent color</string>
+    <string name="MawGradientPicker">Gradient color</string>
+    <string name="MawVideoWallpapers">Video wallpapers</string>
 </resources>

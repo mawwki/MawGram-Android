@@ -4608,7 +4608,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             final TLRPC.Chat chat = sendToPeer != null ? getMessagesController().getChat(sendToPeer.channel_id) : null;
             final boolean needMonoForumPeer = ChatObject.isMonoForum(chat) && ChatObject.canManageMonoForum(currentAccount, chat);
             if (needMonoForumPeer != (sendMessageParams.monoForumPeer != 0)) {
-                Log.w("DEBUG", "Warning: monoForumPeer: " + sendMessageParams.monoForumPeer);
+                if (BuildConfig.DEBUG_VERSION) Log.w("DEBUG", "Unexpected monoForumPeer");
             }
         }
 

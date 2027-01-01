@@ -68,6 +68,7 @@ import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BillingController;
@@ -250,7 +251,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         if (scrollCoordinator == null) {
             return;
         }
-        android.util.Log.d("SiblingScroll", "Stars event=" + event
+        if (BuildConfig.DEBUG_VERSION) android.util.Log.d("SiblingScroll", "Stars event=" + event
                 + " row=" + transactionsRow + " hasTransactions=" + hadTransactions
                 + " savedPosition=" + savedScrollPosition + " savedOffset=" + savedScrollOffset
                 + " savedPinned=" + savedTransactionsPinned

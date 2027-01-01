@@ -63,6 +63,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         }
         this.navigationLayout = navigationLayout;
         if (fragment.onFragmentCreate()) {
+            settleAnimations();
             fragment.setInPreviewMode(true);
             fragment.setParentLayout(navigationLayout);
             View view = fragment.performCreateView(getContext());
@@ -108,13 +109,14 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 updateOpenAnimationProgress();
                 fragment.onTransitionAnimationStart(true, false);
                 openAnimator.addUpdateListener(animation -> {
+                    if (animation != openAnimator) return;
                     openedProgress = (float) animation.getAnimatedValue();
                     updateOpenAnimationProgress();
                 });
                 openAnimator.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
-                        if (openAnimator == null) {
+                        if (animation != openAnimator) {
                             return;
                         }
                         openAnimator = null;
@@ -151,9 +153,6 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             notificationsLocker.unlock();
             return;
         }
-        if (replaceAnimation != null) {
-            replaceAnimation.cancel();
-        }
         currentFragment.onTransitionAnimationStart(true, false);
         replacingFragment = oldFragment;
         replaceAnimationInProgress = true;
@@ -166,22 +165,69 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         replaceProgress = 0f;
         setReplaceProgress(oldFragment, currentFragment, replaceProgress);
         replaceAnimation.addUpdateListener((animation, value, velocity) -> {
+            if (animation != replaceAnimation) return;
             replaceProgress = value / 1000f;
             invalidate();
         });
         replaceAnimation.addEndListener((animation, canceled, value, velocity) -> {
-            if (replaceAnimation == null) {
+            if (animation != replaceAnimation) {
                 return;
             }
             replaceAnimation = null;
-            currentFragment.onTransitionAnimationEnd(true, false);
-            setReplaceProgress(oldFragment, currentFragment, 1f);
-            replaceAnimationInProgress = false;
-            replacingFragment = null;
-            removeReplacedFragment(oldFragment);
-            notificationsLocker.unlock();
+            completeReplace(oldFragment, currentFragment);
         });
         replaceAnimation.start();
+    }
+
+    private void settleReplaceAnimation() {
+        if (replaceAnimation == null) return;
+        SpringAnimation animation = replaceAnimation;
+        BaseFragment oldFragment = replacingFragment;
+        BaseFragment fragment = currentFragment;
+        replaceAnimation = null;
+        animation.cancel();
+        completeReplace(oldFragment, fragment);
+    }
+
+    private void completeReplace(BaseFragment oldFragment, BaseFragment fragment) {
+        replaceProgress = 1f;
+        replaceAnimationInProgress = false;
+        replacingFragment = null;
+        setReplaceProgress(oldFragment, fragment, 1f);
+        removeReplacedFragment(oldFragment);
+        notificationsLocker.unlock();
+        updateOpenAnimationProgress();
+        fragment.onTransitionAnimationEnd(true, false);
+    }
+
+    private void settleAnimations() {
+        if (openAnimator != null) {
+            openAnimator.end();
+        }
+        settleReplaceAnimation();
+        cancelDrag();
+    }
+
+    private void releaseDrag() {
+        maybeStartTracking = false;
+        startedTracking = false;
+        swipeBackX = 0;
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
+    }
+
+    private void cancelDrag() {
+        // Only an acquired drag has frozen the parent's list and needs a completion.
+        final boolean wasDragging = startedTracking;
+        releaseDrag();
+        if (wasDragging && hasFragment()) {
+            isOpenned = true;
+            openedProgress = 1f;
+            updateOpenAnimationProgress();
+            openAnimationFinished(true);
+        }
     }
 
     private void removeReplacedFragment(BaseFragment fragment) {
@@ -264,6 +310,14 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         }
     }
 
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (oldw > 0 && oldh > 0 && (w != oldw || h != oldh)) {
+            settleAnimations();
+        }
+    }
+
     void setOpenProgress(float progress) {
 
     }
@@ -281,6 +335,8 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     }
 
     public void finishPreviewInernal() {
+        settleReplaceAnimation();
+        cancelOpenAnimation();
         isOpenned = false;
         if (!SharedConfig.animationsEnabled()) {
             openedProgress = 0;
@@ -294,13 +350,14 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         notificationsLocker.lock();
         openAnimator = ValueAnimator.ofFloat(openedProgress, 0);
         openAnimator.addUpdateListener(animation -> {
+            if (animation != openAnimator) return;
             openedProgress = (float) animation.getAnimatedValue();
             updateOpenAnimationProgress();
         });
         openAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (openAnimator == null) {
+                if (animation != openAnimator) {
                     return;
                 }
                 openAnimator = null;
@@ -316,6 +373,14 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         openAnimator.setDuration(250);
         openAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
         openAnimator.start();
+    }
+
+    private void cancelOpenAnimation() {
+        if (openAnimator == null) return;
+        ValueAnimator animator = openAnimator;
+        openAnimator = null;
+        animator.cancel();
+        notificationsLocker.unlock();
     }
 
     private void destroyCurrentFragment() {
@@ -357,11 +422,15 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        if (ev == null || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            cancelDrag();
+            return false;
+        }
         if (navigationLayout != null && navigationLayout.isInPreviewMode()) {
             return false;
         }
         if (hasFragment() && enabled) {
-            if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN) {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN) {
                 startedTrackingPointerId = ev.getPointerId(0);
                 maybeStartTracking = true;
                 startedTrackingX = (int) ev.getX();
@@ -369,7 +438,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 if (velocityTracker != null) {
                     velocityTracker.clear();
                 }
-            } else if (ev != null && ev.getAction() == MotionEvent.ACTION_MOVE && ev.getPointerId(0) == startedTrackingPointerId) {
+            } else if (ev.getAction() == MotionEvent.ACTION_MOVE && ev.getPointerId(0) == startedTrackingPointerId) {
                 if (velocityTracker == null) {
                     velocityTracker = VelocityTracker.obtain();
                 }
@@ -398,7 +467,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                     updateOpenAnimationProgress();
 //                    setInnerTranslationX(dx);
                 }
-            } else if (ev != null && ev.getPointerId(0) == startedTrackingPointerId && (ev.getAction() == MotionEvent.ACTION_CANCEL || ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_POINTER_UP)) {
+            } else if (ev.getPointerId(0) == startedTrackingPointerId && (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_POINTER_UP)) {
                 if (velocityTracker == null) {
                     velocityTracker = VelocityTracker.obtain();
                 }
@@ -413,15 +482,17 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                     if (!backAnimation) {
                         finishPreviewInernal();
                     } else {
+                        cancelOpenAnimation();
                         openAnimator = ValueAnimator.ofFloat(openedProgress, 1f);
                         openAnimator.addUpdateListener(animation -> {
+                            if (animation != openAnimator) return;
                             openedProgress = (float) animation.getAnimatedValue();
                             updateOpenAnimationProgress();
                         });
                         openAnimator.addListener(new AnimatorListenerAdapter() {
                             @Override
                             public void onAnimationEnd(Animator animation) {
-                                if (openAnimator == null) {
+                                if (animation != openAnimator) {
                                     return;
                                 }
                                 openAnimator = null;
@@ -433,20 +504,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                         openAnimator.start();
                     }
                 }
-                maybeStartTracking = false;
-                startedTracking = false;
-
-                if (velocityTracker != null) {
-                    velocityTracker.recycle();
-                    velocityTracker = null;
-                }
-            } else if (ev == null) {
-                maybeStartTracking = false;
-                startedTracking = false;
-                if (velocityTracker != null) {
-                    velocityTracker.recycle();
-                    velocityTracker = null;
-                }
+                releaseDrag();
             }
             return startedTracking;
         }
@@ -495,6 +553,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
 
     public void onPause() {
         isPaused = true;
+        settleAnimations();
         if (currentFragment != null) {
             currentFragment.onPause();
         }
@@ -508,11 +567,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     }
 
     public void onDestroy() {
-        if (openAnimator != null) {
-            ValueAnimator animator = openAnimator;
-            openAnimator = null;
-            animator.cancel();
-        }
+        cancelOpenAnimation();
         if (replaceAnimation != null) {
             SpringAnimation animation = replaceAnimation;
             replaceAnimation = null;

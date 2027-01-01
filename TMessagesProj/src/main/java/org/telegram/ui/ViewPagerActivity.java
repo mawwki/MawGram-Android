@@ -5,6 +5,7 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Path;
+import android.graphics.drawable.Drawable;
 import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.View;
@@ -18,7 +19,7 @@ import androidx.core.view.WindowInsetsCompat;
 import com.exteragram.messenger.config.BottomNavigationBar;
 
 import com.exteragram.messenger.maw.MawMotion;
-import com.exteragram.messenger.maw.MawTransition;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -65,6 +66,9 @@ public abstract class ViewPagerActivity extends BaseFragment {
     public View createView(Context context) {
         hasOwnBackground = true;
         contentView = createContentView(context);
+        if (contentView.getBackground() == null) {
+            contentView.setBackground(MawGlass.createNavigationBackdropDrawable(contentView));
+        }
 
         viewPager = new ViewPagerActivityPagerLayout(context);
 
@@ -204,6 +208,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
     @Override
     public void clearViews() {
         if (viewPager != null) {
+            viewPager.finishPageTransition();
             initialFragmentPosition = BottomNavigationBar.hidden() ? 0 : viewPager.getCurrentPosition();
         }
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
@@ -317,6 +322,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
 
     @Override
     public void onPause() {
+        if (viewPager != null) viewPager.finishPageTransition();
         super.onPause();
         isResumed = false;
         checkFragmentsVisibility();
@@ -381,6 +387,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
 
     @Override
     public void onFragmentDestroy() {
+        if (viewPager != null) viewPager.finishPageTransition();
         super.onFragmentDestroy();
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
             final FragmentState state = fragmentsArr.valueAt(a);
@@ -478,13 +485,6 @@ public abstract class ViewPagerActivity extends BaseFragment {
             super(context);
         }
 
-        public int getTargetPosition() {
-            if (viewPages[1] != null && nextPosition >= 0) {
-                return nextPosition;
-            }
-            return getCurrentPosition();
-        }
-
         private boolean tabletLayout;
         public void setTabletLayout(boolean tabletLayout) {
             if (this.tabletLayout == tabletLayout) return;
@@ -495,6 +495,15 @@ public abstract class ViewPagerActivity extends BaseFragment {
         private final Path clipPath = new Path();
 
         @Override
+        protected void setTransitionBackdrop(View page, boolean enabled) {
+            final ViewPagerFragmentRootLayout root = (ViewPagerFragmentRootLayout) page;
+            final View content = root.getChildAt(0);
+            // A translucent destination must composite its own wallpaper with its
+            // controls before fading in. At rest the pager already owns that backdrop.
+            root.setBackground(enabled && (content == null || !content.isOpaque()) ? root.backdrop : null);
+        }
+
+        @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
             if (!(child instanceof ViewPagerFragmentRootLayout)) {
                 return super.drawChild(canvas, child, drawingTime);
@@ -502,21 +511,6 @@ public abstract class ViewPagerActivity extends BaseFragment {
             // A restored page can still be attached while the pager is settling or rebuilding.
             // Its header and any drawing outside the page must move with its own content.
             if (child != viewPages[0] && child != viewPages[1]) return false;
-            if (viewPages[1] != null && nextPosition >= 0 && usesMaterialTransitions()) {
-                final boolean incoming = child == viewPages[1];
-                final float alpha = MawTransition.tabAlpha(getNextPositionAlpha(), incoming);
-                if (alpha <= 0f) return false;
-                int layer = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * alpha));
-                if (incoming) {
-                    float scale = MawTransition.scale(alpha);
-                    canvas.scale(scale, scale, getWidth() * .5f, getHeight() * .5f);
-                }
-                // The pager still tracks physical displacement for touch, fling and cancel.
-                canvas.translate(-child.getTranslationX(), 0);
-                boolean result = super.drawChild(canvas, child, drawingTime);
-                canvas.restoreToCount(layer);
-                return result;
-            }
             final float left = child.getX() + child.getPivotX() * (1f - child.getScaleX());
             final float right = left + child.getWidth() * child.getScaleX();
             if (right <= 0 || left >= getWidth()) return false;
@@ -564,7 +558,6 @@ public abstract class ViewPagerActivity extends BaseFragment {
         @Override
         public void onTabAnimationUpdate(boolean manual) {
             super.onTabAnimationUpdate(manual);
-            if (usesMaterialTransitions()) invalidate();
             onViewPagerTabAnimationUpdate(manual);
             checkFragmentsVisibility();
             checkSystemBarColors();
@@ -595,13 +588,11 @@ public abstract class ViewPagerActivity extends BaseFragment {
             super.setLayoutParams(params);
         }
 
-        @Override
-        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-            super.onLayout(changed, left, top, right, bottom);
-        }
     }
 
     private static class ViewPagerFragmentRootLayout extends FrameLayout {
+        private final Drawable backdrop = MawGlass.createNavigationBackdropDrawable(this);
+
         public ViewPagerFragmentRootLayout(@NonNull Context context) {
             super(context);
         }

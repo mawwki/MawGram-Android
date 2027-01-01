@@ -1273,16 +1273,16 @@ public class NotificationCenter {
             int sizeBefore = before.valueAt(i);
             int sizeAfter = after.get(key, -1);
             if (sizeAfter == -1) {
-                Log.i("ObserverDiff", "key=" + key + " REMOVED (was " + sizeBefore + ")");
+                if (BuildConfig.DEBUG_VERSION) Log.i("ObserverDiff", "key=" + key + " REMOVED (was " + sizeBefore + ")");
             } else if (sizeBefore != sizeAfter) {
-                Log.i("ObserverDiff", "key=" + key + " CHANGED: " + sizeBefore + " -> " + sizeAfter);
+                if (BuildConfig.DEBUG_VERSION) Log.i("ObserverDiff", "key=" + key + " CHANGED: " + sizeBefore + " -> " + sizeAfter);
             }
         }
         // Check keys added in after
         for (int i = 0; i < after.size(); i++) {
             int key = after.keyAt(i);
             if (before.get(key, -1) == -1) {
-                Log.i("ObserverDiff", "key=" + key + " ADDED (size=" + after.valueAt(i) + ")");
+                if (BuildConfig.DEBUG_VERSION) Log.i("ObserverDiff", "key=" + key + " ADDED (size=" + after.valueAt(i) + ")");
             }
         }
     }

@@ -35,6 +35,13 @@ public final class MawDevelopers {
         }
     }
 
+    // A personal decoration is independent of the public developer credits.
+    static int decorationForUser(long id) {
+        if (id == 1250802128L) return R.drawable.maw_update_dog;
+        Member person = forUser(id);
+        return person == null ? 0 : person.decoration;
+    }
+
     private MawDevelopers() {}
 
     // The roster is tiny. Comparing longs avoids boxing a user ID for each new list row.

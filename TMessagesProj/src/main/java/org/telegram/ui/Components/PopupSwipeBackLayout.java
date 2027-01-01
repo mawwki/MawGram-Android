@@ -23,6 +23,8 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.core.view.GestureDetectorCompat;
 
+import com.exteragram.messenger.maw.MawGlass;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.UserConfig;
@@ -147,7 +149,9 @@ public class PopupSwipeBackLayout extends FrameLayout {
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         int i = indexOfChild(child);
-        if (foregroundOnGlass) {
+        // Plugin pages share the popup's glass. Clip the outgoing page at the swipe edge
+        // so the two sets of labels never overlap through a second translucent fill.
+        if (foregroundOnGlass || MawGlass.enabled() && getParent() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) {
             final View foreground = i == 0 && transitionProgress > 0 && currentForegroundIndex > 0 && currentForegroundIndex < getChildCount() ? getChildAt(currentForegroundIndex) : null;
             if (foreground == null) {
                 return super.drawChild(canvas, child, drawingTime);

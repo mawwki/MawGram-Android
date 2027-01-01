@@ -113,7 +113,7 @@ class OtherPreferencesActivity : BasePreferencesActivity(), NotificationCenter.N
     private lateinit var supportBanner: SupportBannerCell
 
     override fun onFragmentCreate(): Boolean {
-        notificationCenter.addObserver(this, NotificationCenter.updateInterfaces)
+        notificationCenter.addWeakObserver(this, NotificationCenter.updateInterfaces)
         return super.onFragmentCreate()
     }
 

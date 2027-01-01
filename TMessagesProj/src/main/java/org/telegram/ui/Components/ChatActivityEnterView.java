@@ -2125,6 +2125,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         return !recordIsCanceled && transformToSeekbar > 0;
     }
 
+    private static final int MAW_SEND_FILL = 0xff707070;
+
     public class RecordCircle extends View {
 
         private float amplitude;
@@ -2195,8 +2197,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             cameraDrawable = getResources().getDrawable(R.drawable.input_video_pressed).mutate();
             ThemeBind.drawableColorFilter(this, cameraDrawable, Theme.key_chat_messagePanelVoicePressed, ChatActivityEnterView.this.resourcesProvider, PorterDuff.Mode.MULTIPLY);
 
-            sendDrawable = getResources().getDrawable(R.drawable.attach_send).mutate();
-            ThemeBind.drawableColorFilter(this, sendDrawable, Theme.key_chat_messagePanelVoicePressed, ChatActivityEnterView.this.resourcesProvider, PorterDuff.Mode.MULTIPLY);
+            sendDrawable = getResources().getDrawable(R.drawable.maw_send_logo).mutate();
 
             micOutline = getResources().getDrawable(R.drawable.input_mic).mutate();
             ThemeBind.drawableColorFilter(this, micOutline, Theme.key_glass_defaultIcon, ChatActivityEnterView.this.resourcesProvider, PorterDuff.Mode.MULTIPLY);
@@ -2438,12 +2439,6 @@ public class ChatActivityEnterView extends FrameLayout implements
                 circleAlpha *= (1f - (slideToCancelProgress - 0.7f) / 0.3f);
             }
 
-            if (progressToSeekbarStep3 > 0) {
-                paint.setColor(ColorUtils.blendARGB(getThemedColor(Theme.key_chat_messagePanelVoiceBackground), getThemedColor(Theme.key_chat_recordedVoiceBackground), progressToSeekbarStep3));
-            } else {
-                paint.setColor(getThemedColor(Theme.key_chat_messagePanelVoiceBackground));
-            }
-
             Drawable drawable;
             Drawable replaceDrawable = null;
             checkDrawables();
@@ -2456,7 +2451,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     replaceDrawable = isInVideoMode() ? cameraDrawable : micDrawable;
                 }
                 drawable = sendDrawable;
-                sendRect.set(cx - drawable.getIntrinsicWidth() / 2, cy - drawable.getIntrinsicHeight() / 2, cx + drawable.getIntrinsicWidth() / 2, cy + drawable.getIntrinsicHeight() / 2);
+                sendRect.set(cx - dp(27), cy - dp(27), cx + dp(27), cy + dp(27));
                 if (replaceDrawable != null) {
                     replaceDrawable.setBounds(cx - replaceDrawable.getIntrinsicWidth() / 2, cy - replaceDrawable.getIntrinsicHeight() / 2, cx + replaceDrawable.getIntrinsicWidth() / 2, cy + replaceDrawable.getIntrinsicHeight() / 2);
                 }
@@ -2464,7 +2459,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                 drawable = isInVideoMode() ? cameraDrawable : micDrawable;
                 sendRect.set(cx - dp(12), cy - dp(12), cx + dp(12), cy + dp(12));
             }
-            drawable.setBounds(sendRect);
+            setRecordIconBounds(drawable, cx, cy);
+
+            // The waves and circle follow the same progress as the mic-to-send crossfade.
+            updateColors();
+            if (progressToSeekbarStep3 > 0) {
+                paint.setColor(ColorUtils.blendARGB(paint.getColor(), getThemedColor(Theme.key_chat_recordedVoiceBackground), progressToSeekbarStep3));
+            }
 
             if (incIdle) {
                 idleProgress += 0.01f;
@@ -2601,7 +2602,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     replaceDrawable = isInVideoMode() ? cameraDrawable : micDrawable;
                 }
                 drawable = sendDrawable;
-                sendRect.set(cx - drawable.getIntrinsicWidth() / 2, cy - drawable.getIntrinsicHeight() / 2, cx + drawable.getIntrinsicWidth() / 2, cy + drawable.getIntrinsicHeight() / 2);
+                sendRect.set(cx - dp(27), cy - dp(27), cx + dp(27), cy + dp(27));
                 if (replaceDrawable != null) {
                     replaceDrawable.setBounds(cx - replaceDrawable.getIntrinsicWidth() / 2, cy - replaceDrawable.getIntrinsicHeight() / 2, cx + replaceDrawable.getIntrinsicWidth() / 2, cy + replaceDrawable.getIntrinsicHeight() / 2);
                 }
@@ -2609,13 +2610,20 @@ public class ChatActivityEnterView extends FrameLayout implements
                 drawable = isInVideoMode() ? cameraDrawable : micDrawable;
                 sendRect.set(cx - dp(12), cy - dp(12), cx + dp(12), cy + dp(12));
             }
-            drawable.setBounds(sendRect);
+            setRecordIconBounds(drawable, cx, cy);
             drawIconInternal(canvas, drawable, replaceDrawable, progressToSendButton, (int) (255 * alpha));
+        }
+
+        private void setRecordIconBounds(Drawable icon, int cx, int cy) {
+            // The accessibility target is independent of the 22dp mark and 24dp mic/video icons.
+            final int size = icon == sendDrawable ? icon.getIntrinsicWidth() : 2 * dp(12);
+            final int left = cx - size / 2, top = cy - size / 2;
+            icon.setBounds(left, top, left + size, top + size);
         }
 
         private void drawIconInternal(Canvas canvas, Drawable drawable, Drawable replaceDrawable, float progressToSendButton, int alpha) {
             checkDrawables();
-            if (progressToSendButton == 0 || progressToSendButton == 1 || replaceDrawable == null) {
+            if (progressToSendButton == 1 || replaceDrawable == null) {
                 if (canceledByGesture && slideToCancelProgress == 1f) {
                     View v = audioVideoSendButton;
                     v.setAlpha(1f);
@@ -2658,10 +2666,16 @@ public class ChatActivityEnterView extends FrameLayout implements
             return progressToSeekbarStep3;
         }
 
+        public int getCircleColor() {
+            int voice = getThemedColor(Theme.key_chat_messagePanelVoiceBackground);
+            return isSendButtonVisible() ? ColorUtils.blendARGB(voice, MAW_SEND_FILL, progressToSendButton) : voice;
+        }
+
         public void updateColors() {
-            paint.setColor(getThemedColor(Theme.key_chat_messagePanelVoiceBackground));
-            tinyWaveDrawable.paint.setColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_messagePanelVoiceBackground), (int) (255 * WaveDrawable.CIRCLE_ALPHA_2)));
-            bigWaveDrawable.paint.setColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_messagePanelVoiceBackground), (int) (255 * WaveDrawable.CIRCLE_ALPHA_1)));
+            int color = getCircleColor();
+            paint.setColor(color);
+            tinyWaveDrawable.paint.setColor(ColorUtils.setAlphaComponent(color, (int) (255 * WaveDrawable.CIRCLE_ALPHA_2)));
+            bigWaveDrawable.paint.setColor(ColorUtils.setAlphaComponent(color, (int) (255 * WaveDrawable.CIRCLE_ALPHA_1)));
 
             paintAlpha = paint.getAlpha();
         }
@@ -3140,7 +3154,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         sendOutlineView.setImageResource(R.drawable.send_outline);
         sendOutlineView.setScaleType(ImageView.ScaleType.CENTER);
         sendOutlineView.setVisibility(View.GONE);
-        ThemeBind.colorFilter(sendOutlineView, Theme.key_telegram_color, resourcesProvider, PorterDuff.Mode.SRC_IN);
+        updateSendOutlineColor();
         textFieldContainer.addView(sendOutlineView, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT));
 
         sendButtonContainer = new FrameLayout(context) {
@@ -3478,7 +3492,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     }
 
                     final float r = dpf2(20);
-                    paint.setColor(getThemedColor(Theme.key_chat_messagePanelSend));
+                    final int color = getThemedColor(Theme.key_chat_messagePanelSend);
                     final float size = dpf2(40);
                     float top = (getMeasuredHeight() - size) / 2f;
                     float bottom = top + size;
@@ -3490,10 +3504,12 @@ public class ChatActivityEnterView extends FrameLayout implements
 
                     canvas.save();
                     canvas.scale(s, s, backgroundRect.centerX(), backgroundRect.centerY());
-                    canvas.drawRoundRect(backgroundRect, r, r, paint);
-                    if (MawGlass.enabled() && MawGlass.volumeShadingApplies(paint.getColor(), Theme.isCurrentThemeDark())) {
-                        // Raised glass mic button: glossy top, shaded bottom and a specular top edge
-                        MawGlass.paintVolumeShading(canvas, backgroundRect, r, Theme.isCurrentThemeDark(), 0.9f);
+                    if (MawGlass.enabled()) {
+                        // The composer underneath already supplies the blurred backdrop.
+                        MawGlass.paintGlassPanel(canvas, null, backgroundRect, r, -1f, color, true, MawGlass.isDarkTheme(resourcesProvider));
+                    } else {
+                        paint.setColor(color);
+                        canvas.drawRoundRect(backgroundRect, r, r, paint);
                     }
                     canvas.restore();
                 }
@@ -3723,7 +3739,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
         });
 
-        sendButton = new SendButton(context, isInScheduleMode() ? R.drawable.input_schedule : R.drawable.send_extera_24, resourcesProvider, true) {
+        sendButton = new SendButton(context, isInScheduleMode() ? R.drawable.input_schedule : R.drawable.maw_send_logo, resourcesProvider, true) {
             @Override
             public boolean isInScheduleMode() {
                 return ChatActivityEnterView.this.isInScheduleMode();
@@ -7411,6 +7427,12 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
     }
 
+    private int getAudioVideoIconColor() {
+        if (audioVideoButtonContainerForbidden) return getThemedColor(Theme.key_glass_defaultIcon);
+        if (MawGlass.enabled()) return getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
+        return Theme.isCurrentThemeMonet(resourcesProvider) ? getThemedColor(Theme.key_chats_actionIcon) : Color.WHITE;
+    }
+
     public void updateRecordButton(TLRPC.Chat chat, TLRPC.UserFull userFull) {
         emojiButtonRestricted = false;
         stickersEnabled = true;
@@ -7439,7 +7461,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         audioVideoButtonContainer.setAlpha(audioVideoButtonContainerForbidden ? 0.5f : 1.0f);
         audioVideoButtonContainer.invalidate();
-        var color = audioVideoButtonContainerForbidden ? getThemedColor(Theme.key_glass_defaultIcon) : Theme.isCurrentThemeMonet(resourcesProvider) ? getThemedColor(Theme.key_chats_actionIcon) : Color.WHITE;
+        int color = getAudioVideoIconColor();
         updateAudioVideoOutlineColors(color);
         audioVideoSendButton.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
         audioVideoSendButton.invalidate();
@@ -9035,12 +9057,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             final String caption = messageEditText == null ? null : messageEditText.getCaption();
             boolean showBotButton = caption != null && (getSendButtonInternal().getVisibility() == VISIBLE || expandStickersButton != null && expandStickersButton.getVisibility() == VISIBLE);
             boolean showSendButton = caption == null && (cancelBotButton.getVisibility() == VISIBLE || expandStickersButton != null && expandStickersButton.getVisibility() == VISIBLE);
-            int color;
-            if (slowModeTimer == Integer.MAX_VALUE && !isSlowModeIgnored()) {
-                color = getThemedColor(Theme.key_glass_defaultIcon);
-            } else {
-                color = getThemedColor(Theme.key_chat_messagePanelSend);
-            }
+            int color = getSendSelectorColor();
             boolean captionNearAttach = isCaptionNearAttach();
             // a recording (paused too) has its own panel in the input: the attach button is neither in it nor over it
             final boolean recordShown = recordInterfaceState != 0 || audioToSend != null || videoToSendMessageObject != null;
@@ -11347,7 +11364,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (botKeyboardView != null) {
             botKeyboardView.updateColors();
         }
-        int audioVideoColor = audioVideoButtonContainerForbidden ? getThemedColor(Theme.key_glass_defaultIcon) : Theme.isCurrentThemeMonet(resourcesProvider) ? getThemedColor(Theme.key_chats_actionIcon) : Color.WHITE;
+        int audioVideoColor = getAudioVideoIconColor();
         updateAudioVideoOutlineColors(audioVideoColor);
         if (emojiButton != null && audioVideoSendButton != null) {
             emojiButton.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_glass_defaultIcon), PorterDuff.Mode.SRC_IN));
@@ -11365,7 +11382,16 @@ public class ChatActivityEnterView extends FrameLayout implements
                 deleteRichDraftButton.setBackground(Theme.createInsetRoundRectDrawable(selectorColor, dp(19), dp(1), dp(3)));
             }
         }
-        sendOutlineView.setColorFilter(getThemedColor(Theme.key_telegram_color), PorterDuff.Mode.SRC_IN);
+        updateSendOutlineColor();
+    }
+
+    private int getSendSelectorColor() {
+        if (sendButton.resId == R.drawable.maw_send_logo) return MAW_SEND_FILL;
+        return slowModeTimer == Integer.MAX_VALUE && !isSlowModeIgnored() ? getThemedColor(Theme.key_glass_defaultIcon) : sendButton.getFillColor();
+    }
+
+    private void updateSendOutlineColor() {
+        sendOutlineView.setColorFilter(isInScheduleMode() ? getThemedColor(Theme.key_telegram_color) : MAW_SEND_FILL, PorterDuff.Mode.SRC_IN);
     }
 
     private int lastDoneCheckColor, lastAudioVideoColor, lastEmojiSelectorColor;
@@ -11376,6 +11402,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         colors.add(Theme.key_chat_messagePanelBackground);
         colors.add(Theme.key_chat_messagePanelVoiceDelete);
         colors.add(Theme.key_text_RedRegular);
+        colors.add(Theme.key_windowBackgroundWhiteBlackText);
         colors.add(Theme.key_windowBackgroundWhiteGrayText);
         colors.add(Theme.key_chat_messagePanelVoicePressed);
         colors.add(Theme.key_chat_emojiPanelNewTrending);
@@ -11399,7 +11426,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 stickersArrow.setColor(getThemedColor(Theme.key_glass_defaultIcon));
             }
             if (sendButton != null && sendButtonBackgroundColor != 0 && sendButton.getBackground() != null) {
-                final int color = slowModeTimer == Integer.MAX_VALUE && !isSlowModeIgnored() ? getThemedColor(Theme.key_glass_defaultIcon) : getThemedColor(Theme.key_chat_messagePanelSend);
+                final int color = getSendSelectorColor();
                 if (color != sendButtonBackgroundColor) {
                     sendButtonBackgroundColor = color;
                     Theme.setSelectorDrawableColor(sendButton.getBackground(), Color.argb(24, Color.red(color), Color.green(color), Color.blue(color)), true);
@@ -16232,6 +16259,12 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
 
         private int circleWidth = -1, circleHeight = -1;
+        private static final int MAW_SEND_DIAMETER = 44;
+
+        private boolean isMawSendButton() {
+            return isNewDesignSendButton && resId == R.drawable.maw_send_logo;
+        }
+
         public void setCircleSize(int size) {
             this.circleWidth = size;
             this.circleHeight = size;
@@ -16245,17 +16278,22 @@ public class ChatActivityEnterView extends FrameLayout implements
         public int getCircleWidth() {
             if (circleWidth >= 0)
                 return circleWidth;
-            return getMeasuredHeight() - dp(8);
+            return isMawSendButton() ? dp(MAW_SEND_DIAMETER) : getMeasuredHeight() - dp(8);
         }
 
         public int getCircleHeight() {
             if (circleHeight >= 0)
                 return circleHeight;
-            return getMeasuredHeight() - dp(8);
+            return isMawSendButton() ? dp(MAW_SEND_DIAMETER) : getMeasuredHeight() - dp(8);
         }
 
         @Override
         public void getBounds(RectF bounds) {
+            if (isMawSendButton()) {
+                checkBackgroundRect();
+                bounds.set(backgroundRect);
+                return;
+            }
             final float w = getCircleWidth();
             final float h = getCircleHeight();
             final float right = getMeasuredWidth() - dp(4) - circlePadX;
@@ -16280,8 +16318,14 @@ public class ChatActivityEnterView extends FrameLayout implements
                 final float openProgress = open.get();
                 final float priceProgress = animatedPriceVisible.get();
 
+                final float w = lerp(getCircleWidth(), dp(isNewDesignSendButton ? (10 + 10) : (11 + 11)) + priceText.getCurrentWidth(), priceProgress) * openProgress;
                 final float right, cy, h;
-                if (newCounterPos) {
+                if (isMawSendButton()) {
+                    checkBackgroundRect();
+                    right = backgroundRect.centerX() + w / 2f;
+                    cy = backgroundRect.centerY();
+                    h = backgroundRect.height() * openProgress;
+                } else if (newCounterPos) {
                     right = lerp(getMeasuredWidth() - getMeasuredHeight() / 2.0f, getMeasuredWidth() - dp(4), openProgress) - circlePadX;
                     h = getCircleHeight() * openProgress;
                     cy = getMeasuredHeight() - circlePadY - dp(4) - h / 2f;
@@ -16296,8 +16340,6 @@ public class ChatActivityEnterView extends FrameLayout implements
                             priceProgress);
                     h = lerp(getCircleHeight(), dp(32), priceProgress) * openProgress;
                 }
-                final float w = lerp(getCircleWidth(), dp(isNewDesignSendButton ? (10 + 10) : (11 + 11)) + priceText.getCurrentWidth(), priceProgress) * openProgress;
-
                 if (openProgress > 0 && w > 0 && h > 0) {
                     AndroidUtilities.rectTmp.set(right - w, cy - h / 2f, right, cy + h / 2f);
                     AndroidUtilities.rectTmp.inset(-dp(4), -dp(4));
@@ -16379,7 +16421,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
 
         public int getFillColor() {
-            return Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider);
+            return resId == R.drawable.maw_send_logo ? MAW_SEND_FILL : Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider);
         }
 
         public final AnimatedFloat open = new AnimatedFloat(this, 0, 420, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -16423,7 +16465,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             updateColors();
             checkBackgroundRect();
             if (isNewDesignSendButton) {
-                canvas.drawRoundRect(backgroundRect, dp(RADIUS), dp(RADIUS), backgroundPaint);
+                final float radius = backgroundRect.height() / 2f;
+                canvas.drawRoundRect(backgroundRect, radius, radius, backgroundPaint);
             }
 
             final boolean inactive = isInactive();
@@ -16431,8 +16474,11 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             int x, y;
             if (isNewDesignSendButton) {
-                x = Math.round(backgroundRect.right - backgroundRect.height() / 2f - drawable.getIntrinsicWidth() / 2f);
-                y = Math.round(backgroundRect.top + backgroundRect.height() / 2f - drawable.getIntrinsicHeight() / 2f);
+                // The 100dp view also accommodates prices. Center the normalized 22dp
+                // mark on the painted circle, including during the transition to a pill.
+                float cx = isMawSendButton() ? backgroundRect.centerX() : backgroundRect.right - backgroundRect.height() / 2f;
+                x = Math.round(cx - drawable.getIntrinsicWidth() / 2f);
+                y = Math.round(backgroundRect.centerY() - drawable.getIntrinsicHeight() / 2f);
             } else {
                 x = getMeasuredWidth() - getMeasuredHeight() / 2 - drawable.getIntrinsicWidth() / 2;
                 y = (getMeasuredHeight() - drawable.getIntrinsicHeight()) / 2;
@@ -16452,17 +16498,25 @@ public class ChatActivityEnterView extends FrameLayout implements
             final float appear = this.appear.set(1);
             if (openProgress < 1) {
                 canvas.save();
-                canvas.translate(-dp(24) * (1f - appear), dp(24) * (1f - appear));
+                if (resId != R.drawable.maw_send_logo) {
+                    canvas.translate(-dp(24) * (1f - appear), dp(24) * (1f - appear));
+                }
                 final float s = lerp(0.35f, 1.0f, appear);
                 canvas.scale(s, s, x + drawable.getIntrinsicWidth() / 2f, y + drawable.getIntrinsicHeight() / 2f);
-                canvas.rotate(60 * (1f - appear), x + drawable.getIntrinsicWidth() / 2f, y + drawable.getIntrinsicHeight() / 2f);
+                if (resId != R.drawable.maw_send_logo) {
+                    canvas.rotate(60 * (1f - appear), x + drawable.getIntrinsicWidth() / 2f, y + drawable.getIntrinsicHeight() / 2f);
+                }
                 drawable.setBounds(x, y, x + drawable.getIntrinsicWidth(), y + drawable.getIntrinsicHeight());
-                drawable.setAlpha((int) (0xFF * (1.0f - priceProgress)));
+                final int iconOpacity = inactive && resId == R.drawable.maw_send_logo ? 0xB4 : 0xFF;
+                drawable.setAlpha((int) (iconOpacity * (1.0f - priceProgress)));
                 drawable.draw(canvas);
                 canvas.restore();
             }
             final float cy, h;
-            if (newCounterPos) {
+            if (isMawSendButton()) {
+                h = lerp(getCircleHeight(), dp(32), priceProgress) * openProgress;
+                cy = backgroundRect.centerY();
+            } else if (newCounterPos) {
                 h = getCircleHeight() * openProgress;
                 cy = getMeasuredHeight() - circlePadY - dp(4) - h / 2f;
             } else {
@@ -16683,8 +16737,13 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (getAlpha() <= 0f) { // for accessibility
                 return false;
             }
-            if (event.getAction() == MotionEvent.ACTION_DOWN && (event.getX() < getWidth() - width() || event.getY() < getHeight() - height())) {
-                return false;
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                if (isMawSendButton()) {
+                    checkBackgroundRect();
+                    if (!backgroundRect.contains(event.getX(), event.getY())) return false;
+                } else if (event.getX() < getWidth() - width() || event.getY() < getHeight() - height()) {
+                    return false;
+                }
             }
             return super.onTouchEvent(event);
         }
@@ -16693,23 +16752,34 @@ public class ChatActivityEnterView extends FrameLayout implements
         private int countColor;
 
         public void updateColors() {
-            int color = isNewDesignSendButton ? Theme.isCurrentThemeMonet(resourcesProvider) ? Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider) : Color.WHITE : Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider);
+            boolean branded = resId == R.drawable.maw_send_logo;
+            boolean monet = !branded && Theme.isCurrentThemeMonet(resourcesProvider);
+            int color = Color.WHITE;
+            if (!branded && !isNewDesignSendButton) {
+                color = Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider);
+            } else if (monet) {
+                color = Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider);
+            }
             int c = Theme.getColor(Theme.key_glass_defaultIcon, resourcesProvider);
             int inverseColor = Theme.getColor(Theme.key_chat_messagePanelVoicePressed, resourcesProvider);
             if (color != drawableColor || c != inactiveDrawableColor || inverseColor != drawableInverseColor) {
                 drawableColor = color;
                 inactiveDrawableColor = c;
                 drawableInverseColor = inverseColor;
-                drawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
                 priceText.setTextColor(isNewDesignSendButton ? color : 0xFFFFFFFF);
-                inactiveDrawable.setColorFilter(new PorterDuffColorFilter(Color.argb(0xb4, Color.red(c), Color.green(c), Color.blue(c)), PorterDuff.Mode.SRC_IN));
-                drawableInverse.setColorFilter(new PorterDuffColorFilter(inverseColor, PorterDuff.Mode.SRC_IN));
+                if (!branded) {
+                    drawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
+                    inactiveDrawable.setColorFilter(new PorterDuffColorFilter(Color.argb(0xb4, Color.red(c), Color.green(c), Color.blue(c)), PorterDuff.Mode.SRC_IN));
+                    drawableInverse.setColorFilter(new PorterDuffColorFilter(inverseColor, PorterDuff.Mode.SRC_IN));
+                }
             }
-            int countTextColor = Theme.isCurrentThemeMonet(resourcesProvider) ? Theme.getColor(Theme.key_chat_messagePanelBackground, resourcesProvider) : 0xFFFFFFFF;
+            int countTextColor = monet ? Theme.getColor(Theme.key_chat_messagePanelBackground, resourcesProvider) : Color.WHITE;
             if (countTextColor != countColor) {
                 count.setTextColor(countColor = countTextColor);
             }
-            if (isNewDesignSendButton) {
+            if (branded) {
+                backgroundPaint.setColor(MAW_SEND_FILL);
+            } else if (isNewDesignSendButton) {
                 backgroundPaint.setColor(Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider));
             } else if (shouldDrawBackground()) {
                 backgroundPaint.setColor(getFillColor());
@@ -16774,10 +16844,9 @@ public class ChatActivityEnterView extends FrameLayout implements
         /* * */
 
         private final RectF backgroundRect = new RectF();
-        private static final int RADIUS = 20;
 
         private void checkBackgroundRect() {
-            final float height = dpf2(40);
+            final float height = dpf2(isMawSendButton() ? MAW_SEND_DIAMETER : 40);
             final float width = lerp(
                 Math.max(height, dpf2(10 + 10) + priceText.getCurrentWidth()),
                 height, sameWidthFactor);

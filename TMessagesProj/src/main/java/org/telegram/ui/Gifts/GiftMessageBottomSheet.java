@@ -147,7 +147,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
                     ((MotionBackgroundDrawable) drawable).setFastRenderAllowed();
                 }
 
-                final GlassSource source = wallpaperBitmapProvider.updateSourceFromBackgroundViewDrawable(drawable);
+                final GlassSource source = wallpaperBitmapProvider.updateSourceFromBackgroundViewDrawable(drawable, this);
                 navbarContentSourceWallpaper.setSource(source);
             }
         };

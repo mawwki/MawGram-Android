@@ -170,7 +170,17 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     }
 
     private int externalPaddingTop;
+    private int externalPaddingBottom;
     private int overscanTop, overscanBottom;
+
+    /** Content clearance is independent of the extra pixels captured under the host's glass. */
+    public void setPaddingBottom(int paddingBottom) {
+        paddingBottom = Math.max(0, paddingBottom);
+        if (externalPaddingBottom != paddingBottom) {
+            externalPaddingBottom = paddingBottom;
+            updatePagesPadding();
+        }
+    }
 
     public void setPaddingTop(int paddingTop) {
         if (externalPaddingTop != paddingTop) {
@@ -645,7 +655,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 lp.bottomMargin = -parent.overscanBottom;
                 listView.setLayoutParams(lp);
             }
-            listView.setPadding(dp(9), parent.overscanTop + parent.externalPaddingTop, dp(9), parent.overscanBottom + dp(30 + 56));
+            listView.setPadding(dp(9), parent.overscanTop + parent.externalPaddingTop, dp(9), parent.overscanBottom + dp(30 + 56) + parent.externalPaddingBottom);
         }
 
         /** The top of the first row in this page: the collection tabs ride on it. */

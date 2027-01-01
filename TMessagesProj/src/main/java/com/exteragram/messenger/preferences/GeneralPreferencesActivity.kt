@@ -45,7 +45,10 @@ import org.telegram.ui.RestrictedLanguagesSelectActivity
 import java.util.ArrayList
 import java.util.regex.Pattern
 
-class GeneralPreferencesActivity : BasePreferencesActivity() {
+class GeneralPreferencesActivity(private val section: Section = Section.ALL) : BasePreferencesActivity() {
+
+    enum class Section { ALL, TRANSLATION, APPEARANCE, NETWORK, PRIVACY, OTHER }
+    private fun includes(value: Section) = section == Section.ALL || section == value
 
     enum class GeneralItem {
         SHOW_TRANSLATE_BUTTON,
@@ -78,6 +81,22 @@ class GeneralPreferencesActivity : BasePreferencesActivity() {
     private val fiveMinutesAgo by lazy { ConnectionsManager.getInstance(currentAccount).currentTime - 60 * 5 }
 
     companion object {
+        @JvmStatic fun forItem(itemId: Int): GeneralPreferencesActivity {
+            val item = GeneralItem.entries.firstOrNull { it.id == itemId }
+            val section = when (item) {
+                GeneralItem.SHOW_TRANSLATE_BUTTON, GeneralItem.SHOW_TRANSLATE_CHAT_BUTTON,
+                GeneralItem.TRANSLATION_PROVIDERS, GeneralItem.TRANSLATION_TARGET_LANGUAGE,
+                GeneralItem.DO_NOT_TRANSLATE_LANGUAGES -> Section.TRANSLATION
+                GeneralItem.DOWNLOAD_SPEED_BOOST, GeneralItem.UPLOAD_SPEED_BOOST,
+                GeneralItem.CUSTOM_SAVE_PATH -> Section.NETWORK
+                GeneralItem.HIDE_PHONE_NUMBER, GeneralItem.SHOW_ID_AND_DC -> Section.PRIVACY
+                GeneralItem.DISABLE_NUMBER_ROUNDING, GeneralItem.FORMAT_TIME_WITH_SECONDS,
+                GeneralItem.RELATIVE_LAST_SEEN, GeneralItem.DEFAULT_PROFILE_TAB, GeneralItem.HIDE_ARCHIVE_FOLDER,
+                GeneralItem.ARCHIVE_ON_PULL, GeneralItem.DISABLE_UNARCHIVE_SWIPE -> Section.APPEARANCE
+                else -> Section.OTHER
+            }
+            return GeneralPreferencesActivity(section)
+        }
         private val SAVE_PATH_PATTERN = Pattern.compile("^(?!\\.{1,2}$)[A-Za-z0-9._ -]{1,255}$")
     }
 
@@ -95,54 +114,67 @@ class GeneralPreferencesActivity : BasePreferencesActivity() {
         translationProviders = TranslationProviders.names()
     }
 
-    override fun getTitle(): String = getString(R.string.General)
+    override fun getTitle(): String = getString(when (section) {
+        Section.TRANSLATION -> R.string.MawTranslate
+        Section.APPEARANCE -> R.string.MawChatListProfile
+        Section.NETWORK -> R.string.MawDownloads
+        Section.PRIVACY -> R.string.MawIdentity
+        else -> R.string.General
+    })
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        items.add(UItem.asHeader(getString(R.string.TranslateMessages)))
-        items.add(uCheck(GeneralItem.SHOW_TRANSLATE_BUTTON, getString(R.string.ShowTranslateButton), contextTranslateValue, linkAlias = "showTranslateButton"))
-        items.add(uCheck(GeneralItem.SHOW_TRANSLATE_CHAT_BUTTON, getString(R.string.ShowTranslateChatButton), chatTranslateValue, checkBoxIcon = if (isChatTranslateLocked) R.drawable.permission_locked else 0, linkAlias = "showTranslateChatButton"))
-        items.add(uButton(GeneralItem.TRANSLATION_PROVIDERS, getString(R.string.TranslationProvider), value = translationProviders[translationProvider], linkAlias = "translationProvider"))
-        items.add(uButton(GeneralItem.TRANSLATION_TARGET_LANGUAGE, getString(R.string.TranslationTarget), value = getCurrentLangName(), linkAlias = "translationTargetLanguage"))
-        items.add(uButton(GeneralItem.DO_NOT_TRANSLATE_LANGUAGES, getString(R.string.DoNotTranslate), value = doNotTranslateValue, linkAlias = "doNotTranslateLanguages"))
-        items.add(UItem.asShadow(getString(R.string.TranslateMessagesInfo1)))
+        if (includes(Section.TRANSLATION)) {
+            items.add(UItem.asHeader(getString(R.string.TranslateMessages)))
+            items.add(uCheck(GeneralItem.SHOW_TRANSLATE_BUTTON, getString(R.string.ShowTranslateButton), contextTranslateValue, linkAlias = "showTranslateButton"))
+            items.add(uCheck(GeneralItem.SHOW_TRANSLATE_CHAT_BUTTON, getString(R.string.ShowTranslateChatButton), chatTranslateValue, checkBoxIcon = if (isChatTranslateLocked) R.drawable.permission_locked else 0, linkAlias = "showTranslateChatButton"))
+            items.add(uButton(GeneralItem.TRANSLATION_PROVIDERS, getString(R.string.TranslationProvider), value = translationProviders[translationProvider], linkAlias = "translationProvider"))
+            items.add(uButton(GeneralItem.TRANSLATION_TARGET_LANGUAGE, getString(R.string.TranslationTarget), value = getCurrentLangName(), linkAlias = "translationTargetLanguage"))
+            items.add(uButton(GeneralItem.DO_NOT_TRANSLATE_LANGUAGES, getString(R.string.DoNotTranslate), value = doNotTranslateValue, linkAlias = "doNotTranslateLanguages"))
+            items.add(UItem.asShadow(getString(R.string.TranslateMessagesInfo1)))
+        }
+        if (includes(Section.APPEARANCE)) {
+            items.add(uCheck(GeneralItem.DISABLE_NUMBER_ROUNDING, getString(R.string.DisableNumberRounding), disableNumberRounding, "1.23K -> 1,234", linkAlias = "disableNumberRounding", multiline = false))
+            items.add(uCheck(GeneralItem.FORMAT_TIME_WITH_SECONDS, getString(R.string.FormatTimeWithSeconds), formatTimeWithSeconds, "12:34 -> 12:34:56", linkAlias = "formatTimeWithSeconds", multiline = false))
+            items.add(UItem.asHeader(getString(R.string.MainTabsProfile)))
+            items.add(uCheck(GeneralItem.RELATIVE_LAST_SEEN, getString(R.string.RelativeLastSeen), relativeLastSeen, LocaleController.formatDateOnline(fiveMinutesAgo.toLong(), null, BooleanArray(1)), linkAlias = "relativeLastSeen", multiline = false))
+            items.add(uButton(GeneralItem.DEFAULT_PROFILE_TAB, getString(R.string.DefaultProfileTab), value = profileTabs[defaultProfileTab.ordinal], linkAlias = "defaultProfileTab"))
+            items.add(UItem.asHeader(getString(R.string.ArchivedChats)))
+            items.add(uCheck(GeneralItem.HIDE_ARCHIVE_FOLDER, getString(R.string.HideArchiveFolder), hideArchiveFolder, linkAlias = "hideArchiveFolder"))
+            items.addIf(!hideArchiveFolder, uCheck(GeneralItem.ARCHIVE_ON_PULL, getString(R.string.ArchiveOnPull), archiveOnPull, linkAlias = "archiveOnPull"))
+            items.add(uCheck(GeneralItem.DISABLE_UNARCHIVE_SWIPE, getString(R.string.DisableUnarchiveSwipe), disableUnarchiveSwipe, linkAlias = "disableUnarchiveSwipe"))
+            items.add(UItem.asShadow(getString(R.string.DisableUnarchiveSwipeInfo)))
+        }
+        if (includes(Section.NETWORK)) {
+            items.add(UItem.asHeader(getString(R.string.DownloadSpeedBoost)))
+            items.add(UItem.asSlideView(
+                GeneralItem.DOWNLOAD_SPEED_BOOST.id,
+                arrayOf(
+                    getString(R.string.BlurOff),
+                    getString(R.string.SpeedFast),
+                    getString(R.string.Ultra)
+                ),
+                downloadSpeedBoost
+            ) { downloadSpeedBoost = it }.setLinkAlias("downloadSpeedBoost", this))
+            items.add(uCheck(GeneralItem.UPLOAD_SPEED_BOOST, getString(R.string.UploadSpeedBoost), uploadSpeedBoost, linkAlias = "uploadSpeedBoost"))
+            items.add(UItem.asShadow(getString(R.string.SpeedBoostInfo)))
 
-        items.add(UItem.asHeader(getString(R.string.General)))
-        items.add(uCheck(GeneralItem.DISABLE_NUMBER_ROUNDING, getString(R.string.DisableNumberRounding), disableNumberRounding, "1.23K -> 1,234", linkAlias = "disableNumberRounding", multiline = false))
-        items.add(uCheck(GeneralItem.FORMAT_TIME_WITH_SECONDS, getString(R.string.FormatTimeWithSeconds), formatTimeWithSeconds, "12:34 -> 12:34:56", linkAlias = "formatTimeWithSeconds", multiline = false))
-        items.add(uCheck(GeneralItem.IN_APP_VIBRATION, getString(R.string.InAppVibration), inAppVibration, linkAlias = "inAppVibration"))
-        items.add(uCheck(GeneralItem.DISABLE_NOTIFICATION_DELAY, getString(R.string.DisableNotificationDelay), disableNotificationDelay, linkAlias = "disableNotificationDelay"))
-        items.add(uCheck(GeneralItem.FILTER_ZALGO, getString(R.string.FilterZalgo), filterZalgo, linkAlias = "filterZalgo"))
-        items.add(UItem.asShadow(LocaleController.formatString(R.string.FilterZalgoInfo, ZalgoFilter.filter("Z̷͍͌ā̸̜l̸̞̂g̷͍̝o̶̩̓"))))
-
-        items.add(UItem.asHeader(getString(R.string.DownloadSpeedBoost)))
-        items.add(UItem.asSlideView(
-            GeneralItem.DOWNLOAD_SPEED_BOOST.id,
-            arrayOf(
-                getString(R.string.BlurOff),
-                getString(R.string.SpeedFast),
-                getString(R.string.Ultra)
-            ),
-            downloadSpeedBoost
-        ) { downloadSpeedBoost = it }.setLinkAlias("downloadSpeedBoost", this))
-        items.add(uCheck(GeneralItem.UPLOAD_SPEED_BOOST, getString(R.string.UploadSpeedBoost), uploadSpeedBoost, linkAlias = "uploadSpeedBoost"))
-        items.add(UItem.asShadow(getString(R.string.SpeedBoostInfo)))
-
-        items.add(UItem.asHeader(getString(R.string.StorageSettings)))
-        items.add(uButton(GeneralItem.CUSTOM_SAVE_PATH, getString(R.string.CustomSavePath), value = customSavePathDisplayValue, linkAlias = "customSavePath"))
-        items.add(UItem.asShadow(customSavePathInfo))
-
-        items.add(UItem.asHeader(getString(R.string.MainTabsProfile)))
-        items.add(uCheck(GeneralItem.RELATIVE_LAST_SEEN, getString(R.string.RelativeLastSeen), relativeLastSeen, LocaleController.formatDateOnline(fiveMinutesAgo.toLong(), null, BooleanArray(1)), linkAlias = "relativeLastSeen", multiline = false))
-        items.add(uCheck(GeneralItem.HIDE_PHONE_NUMBER, getString(R.string.HidePhoneNumber), hidePhoneNumber, linkAlias = "hidePhoneNumber"))
-        items.add(uButton(GeneralItem.DEFAULT_PROFILE_TAB, getString(R.string.DefaultProfileTab), value = profileTabs[defaultProfileTab.ordinal], linkAlias = "defaultProfileTab"))
-        items.add(uButton(GeneralItem.SHOW_ID_AND_DC, getString(R.string.ShowIdAndDc), value = idOptions[showIdAndDc], linkAlias = "showIdAndDc"))
-        items.add(UItem.asShadow(getString(R.string.ShowIdAndDcInfo)))
-
-        items.add(UItem.asHeader(getString(R.string.ArchivedChats)))
-        items.add(uCheck(GeneralItem.HIDE_ARCHIVE_FOLDER, getString(R.string.HideArchiveFolder), hideArchiveFolder, linkAlias = "hideArchiveFolder"))
-        items.addIf(!hideArchiveFolder, uCheck(GeneralItem.ARCHIVE_ON_PULL, getString(R.string.ArchiveOnPull), archiveOnPull, linkAlias = "archiveOnPull"))
-        items.add(uCheck(GeneralItem.DISABLE_UNARCHIVE_SWIPE, getString(R.string.DisableUnarchiveSwipe), disableUnarchiveSwipe, linkAlias = "disableUnarchiveSwipe"))
-        items.add(UItem.asShadow(getString(R.string.DisableUnarchiveSwipeInfo)))
+            items.add(UItem.asHeader(getString(R.string.StorageSettings)))
+            items.add(uButton(GeneralItem.CUSTOM_SAVE_PATH, getString(R.string.CustomSavePath), value = customSavePathDisplayValue, linkAlias = "customSavePath"))
+            items.add(UItem.asShadow(customSavePathInfo))
+        }
+        if (includes(Section.PRIVACY)) {
+            items.add(UItem.asHeader(getString(R.string.MawIdentity)))
+            items.add(uCheck(GeneralItem.HIDE_PHONE_NUMBER, getString(R.string.HidePhoneNumber), hidePhoneNumber, linkAlias = "hidePhoneNumber"))
+            items.add(uButton(GeneralItem.SHOW_ID_AND_DC, getString(R.string.ShowIdAndDc), value = idOptions[showIdAndDc], linkAlias = "showIdAndDc"))
+            items.add(UItem.asShadow(getString(R.string.ShowIdAndDcInfo)))
+        }
+        if (includes(Section.OTHER)) {
+            items.add(UItem.asHeader(getString(R.string.General)))
+            items.add(uCheck(GeneralItem.IN_APP_VIBRATION, getString(R.string.InAppVibration), inAppVibration, linkAlias = "inAppVibration"))
+            items.add(uCheck(GeneralItem.DISABLE_NOTIFICATION_DELAY, getString(R.string.DisableNotificationDelay), disableNotificationDelay, linkAlias = "disableNotificationDelay"))
+            items.add(uCheck(GeneralItem.FILTER_ZALGO, getString(R.string.FilterZalgo), filterZalgo, linkAlias = "filterZalgo"))
+            items.add(UItem.asShadow(LocaleController.formatString(R.string.FilterZalgoInfo, ZalgoFilter.filter("Z̷͍͌ā̸̜l̸̞̂g̷͍̝o̶̩̓"))))
+        }
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {

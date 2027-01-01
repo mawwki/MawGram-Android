@@ -91,7 +91,8 @@ public final class MawGiftBinding implements View.OnAttachStateChangeListener, R
             peerId = peer;
             size = sizePx;
             MawDevelopers.Member person = MawDevelopers.forUser(peer);
-            developer = person == null ? null : new MawDeveloperBadges(host, person, sizePx);
+            int decoration = MawDevelopers.decorationForUser(peer);
+            developer = person == null && decoration == 0 ? null : new MawDeveloperBadges(host, person, decoration, sizePx);
         }
         long viewer = account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT || peer == 0 ? 0
                 : UserConfig.getInstance(account).getClientUserId();
@@ -136,7 +137,7 @@ public final class MawGiftBinding implements View.OnAttachStateChangeListener, R
     }
 
     public int leadingWidth() {
-        return developer == null ? 0 : size + AndroidUtilities.dp(3);
+        return leading() == null ? 0 : size + AndroidUtilities.dp(3);
     }
 
     public int totalWidth() { return width() + leadingWidth(); }

@@ -625,7 +625,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private boolean allowPullingDown;
     private boolean isPulledDown;
 
-    private final Paint whitePaint = new Paint();
 
     private boolean isBot;
     private BotLocation botLocation;
@@ -1372,6 +1371,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         public RadialGradient backgroundGradient;
         public final Matrix backgroundGradientMatrix = new Matrix();
         private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF headerBounds = new RectF();
 
         public void setBackgroundColorId(MessagesController.PeerColor peerColor, boolean animated) {
             if (peerColor != null) {
@@ -1462,6 +1462,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return false;
         }
 
+        private int buttonTint() {
+            return MawGlass.enabled() ? ColorUtils.setAlphaComponent(btnColor, Math.round(255 * MawGlass.glassPanelAlpha())) : btnColor;
+        }
+
         private void updateBackgroundPaint() {
             final int color1 = color1Animated.set(this.color1);
             final int color2 = color2Animated.set(this.color2);
@@ -1472,7 +1476,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 musicView.setButtonColor(btnColor, hasColorById);
             }
             if (buttonsGlass != null) {
-                buttonsGlass.setButtonColor(btnColor, hasColorById);
+                buttonsGlass.setButtonColor(buttonTint(), hasColorById);
                 buttonsGlass.setActionsBackdropColor(DebugConfig.getProfileColorDesign() ? ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundGray), 0xFF) : 0);
             }
 
@@ -1506,16 +1510,36 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 paint.setColor(currentColor);
                 updateBackgroundPaint();
                 final float progressToGradient = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * hasColorAnimated.set(hasColorById);
-                if (progressToGradient < 1 && !(MawGlass.unifiedBackground() && !hasColorById)) {
+                final boolean glass = MawGlass.enabled();
+                final float opacity = glass ? MawGlass.glassPanelAlpha() : 1f;
+                if (glass) {
+                    headerBounds.set(0, 0, getMeasuredWidth(), y1);
+                    MawGlass.paintGlassBackdrop(canvas, this, headerBounds, 0f);
+                }
+                if (progressToGradient < 1) {
+                    if (glass) {
+                        // Crossfade the two tints while keeping the total opacity constant under SRC_OVER.
+                        paint.setAlpha(Math.round(255 * opacity * (1 - progressToGradient) / (1 - opacity * progressToGradient)));
+                    }
                     canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
                 }
                 if (progressToGradient > 0) {
-                    backgroundPaint.setAlpha((int) (0xFF * progressToGradient));
+                    backgroundPaint.setAlpha((int) (0xFF * opacity * progressToGradient));
                     canvas.drawRect(0, 0, getMeasuredWidth(), y1, backgroundPaint);
+                }
+                if (glass) {
+                    MawGlass.paintGlassRim(canvas, headerBounds, 0f);
                 }
                 if (mawProfileBanner != null) {
                     mawProfileBanner.draw(canvas, getMeasuredWidth(), y1, calculateHeaderExtraDiff()
                             * (playProfileAnimation == 0 ? 1f : avatarAnimationProgress));
+                }
+                if (glass && !capturing) {
+                    // The header owns both the photo and its blurred material. Fade
+                    // their composed edge into the actual wallpaper, independently
+                    // of the gallery's page-indicator visibility.
+                    headerPhotoFade.drawBackdrop(canvas, this, getMeasuredWidth(), y1, 0,
+                            calculateHeaderExtraDiff() * (playProfileAnimation == 0 ? 1f : avatarAnimationProgress));
                 }
                 if (hasEmoji && !capturing) {
                     final float loadedScale = emojiLoadedT.set(isEmojiLoaded());
@@ -1548,11 +1572,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 // the pages reach up past their top by their overscan, the gap is only above it
                 final float mediaTop = listView.getY() + sharedMediaLayout.getY() - pagesOverscanTop;
                 if (mediaTop > y1) {
-                    gapPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
-                    canvas.drawRect(0, y1, getMeasuredWidth(), Math.min(v, mediaTop), gapPaint);
+                    if (MawGlass.enabled()) {
+                        headerBounds.set(0, y1, getMeasuredWidth(), Math.min(v, mediaTop));
+                        MawGlass.paintGlassPanel(canvas, this, headerBounds, 0f, -1f, 0, false);
+                    } else {
+                        gapPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
+                        canvas.drawRect(0, y1, getMeasuredWidth(), Math.min(v, mediaTop), gapPaint);
+                    }
                 }
             }
-            if (y1 > 0 && !MawGlass.unifiedBackground()) {
+            if (y1 > 0 && !MawGlass.enabled()) {
                 var a = calculateHeaderExtraDiff() * (playProfileAnimation == 0 ? 1.0f : avatarAnimationProgress);
                 if (a > 0) {
                     paint.setColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundGray), a));
@@ -1562,6 +1591,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         private final Paint gapPaint = new Paint();
+        private final ProfilePhotoFade headerPhotoFade = new ProfilePhotoFade();
         private final RectF previousMenuRect = new RectF();
 
         private void drawPreviousHeaderView(Canvas canvas, View view, View previousHeaderParent) {
@@ -1737,7 +1767,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             bottomOverlayGradient.draw(canvas);
             canvas.drawRect(topOverlayRect, backgroundPaint);
             canvas.drawRect(bottomOverlayRect, backgroundPaint);
-            if (DebugConfig.getProfileColorDesign()) {
+            if (MawGlass.enabled()) {
+                photoFade.drawBackdrop(canvas, this, getWidth(), getHeight(), (int) getActionsExtraHeight(), alpha);
+            } else if (DebugConfig.getProfileColorDesign()) {
                 photoFade.draw(canvas, getWidth(), getHeight(), (int) getActionsExtraHeight(), getThemedColor(Theme.key_windowBackgroundGray), alpha);
             }
 
@@ -2853,6 +2885,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public View createView(Context context) {
+        // The host animates tabs: establish final header geometry before the first measure.
+        if (hasMainTabs) fragmentOpened = true;
         additionNavigationBarHeight = MainTabsUiHelper.getAdditionalNavigationBarHeight(hasMainTabs);
         additionFloatingButtonOffset = MainTabsUiHelper.getTabsFabOffset(hasMainTabs);
         animatorBottomTabsOffset.setValue(hasMainTabs && BottomNavigationBar.visible(), false);
@@ -3623,8 +3657,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 super.requestLayout();
             }
 
-            private final ArrayList<View> sortedChildren = new ArrayList<>();
-            private final Comparator<View> viewComparator = (view, view2) -> (int) (view.getY() - view2.getY());
+            private final RectF headerBounds = new RectF();
 
             @Override
             protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -3636,81 +3669,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 if (headerBlurFactor > 0) {
-                    // the colored header fades out: the rows go under the header, on the screen's background
-                    grayPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
-                    canvas.drawRect(0, 0, getMeasuredWidth(), getHeaderBarHeight(), grayPaint);
-                }
-                whitePaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
-                if (listView.getVisibility() == VISIBLE) {
-                    grayPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
-                    if (transitionAnimationInProress) {
-                        whitePaint.setAlpha((int) (255 * listView.getAlpha()));
-                    }
-                    if (transitionAnimationInProress) {
-                        grayPaint.setAlpha((int) (255 * listView.getAlpha()));
-                    }
-
-                    int count = listView.getChildCount();
-                    sortedChildren.clear();
-                    boolean hasRemovingItems = false;
-                    for (int i = 0; i < count; i++) {
-                        View child = listView.getChildAt(i);
-                        if (listView.getChildAdapterPosition(child) != RecyclerView.NO_POSITION) {
-                            sortedChildren.add(listView.getChildAt(i));
-                        } else {
-                            hasRemovingItems = true;
-                        }
-                    }
-                    Collections.sort(sortedChildren, viewComparator);
-                    boolean hasBackground = false;
-                    float lastY = listView.getY();
-                    count = sortedChildren.size();
-                    if (!openAnimationInProgress && count > 0 && !hasRemovingItems) {
-                        lastY += sortedChildren.get(0).getY();
-                    }
-                    float alpha = 1f;
-                    for (int i = 0; i < count; i++) {
-                        View child = sortedChildren.get(i);
-                        boolean currentHasBackground = child.getBackground() != null;
-                        int currentY = (int) (listView.getY() + child.getY());
-                        if (hasBackground == currentHasBackground) {
-                            if (child.getAlpha() == 1f) {
-                                alpha = 1f;
-                            }
-                            continue;
-                        }
-                        if (hasBackground) {
-//                            canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), currentY, grayPaint);
-                        } else {
-                            if (alpha != 1f) {
-//                                canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), currentY, grayPaint);
-//                                whitePaint.setAlpha((int) (255 * alpha));
-//                                canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), currentY, whitePaint);
-//                                whitePaint.setAlpha(255);
-                            } else {
-//                                canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), currentY, whitePaint);
-                            }
-                        }
-                        hasBackground = currentHasBackground;
-                        lastY = currentY;
-                        alpha = child.getAlpha();
-                    }
-
-                    if (hasBackground) {
-//                        canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), listView.getBottom(), grayPaint);
+                    // The rows under the fading header sit over the same wallpaper as the list.
+                    if (MawGlass.enabled()) {
+                        headerBounds.set(0, 0, getMeasuredWidth(), getHeaderBarHeight());
+                        MawGlass.paintGlassBackdrop(canvas, this, headerBounds, 0f);
                     } else {
-                        if (alpha != 1f) {
-//                            canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), listView.getBottom(), grayPaint);
-//                            whitePaint.setAlpha((int) (255 * alpha));
-//                            canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), listView.getBottom(), whitePaint);
-//                            whitePaint.setAlpha(255);
-                        } else {
-//                            canvas.drawRect(listView.getX(), lastY, listView.getX() + listView.getMeasuredWidth(), listView.getBottom(), whitePaint);
-                        }
+                        grayPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
+                        canvas.drawRect(0, 0, getMeasuredWidth(), getHeaderBarHeight(), grayPaint);
                     }
-                } else {
-//                    int top = searchListView.getTop();
-//                    canvas.drawRect(0, top + extraHeight + searchTransitionOffset, getMeasuredWidth(), top + getMeasuredHeight(), whitePaint);
                 }
                 super.dispatchDraw(canvas);
                 /*
@@ -5035,7 +5001,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 getString(R.string.DebugMenuReloadContacts),
                                 getString(R.string.DebugMenuResetContacts),
                                 getString(R.string.DebugMenuResetDialogs),
-                                BuildVars.LOGS_ENABLED ? getString("DebugMenuDisableLogs", R.string.DebugMenuDisableLogs) : getString("DebugMenuEnableLogs", R.string.DebugMenuEnableLogs),
+                                !BuildVars.DEBUG_VERSION ? null : BuildVars.LOGS_ENABLED ? getString("DebugMenuDisableLogs", R.string.DebugMenuDisableLogs) : getString("DebugMenuEnableLogs", R.string.DebugMenuEnableLogs),
                                 SharedConfig.inAppCamera ? LocaleController.getString(R.string.DebugMenuDisableCamera) : getString("DebugMenuEnableCamera", R.string.DebugMenuEnableCamera),
                                 getString("DebugMenuClearMediaCache", R.string.DebugMenuClearMediaCache),
                                 getString(R.string.DebugMenuCallSettings),
@@ -5068,7 +5034,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? getString(SharedConfig.useSystemBoldFont ? R.string.DebugMenuDontUseSystemBoldFont : R.string.DebugMenuUseSystemBoldFont) : null,
                                 "Reload app config",
                                 !SharedConfig.forceForumTabs ? "Force Forum Tabs" : "Do Not Force Forum Tabs",
-                                "Make Memory Dump",
+                                BuildVars.DEBUG_VERSION ? "Make Memory Dump" : null,
                                 "Clear exteraDatabase",
                                 BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.fastWallpaperDisabled ? "enable wallpaper shader" : "disable wallpaper shader") : null
                         };
@@ -6406,8 +6372,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (mediaProgress > 0f) {
                 // going over to the media: the rows above them fade into the background of the pages
                 final float mediaTop = mediaProgress < 1f ? listView.getY() + sharedMediaLayout.getY() : Float.MAX_VALUE;
-                captureFillPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
-                captureFillPaint.setAlpha((int) (255 * mediaProgress));
+                final int surface = MawGlass.enabled() ? MawGlass.glassPanelColor() : getThemedColor(Theme.key_windowBackgroundGray);
+                captureFillPaint.setColor(Theme.multAlpha(surface, mediaProgress));
                 c.drawRect(p.left, p.top, p.right, Math.min(p.bottom, mediaTop), captureFillPaint);
             }
             sharedMediaLayout.capturePages(c, p, root);
@@ -8652,7 +8618,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final BaseFragmentSimpleGlass glass = getBaseSimpleGlass();
         buttonsGlass = new ProfileButtonsGlass(glassEngine, glass);
         if (topView != null) {
-            buttonsGlass.setButtonColor(topView.btnColor, topView.hasColorById);
+            buttonsGlass.setButtonColor(topView.buttonTint(), topView.hasColorById);
         }
         buttonsGlass.setActionsBackdropColor(DebugConfig.getProfileColorDesign() ? ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundGray), 0xFF) : 0);
         buttonsGlass.setPhotoProgress(buttonsPhotoProgress);
@@ -14045,7 +14011,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     public static void sendLogs(Activity activity, boolean last) {
-        if (activity == null) {
+        if (activity == null || !BuildVars.DEBUG_VERSION || !BuildVars.LOGS_ENABLED) {
             return;
         }
         AlertDialog progressDialog = new AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER);
@@ -14064,22 +14030,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     zipFile.delete();
                 }
 
-                ArrayList<File> files = new ArrayList<>();
-
-                File[] logFiles = dir.listFiles();
-                for (File f : logFiles) {
-                    files.add(f);
-                }
-
-                File filesDir = ApplicationLoader.getFilesDirFixed();
-                filesDir = new File(filesDir, "malformed_database/");
-                if (filesDir.exists() && filesDir.isDirectory()) {
-                    File[] malformedDatabaseFiles = filesDir.listFiles();
-                    for (File file : malformedDatabaseFiles) {
-                        files.add(file);
-                    }
-                }
-
+                File[] files = FileLog.getExportableLogs(dir);
                 boolean[] finished = new boolean[1];
                 long currentDate = System.currentTimeMillis();
 
@@ -14090,9 +14041,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     out = new ZipOutputStream(new BufferedOutputStream(dest));
                     byte[] data = new byte[1024 * 64];
 
-                    for (int i = 0; i < files.size(); i++) {
-                        File file = files.get(i);
-                        if (!file.getName().contains("cache4") && (last || file.getName().contains("_mtproto")) && (currentDate - file.lastModified()) > 24 * 60 * 60 * 1000) {
+                    for (File file : files) {
+                        if (last && (currentDate - file.lastModified()) > 24 * 60 * 60 * 1000) {
                             continue;
                         }
                         if (!file.exists() || file.isDirectory()) {
@@ -14112,7 +14062,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     finished[0] = true;
                 } catch (Exception e) {
-                    e.printStackTrace();
+                    org.telegram.messenger.PrivateLog.e(e);
                 } finally {
                     if (origin != null) {
                         origin.close();
@@ -14128,7 +14078,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     } catch (Exception ignore) {
 
                     }
-                    if (finished[0]) {
+                    if (finished[0] && BuildVars.LOGS_ENABLED) {
                         Uri uri;
                         if (Build.VERSION.SDK_INT >= 24) {
                             uri = FileProvider.getUriForFile(activity, ApplicationLoader.getApplicationId() + ".provider", zipFile);
@@ -14158,7 +14108,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 });
             } catch (Exception e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
         });
     }

@@ -126,6 +126,7 @@ import com.google.firebase.appindexing.FirebaseUserActions;
 import com.google.firebase.appindexing.builders.AssistActionBuilder;
 
 import org.telegram.PhoneFormat.PhoneFormat;
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
@@ -1281,6 +1282,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             layersView.setVisibility(layerFragmentsStack.isEmpty() ? View.GONE : View.VISIBLE);
             launchLayout.addView(layersView);
         } else {
+            // The detached tablet hierarchy no longer owns rebuilds or lifecycle events.
+            layersActionBarLayout = null;
+            rightActionBarLayout = null;
+            tabletSplit = null;
+            backgroundTablet = null;
+            shadowTablet = null;
+            launchLayout = null;
             ViewGroup parent = (ViewGroup) actionBarLayout.getView().getParent();
             if (parent != null) {
                 parent.removeView(actionBarLayout.getView());
@@ -1439,11 +1447,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
         MainTabsActivity mainTabsActivity = dialogsActivityProvider.provide(null);
         actionBarLayout.addFragmentToStack(mainTabsActivity, INavigationLayout.FORCE_ATTACH_VIEW_AS_FIRST);
-        actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-        if (AndroidUtilities.isTablet()) {
-            layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-            rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-        }
+        rebuildAllFragments(true);
         if (drawerLayoutContainer != null && drawerLayoutContainer.getDrawerContainer() != null) {
             drawerLayoutContainer.getDrawerContainer().onAccountChanged();
         }
@@ -1568,53 +1572,39 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             return;
         }
 
-        if (isTabletSplitMode()) {
-            tabletFullSize = false;
-            List<BaseFragment> fragmentStack = new ArrayList<>(actionBarLayout.getFragmentStack());
-            if (fragmentStack.size() >= 2) {
-                for (int a = 1; a < fragmentStack.size(); a++) {
-                    BaseFragment chatFragment = fragmentStack.get(a);
-                    if (chatFragment instanceof ChatActivity) {
-                        ((ChatActivity) chatFragment).setIgnoreAttachOnPause(true);
-                        ((ChatActivity) chatFragment).setKeepVoiceRecordingOnPause(true);
-                    }
-                    chatFragment.onPause();
-                    chatFragment.onFragmentDestroy();
-                    chatFragment.setParentLayout(null);
-                    fragmentStack.remove(chatFragment);
-                    actionBarLayout.getFragmentStack().remove(chatFragment);
-                    rightActionBarLayout.addFragmentToStack(chatFragment);
-                    a--;
-                }
-                if (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE) {
-                    actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                    rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                }
+        // No callback from the source pane may retain ownership after a transfer.
+        actionBarLayout.finishNavigationTransition();
+        rightActionBarLayout.finishNavigationTransition();
+        final boolean split = isTabletSplitMode();
+        final ActionBarLayout source = split ? actionBarLayout : rightActionBarLayout;
+        final ActionBarLayout destination = split ? rightActionBarLayout : actionBarLayout;
+        final int fromIndex = split ? 1 : 0;
+        final ArrayList<ChatActivity> preparedChats = new ArrayList<>();
+        for (int i = fromIndex; i < source.getFragmentStack().size(); i++) {
+            BaseFragment fragment = source.getFragmentStack().get(i);
+            if (fragment instanceof ChatActivity && !fragment.isPaused()) {
+                ChatActivity chat = (ChatActivity) fragment;
+                chat.setIgnoreAttachOnPause(true);
+                chat.setKeepVoiceRecordingOnPause(true);
+                preparedChats.add(chat);
             }
+        }
+        tabletFullSize = !split;
+        try {
+            source.transferFragmentsTo(destination, fromIndex);
+        } finally {
+            // These guards cover the synchronous view replacement only. A later, real
+            // navigation away from the chat must save its draft and pause normally.
+            for (ChatActivity chat : preparedChats) {
+                chat.setIgnoreAttachOnPause(false);
+                chat.setKeepVoiceRecordingOnPause(false);
+            }
+        }
+        if (split) {
             rightActionBarLayout.getView().setVisibility(rightActionBarLayout.getFragmentStack().isEmpty() ? View.GONE : View.VISIBLE);
             backgroundTablet.setVisibility(rightActionBarLayout.getFragmentStack().isEmpty() ? View.VISIBLE : View.GONE);
             tabletSplit.getHandleView().setVisibility(View.VISIBLE);
         } else {
-            tabletFullSize = true;
-            List<BaseFragment> fragmentStack = rightActionBarLayout.getFragmentStack();
-            if (!fragmentStack.isEmpty()) {
-                for (int a = 0; a < fragmentStack.size(); a++) {
-                    BaseFragment chatFragment = fragmentStack.get(a);
-                    if (chatFragment instanceof ChatActivity) {
-                        ((ChatActivity) chatFragment).setIgnoreAttachOnPause(true);
-                        ((ChatActivity) chatFragment).setKeepVoiceRecordingOnPause(true);
-                    }
-                    chatFragment.onPause();
-                    chatFragment.onFragmentDestroy();
-                    chatFragment.setParentLayout(null);
-                    fragmentStack.remove(chatFragment);
-                    actionBarLayout.addFragmentToStack(chatFragment);
-                    a--;
-                }
-                if (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE) {
-                    actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                }
-            }
             rightActionBarLayout.getView().setVisibility(View.GONE);
             backgroundTablet.setVisibility(!actionBarLayout.getFragmentStack().isEmpty() ? View.GONE : View.VISIBLE);
             tabletSplit.getHandleView().setVisibility(View.GONE);
@@ -1716,17 +1706,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 passcodeSaveIntent = null;
             }
             actionBarLayout.getView().setVisibility(View.VISIBLE);
-            actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+            rebuildAllFragments(true);
             actionBarLayout.updateTitleOverlay();
             if (AndroidUtilities.isTablet()) {
                 if (layersActionBarLayout != null) {
-                    layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
                     if (layersActionBarLayout.getView() != null && layersActionBarLayout.getView().getVisibility() == View.INVISIBLE) {
                         layersActionBarLayout.getView().setVisibility(View.VISIBLE);
                     }
                 }
                 if (rightActionBarLayout != null) {
-                    rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
                     if (rightActionBarLayout.getView() != null) {
                         rightActionBarLayout.getView().setVisibility(View.VISIBLE);
                     }
@@ -3607,11 +3595,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
             }
             if (rebuildFragments) {
-                actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                if (AndroidUtilities.isTablet()) {
-                    layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                    rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                }
+                rebuildAllFragments(true);
             }
         }
         if (isVoipAnswerIntent) {
@@ -4259,7 +4243,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (progress != null) {
                     progress.end();
                 }
-                FileLog.e("cant import contact token, err=" + (error == null ? null : error.text)); // (no token in the log)
+                FileLog.e("Contact import failed");
                 final BaseFragment fragment = getLastFragment();
                 if (fragment != null) {
                     BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(R.string.NoUsernameFound)).show();
@@ -4428,7 +4412,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     args.putLong("user_id", user.id);
                     presentFragment(new ChatActivity(args));
                 } else {
-                    FileLog.e("cant import contact token. token=" + contactToken + " err=" + (error == null ? null : error.text));
+                    FileLog.e("Contact import failed");
                     BulletinFactory.of(mainFragmentsStack.get(mainFragmentsStack.size() - 1)).createErrorBulletin(LocaleController.getString(R.string.NoUsernameFound)).show();
                 }
 
@@ -7329,10 +7313,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             // recreate every fragment view in the current theme: reference for Tools/theme_verify.sh (fresh vs. recolored)
             try {
                 rebuildAllFragments(true);
-                if (AndroidUtilities.isTablet() && rightActionBarLayout != null) {
-                    rightActionBarLayout.rebuildAllFragmentViews(true, true);
-                }
-                Log.i("tmessages", "DEBUG_THEME rebuilt fragment views");
+                if (BuildConfig.DEBUG_VERSION) Log.i("tmessages", "DEBUG_THEME rebuilt fragment views");
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -7345,7 +7326,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (sb.length() > 0) sb.append(',');
                 sb.append(ThemeColors.getStringName(key));
             }
-            Log.i("tmessages", "DEBUG_THEME keys on screen (" + keys.size() + "): " + sb);
+            if (BuildConfig.DEBUG_VERSION) Log.i("tmessages", "DEBUG_THEME keys on screen (" + keys.size() + "): " + sb);
             return;
         }
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
@@ -7359,7 +7340,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
         final boolean toDark = "night".equals(mode) || !"day".equals(mode) && !Theme.getActiveTheme().isDark();
         final Theme.ThemeInfo themeInfo = Theme.getTheme(toDark ? nightThemeName : dayThemeName);
-        Log.i("tmessages", "DEBUG_THEME " + (toDark ? "night" : "day") + " (" + themeInfo.getKey() + "), style " + style);
+        if (BuildConfig.DEBUG_VERSION) Log.i("tmessages", "DEBUG_THEME " + (toDark ? "night" : "day"));
         if ("instant".equals(style)) {
             // same notification as the in-app toggle (fragments such as ChatActivity react to it), without animation
             debugInstantThemeSwitch = true;
@@ -7532,6 +7513,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         });
         checkFreeDiscSpace(0);
         MediaController.checkGallery();
+        // Rebuild navigation owners before passcode handling and lifecycle dispatch;
+        // resuming the retired tablet panes would leave their replacements paused.
+        invalidateTabletMode();
         onPasscodeResume();
         if (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE) {
             actionBarLayout.onResume();
@@ -7589,7 +7573,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         } else if (VoIPPiPView.getInstance() != null) {
             VoIPPiPView.getInstance().onResume();
         }
-        invalidateTabletMode();
         SpoilerEffect2.pause(false);
 
         if (ApplicationLoader.applicationLoaderInstance != null) {
@@ -7624,47 +7607,70 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
         AndroidUtilities.resetWasTabletFlag();
         if (wasTablet != AndroidUtilities.isTablet()) {
-            long dialogId = 0;
-            long topicId = 0;
-            if (wasTablet) {
-                mainFragmentsStack.addAll(rightFragmentsStack);
-                mainFragmentsStack.addAll(layerFragmentsStack);
-                rightFragmentsStack.clear();
-                layerFragmentsStack.clear();
-            } else {
-                List<BaseFragment> fragments = new ArrayList<>(mainFragmentsStack);
-                mainFragmentsStack.clear();
-                rightFragmentsStack.clear();
-                layerFragmentsStack.clear();
-                for (BaseFragment fragment : fragments) {
-                    if (fragment instanceof MainTabsActivity || fragment instanceof DialogsActivity && ((DialogsActivity) fragment).isMainDialogList() && !((DialogsActivity) fragment).isArchive() && !((DialogsActivity) fragment).isCommunity()) {
-                        mainFragmentsStack.add(fragment);
-                    } else if (fragment instanceof ChatActivity && !((ChatActivity) fragment).isInScheduleMode()) {
-                        rightFragmentsStack.add(fragment);
-                        if (dialogId == 0) {
-                            dialogId = ((ChatActivity) fragment).getDialogId();
-                            topicId = ((ChatActivity) fragment).getTopicId();
+            actionBarLayout.finishNavigationTransition();
+            if (rightActionBarLayout != null) rightActionBarLayout.finishNavigationTransition();
+            if (layersActionBarLayout != null) layersActionBarLayout.finishNavigationTransition();
+            final ArrayList<BaseFragment> previousFragments = new ArrayList<>(mainFragmentsStack);
+            previousFragments.addAll(rightFragmentsStack);
+            previousFragments.addAll(layerFragmentsStack);
+            final ArrayList<ChatActivity> preparedChats = new ArrayList<>();
+            try {
+                for (BaseFragment fragment : previousFragments) {
+                    if (fragment instanceof ChatActivity && !fragment.isPaused()) {
+                        ChatActivity chat = (ChatActivity) fragment;
+                        chat.setIgnoreAttachOnPause(true);
+                        chat.setKeepVoiceRecordingOnPause(true);
+                        preparedChats.add(chat);
+                    }
+                    // clearViews below cannot retire a fragment's active lifecycle. Do that
+                    // while its old owner and stack are still intact, before repartitioning.
+                    fragment.onBecomeFullyHidden();
+                    fragment.setPaused(true);
+                }
+                long dialogId = 0;
+                long topicId = 0;
+                if (wasTablet) {
+                    mainFragmentsStack.addAll(rightFragmentsStack);
+                    mainFragmentsStack.addAll(layerFragmentsStack);
+                    rightFragmentsStack.clear();
+                    layerFragmentsStack.clear();
+                } else {
+                    List<BaseFragment> fragments = new ArrayList<>(mainFragmentsStack);
+                    mainFragmentsStack.clear();
+                    rightFragmentsStack.clear();
+                    layerFragmentsStack.clear();
+                    for (BaseFragment fragment : fragments) {
+                        if (fragment instanceof MainTabsActivity || fragment instanceof DialogsActivity && ((DialogsActivity) fragment).isMainDialogList() && !((DialogsActivity) fragment).isArchive() && !((DialogsActivity) fragment).isCommunity()) {
+                            mainFragmentsStack.add(fragment);
+                        } else if (fragment instanceof ChatActivity && !((ChatActivity) fragment).isInScheduleMode()) {
+                            rightFragmentsStack.add(fragment);
+                            if (dialogId == 0) {
+                                dialogId = ((ChatActivity) fragment).getDialogId();
+                                topicId = ((ChatActivity) fragment).getTopicId();
+                            }
+                        } else {
+                            layerFragmentsStack.add(fragment);
                         }
-                    } else {
-                        layerFragmentsStack.add(fragment);
                     }
                 }
-            }
 
-            setupActionBarLayout();
-            actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-            if (AndroidUtilities.isTablet()) {
-                rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-
-                for (BaseFragment fragment : mainFragmentsStack) {
-                    if (fragment instanceof MainTabsActivity) {
-                        MainTabsActivity mainTabsActivity = (MainTabsActivity) fragment;
-                        fragment = mainTabsActivity.getDialogsActivity();
+                setupActionBarLayout();
+                rebuildAllFragments(true);
+                if (AndroidUtilities.isTablet()) {
+                    for (BaseFragment fragment : mainFragmentsStack) {
+                        if (fragment instanceof MainTabsActivity) {
+                            MainTabsActivity mainTabsActivity = (MainTabsActivity) fragment;
+                            fragment = mainTabsActivity.getDialogsActivity();
+                        }
+                        if (fragment instanceof DialogsActivity && ((DialogsActivity) fragment).isMainDialogList()) {
+                            ((DialogsActivity) fragment).setOpenedDialogId(dialogId, topicId);
+                        }
                     }
-                    if (fragment instanceof DialogsActivity && ((DialogsActivity) fragment).isMainDialogList()) {
-                        ((DialogsActivity) fragment).setOpenedDialogId(dialogId, topicId);
-                    }
+                }
+            } finally {
+                for (ChatActivity chat : preparedChats) {
+                    chat.setIgnoreAttachOnPause(false);
+                    chat.setKeepVoiceRecordingOnPause(false);
                 }
             }
         }
@@ -9315,6 +9321,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return true;
     }
 
+    // In tablet mode the layers delegate rebuilds the other two panes exactly once.
     public void rebuildAllFragments(boolean last) {
         if (layersActionBarLayout != null) {
             layersActionBarLayout.rebuildAllFragmentViews(last, last);

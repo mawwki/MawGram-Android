@@ -1479,6 +1479,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
         Rect padding = new Rect();
         shadowDrawable = new MawChrome.Panel(context.getResources().getDrawable(R.drawable.sheet_shadow_round).mutate(), 28, true);
+        if (resourcesProvider != null && shadowDrawable instanceof MawChrome.Panel) ((MawChrome.Panel) shadowDrawable).useCallerMaterial();
         shadowDrawable.setColorFilter(themedBackgroundFilter = new PorterDuffColorFilter(internalBackgroundColor = getThemedColor(Theme.key_dialogBackground), PorterDuff.Mode.MULTIPLY));
         shadowDrawable.getPadding(padding);
         backgroundPaddingLeft = padding.left;
@@ -1699,6 +1700,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             containerView.setBackgroundDrawable(shadowDrawable);
             containerView.setPadding(backgroundPaddingLeft, (applyTopPadding ? dp(8) : 0) + backgroundPaddingTop - 1, backgroundPaddingLeft, (applyBottomPadding ? dp(8) : 0));
         }
+        if (shadowDrawable instanceof MawChrome.Panel) ((MawChrome.Panel) shadowDrawable).bind(containerView, resourcesProvider);
         containerView.setVisibility(View.INVISIBLE);
         container.addView(containerView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -1887,6 +1889,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     }
 
     public void setBackgroundColor(int color) {
+        if (shadowDrawable instanceof MawChrome.Panel) ((MawChrome.Panel) shadowDrawable).useCallerMaterial(color);
         shadowDrawable.setColorFilter(color, PorterDuff.Mode.MULTIPLY);
         if (internalBackgroundColor != color) {
             internalBackgroundColor = color;

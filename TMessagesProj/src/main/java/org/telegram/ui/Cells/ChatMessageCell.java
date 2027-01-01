@@ -19715,28 +19715,27 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 //                } else {
                 currentSelectedBackgroundAlpha = 0;
                 currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
-                currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
+                currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts, this);
 //                }
                 if (currentBackgroundShadowDrawable != null && currentPosition == null) {
                     currentBackgroundShadowDrawable.setAlpha((int) (255 * alphaInternal));
                     currentBackgroundShadowDrawable.draw(canvas);
                 }
             } else {
-                if (isHighlightedAnimated) {
+                if (isHighlightedAnimated || selectedBackgroundProgress != 0 && !currentMessageObject.preview && !(currentMessagesGroup != null && currentMessagesGroup.isDocuments)) {
+                    currentSelectedBackgroundAlpha = isHighlightedAnimated ? getHighlightAlpha() : selectedBackgroundProgress;
+                    boolean showSelection = !isHighlightedAnimated || currentPosition == null;
                     currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
-                    currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
-                    currentSelectedBackgroundAlpha = getHighlightAlpha();
-                    if (currentPosition == null) {
-                        currentBackgroundSelectedDrawable.setAlpha((int) (alphaInternal * currentSelectedBackgroundAlpha * 255));
-                        currentBackgroundSelectedDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
+                    if (MawGlass.enabled() && !isCompactLayout()) {
+                        currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts, this, showSelection ? currentSelectedBackgroundAlpha : 0f);
+                    } else {
+                        currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts, this);
+                        if (showSelection) {
+                            currentBackgroundSelectedDrawable.setAlpha((int) (alphaInternal * currentSelectedBackgroundAlpha * 255));
+                            currentBackgroundSelectedDrawable.drawCached(canvas, backgroundCacheParams, widePosts, this);
+                        }
                     }
-                } else if (selectedBackgroundProgress != 0 && (currentMessageObject == null || !currentMessageObject.preview) && !(currentMessagesGroup != null && currentMessagesGroup.isDocuments)) {
-                    currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
-                    currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
-                    currentSelectedBackgroundAlpha = selectedBackgroundProgress;
-                    currentBackgroundSelectedDrawable.setAlpha((int) (currentSelectedBackgroundAlpha * alphaInternal * 255));
-                    currentBackgroundSelectedDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
-                    if (currentBackgroundDrawable.getGradientShader() == null) {
+                    if (!isHighlightedAnimated && currentBackgroundDrawable.getGradientShader() == null) {
                         currentBackgroundShadowDrawable = null;
                     }
                 } else {
@@ -19747,14 +19746,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         }
                         currentSelectedBackgroundAlpha = 1f;
                         currentBackgroundSelectedDrawable.setAlpha((int) (255 * alphaInternal));
-                        currentBackgroundSelectedDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
+                        currentBackgroundSelectedDrawable.drawCached(canvas, backgroundCacheParams, widePosts, this);
                         if (currentPosition != null) {
                             canvas.restore();
                         }
                     } else {
                         currentSelectedBackgroundAlpha = 0;
                         currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
-                        currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
+                        currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts, this);
                     }
                 }
                 if (currentBackgroundShadowDrawable != null && currentPosition == null) {
@@ -19854,10 +19853,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public boolean drawBackgroundInParent() {
-        if (canDrawBackgroundInParent && currentMessageObject != null && currentMessageObject.isOutOwner()) {
-            return getThemedColor(Theme.key_chat_outBubbleGradient1) != 0;
+        if (!canDrawBackgroundInParent || currentMessageObject == null) {
+            return false;
         }
-        return false;
+        if (MawGlass.enabled() && !isCompactLayout()) {
+            // Scrolling moves the window-space sample without changing a cell's display list.
+            return MawGlass.unifiedBackground() && MawGlass.blurStrength() > 0;
+        }
+        return currentMessageObject.isOutOwner() && getThemedColor(Theme.key_chat_outBubbleGradient1) != 0;
     }
 
     public void drawServiceBackground(Canvas canvas, RectF rect, float radius, float alpha) {
@@ -20991,7 +20994,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             currentBackgroundDrawable.setAlpha((int) (getAlpha() * 255));
             currentBackgroundDrawable.setBounds(left, top, right, bottom);
-            currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
+            currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts, getParent() instanceof View parent ? parent : null);
             currentBackgroundDrawable.setAlpha(255);
         }
 
@@ -22413,7 +22416,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 }
             }
         }
-        currentBackgroundDrawable.getBackgroundDrawable();
+        if (!MawGlass.enabled() || isCompactLayout()) {
+            currentBackgroundDrawable.getBackgroundDrawable();
+        }
         return currentBackgroundDrawable;
     }
 

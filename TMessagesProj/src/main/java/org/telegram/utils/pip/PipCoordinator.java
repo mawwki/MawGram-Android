@@ -3,7 +3,6 @@ package org.telegram.utils.pip;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -255,6 +254,6 @@ public final class PipCoordinator {
     }
 
     static void log(String message) {
-        Log.d(TAG, "[utils.pip] " + message);
+        org.telegram.messenger.PrivateLog.d();
     }
 }

@@ -1,5 +1,6 @@
 package com.exteragram.messenger.plugins
 
+import com.chaquo.python.Python
 import com.exteragram.messenger.maw.MawBlockedFiles
 import com.exteragram.messenger.maw.MawConfig
 import com.exteragram.messenger.plugins.analyzer.AnalysisCatalog.Category
@@ -9,6 +10,13 @@ import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
 
 object MawPluginGuard {
+    internal const val RUNTIME_POLICY = "_maw_plugin_policy"
+
+    // Mandatory for every plugin, independent of the optional install-time scanner.
+    internal fun activateRuntimePolicy(python: Python, pluginsPath: String) {
+        python.getModule(RUNTIME_POLICY).callAttr("activate", pluginsPath)
+    }
+
     private val approvals = MawInstallGrants()
     private val filters = listOf(Category.NETWORK, Category.FILES, Category.ACCOUNT, Category.MESSAGES, Category.DEVICE)
 

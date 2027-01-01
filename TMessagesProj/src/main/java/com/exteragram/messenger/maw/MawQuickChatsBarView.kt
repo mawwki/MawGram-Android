@@ -193,7 +193,7 @@ class MawQuickChatsBarView @JvmOverloads constructor(
         if (visibility != VISIBLE || width <= 0 || height <= 0) return
         panelRect.set(0f, 0f, width.toFloat(), height.toFloat())
         val r = minOf(height * 0.5f, dpf2(24f))
-        MawGlass.paintGlassPanel(canvas, this, panelRect, r, tintOpacity = 0.54f, tintOverride = 0, withBorder = true)
+        MawGlass.paintGlassPanel(canvas, this, panelRect, r)
         super.onDraw(canvas)
     }
 
@@ -217,8 +217,8 @@ class MawQuickChatsBarView @JvmOverloads constructor(
                 .add(NotificationCenter.encryptedChatUpdated)
         }
         hint.setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-        addBtn.setTextColor(Color.WHITE)
-        addBtn.background = GradientDrawable().apply {
+        addBtn.setTextColor(if (MawGlass.enabled()) Theme.getColor(Theme.key_windowBackgroundWhiteBlackText) else Color.WHITE)
+        addBtn.background = if (MawGlass.enabled()) GlassControlDrawable(true) else GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(MawGlass.withAlpha(MawGlass.accentColor(), if (MawGlass.isDarkTheme()) 195 else 215))
         }
@@ -342,7 +342,7 @@ class MawQuickChatsBarView @JvmOverloads constructor(
             val side = if (picker) dp(20f) else dp(6f)
             setPadding(side, 0, if (picker || !showName) side else dp(10f), 0)
             if (!picker) {
-                background = GradientDrawable().apply {
+                background = if (MawGlass.enabled()) GlassControlDrawable(radius = dpf2(16f)) else GradientDrawable().apply {
                     cornerRadius = dpf2(16f)
                     setColor(Color.argb(if (MawGlass.isDarkTheme()) 40 else 110, 255, 255, 255))
                 }

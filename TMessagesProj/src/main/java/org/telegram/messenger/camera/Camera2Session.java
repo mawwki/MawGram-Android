@@ -598,14 +598,14 @@ public class Camera2Session {
                         output = new FileOutputStream(file);
                         output.write(bytes);
                     } catch (IOException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                     } finally {
                         image.close();
                         if (null != output) {
                             try {
                                 output.close();
                             } catch (IOException e) {
-                                e.printStackTrace();
+                                org.telegram.messenger.PrivateLog.e(e);
                             }
                         }
                     }

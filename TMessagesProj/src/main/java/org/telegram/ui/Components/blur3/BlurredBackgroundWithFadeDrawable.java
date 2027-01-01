@@ -28,6 +28,8 @@ import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.math.MathUtils;
 
+import com.exteragram.messenger.maw.MawGlass;
+
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.ui.ActionBar.Theme;
@@ -274,14 +276,14 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
                 canvas.drawRect(bounds, bitmapPaint);
 
                 overrideFadeShader.setLocalMatrix(matrixTmp);
-                overrideFadePaint.setAlpha(Math.round(alpha * OVERRIDE_FADE_BLUR_TINT));
+                overrideFadePaint.setAlpha(Math.round(alpha * (MawGlass.enabled() ? MawGlass.glassPanelAlpha() : OVERRIDE_FADE_BLUR_TINT)));
                 canvas.drawRect(bounds, overrideFadePaint);
                 return;
             }
         }
 
         overrideFadeShader.setLocalMatrix(matrixTmp);
-        overrideFadePaint.setAlpha(alpha);
+        overrideFadePaint.setAlpha(Math.round(alpha * MawGlass.glassPanelAlpha()));
         canvas.drawRect(bounds, overrideFadePaint);
     }
 

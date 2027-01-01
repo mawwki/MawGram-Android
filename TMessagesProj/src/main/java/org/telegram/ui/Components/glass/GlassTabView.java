@@ -196,6 +196,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        // Attachment holders can be unbound or rebound while their selection
+        // animator still has a value. The material belongs to populated content.
+        if (attachmentTab && MawGlass.enabled() && (getVisibility() != VISIBLE ||
+                TextUtils.isEmpty(textView.getText()) || tabAnimation == null && backupImageView == null)) return;
         final float viewWidth = hasVisualWidth ? visualWidth : getWidth();
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
         final float indicatorFactor = useMainTabSelectedIndicator ? indicatorSizeProgress : selectedFactor;
@@ -649,6 +653,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public static GlassTabView createAttachTab(Context context, Theme.ResourcesProvider resourcesProvider) {
         GlassTabView tab = new GlassTabView(context);
+        tab.attachmentTab = true;
         tab.resourcesProvider = resourcesProvider;
         tab.selfMeasure = true;
         tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
@@ -664,6 +669,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public static GlassTabView createAttachBotTab(Context context, Theme.ResourcesProvider resourcesProvider) {
         GlassTabView tab = new GlassTabView(context);
+        tab.attachmentTab = true;
         tab.resourcesProvider = resourcesProvider;
         tab.selfMeasure = true;
         tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
@@ -684,6 +690,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     }
 
     private boolean selfMeasure;
+    private boolean attachmentTab;
     private int additionalWidth;
 
     public void setAdditionalWidth(int additionalWidth) {
@@ -908,6 +915,20 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     }
 
     public void onPreBind() {
-
+        if (!attachmentTab) return;
+        // Clear the previous holder's model and decorations before resolving a
+        // possibly missing bot/user. A null bind must not retain old content.
+        textView.setText(null);
+        tabAnimation = null;
+        tabAnimationBot = null;
+        staticIconDrawable = null;
+        lastIconAnimationRaw = 0;
+        lastBotIconId = 0;
+        imageView.clearAnimationDrawable();
+        imageView.setImageDrawable(null);
+        if (backupImageView != null) backupImageView.clearImage();
+        setSelected(false, false);
+        setCounter(null, false, false);
+        setPremiumBadge(false);
     }
 }

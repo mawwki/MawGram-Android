@@ -267,7 +267,13 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     }
 
     @Override
+    protected boolean paintsUnifiedWindowBackground() {
+        return true;
+    }
+
+    @Override
     public View createView(Context context) {
+        setHasOwnBackground(true);
         additionNavigationBarHeight = MainTabsUiHelper.getAdditionalNavigationBarHeight(hasMainTabs);
         additionFloatingButtonOffset = MainTabsUiHelper.getTabsFabOffset(hasMainTabs);
         searching = false;
@@ -424,7 +430,9 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         fragmentView = contentView = new SizeNotifierFrameLayout(context) {
             @Override
             protected void dispatchDraw(android.graphics.Canvas canvas) {
-                try { MawGlass.paintUnifiedWindowBackground(canvas, this); } catch (Throwable ignore) {}
+                if (!MawGlass.paintUnifiedWindowBackground(canvas, this)) {
+                    canvas.drawColor(getThemedColor(Theme.key_windowBackgroundGray));
+                }
                 super.dispatchDraw(canvas);
             }
             @Override
@@ -444,7 +452,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             }
         };
         listView.setSections();
-        ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray, getResourceProvider());
 
         FlickerLoadingView flickerLoadingView = new FlickerLoadingView(context);
         flickerLoadingView.setViewType(FlickerLoadingView.PROFILE_SEARCH_CELL);

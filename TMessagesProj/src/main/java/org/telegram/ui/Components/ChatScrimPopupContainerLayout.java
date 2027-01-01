@@ -206,6 +206,7 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
 
     public void applyViewBottom(FrameLayout bottomView) {
         if (bottomView != null) {
+            popupWindowLayout.applyPanelBackground(bottomView);
             this.bottomViews.add(bottomView);
             updateBottomOffset();
         }

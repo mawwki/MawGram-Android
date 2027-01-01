@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.mawgram.glass">
+  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
+  <instrumentation android:name=".GlassChecks" android:targetPackage="com.mawwki.mawgram" android:label="MawGram local screen checks" />
+  <instrumentation android:name=".Task8Checks" android:targetPackage="com.mawwki.mawgram" android:label="MawGram architecture checks" />
+  <instrumentation android:name=".NavigationChecks" android:targetPackage="com.mawwki.mawgram" android:label="MawGram navigation regression checks" />
+  <application android:label="MawGram local screen checks" android:allowBackup="false" />
+</manifest>

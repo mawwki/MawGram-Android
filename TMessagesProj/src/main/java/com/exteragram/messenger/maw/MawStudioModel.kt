@@ -5,23 +5,6 @@ import kotlin.math.min
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Carry the remainder between vsyncs, including 24/45 fps on a 60 Hz display. */
-internal class StudioFramePacer {
-    private var next = 0L
-    private var rate = 0
-
-    fun due(now: Long, fps: Int): Boolean {
-        val interval = 1_000_000_000L / fps
-        if (fps != rate || now - next >= interval) {
-            next = now
-            rate = fps
-        }
-        if (now + 500_000L < next) return false
-        next += interval
-        return true
-    }
-}
-
 /** Count presented frames, not refreshes. Ignore pauses and allow slow recovery after sustained headroom. */
 internal class StudioResolution {
     private var start = 0L
@@ -30,7 +13,7 @@ internal class StudioResolution {
     private var frames = 0
     private var stable = 0
     private var level = 0
-    val scale get() = (8 - level) / 10f
+    val scale get() = if (level == 0) .75f else (8 - level) / 10f
 
     fun presented(now: Long, fps: Int) {
         if (fps != rate || now - last > 500_000_000L) {
@@ -74,22 +57,32 @@ internal class StudioRotation {
     }
 }
 
-/** Accumulate elapsed time so changing speed or pausing never seeks through the 14-second loop. */
+/** The UI thread advances once per VSYNC. Snapshot and shader consumers only read [phase]. */
 internal class StudioClock {
     private var lastTime = -1L
     private var position = 0L
+    @Volatile var phase = 0f
+        private set
 
-    fun phase(nowMs: Long, speed: Int): Float {
-        if (lastTime >= 0) {
-            val delta = (nowMs - lastTime).coerceIn(0, 100)
-            position = (position + delta * speed.coerceIn(0, 220)) % PERIOD
+    fun pause() { lastTime = -1L }
+
+    fun phaseNanos(nowNanos: Long, speed: Int): Float {
+        if (speed <= 0) {
+            pause()
+            return phase
         }
-        lastTime = nowMs
-        return (position * (2 * PI / PERIOD)).toFloat()
+        if (nowNanos <= lastTime) return phase
+        if (lastTime >= 0) {
+            val delta = min(nowNanos - lastTime, 33_000_000L)
+            position = (position + delta * min(speed, 220)) % PERIOD
+            phase = (position * (2 * PI / PERIOD)).toFloat()
+        }
+        lastTime = nowNanos
+        return phase
     }
 
     private companion object {
-        const val PERIOD = 14_000L * 100
+        const val PERIOD = 14_000_000_000L * 100
     }
 }
 

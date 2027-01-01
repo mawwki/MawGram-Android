@@ -29,9 +29,15 @@ vec3 studioColor(vec2 uv) {
     float bandId = floor(bandCoord);
     float bandFrac = fract(bandCoord);
 
-    // Ultra-crisp uniform 1.2px contour hairline
-    float distToEdge = min(bandFrac, 1.0 - bandFrac) / (gradLen * bands * 0.0046 + 0.012);
-    float contourLine = exp(-distToEdge * distToEdge * 4.5);
+    // Integrate the hairline over the actual raster footprint. Its analytic
+    // gradient works on both AGSL and ES2 (which cannot assume OES derivatives).
+    // Preserve integrated light as the buffer changes size, rather than widening
+    // an undersampled line at full peak brightness.
+    float lineWidth = gradLen * bands * 0.0046 + 0.012;
+    float footprint = (abs(grad.x) + abs(grad.y)) * (bands * 1.50 / min(u_res.x, u_res.y));
+    float filteredWidth = sqrt(lineWidth * lineWidth + 0.75 * footprint * footprint);
+    float distToEdge = min(bandFrac, 1.0 - bandFrac) / filteredWidth;
+    float contourLine = exp(-distToEdge * distToEdge * 4.5) * (lineWidth / filteredWidth);
     float terraceShade = smoothstep(0.0, 0.14, bandFrac) * (1.0 - 0.28 * smoothstep(0.82, 1.0, bandFrac));
 
     vec3 L = normalize(vec3(-0.5, 0.65, 0.7));

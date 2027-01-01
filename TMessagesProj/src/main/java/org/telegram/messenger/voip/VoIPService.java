@@ -4760,7 +4760,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			try {
 				finalState.debugLog = getStringFromFile(VoIPHelper.getLogFilePath("" + privateCall.id, true));
 			} catch (Exception e) {
-				e.printStackTrace();
+				org.telegram.messenger.PrivateLog.e(e);
 			}
 		}
 		final MessagesController messagesController = MessagesController.getInstance(currentAccount);

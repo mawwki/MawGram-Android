@@ -18,6 +18,7 @@ import androidx.media3.datasource.FileDataSource;
 
 import com.google.android.gms.cast.MediaMetadata;
 
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.secretmedia.ExtendedDefaultDataSourceFactory;
@@ -131,12 +132,12 @@ public class ChromecastFileServer extends NanoHTTPD {
     public Response serve(IHTTPSession session) {
         final int reqId = this.reqId.incrementAndGet();
 
-        Log.d(TAG, "Request " + reqId + " " + session.getMethod() + " " + session.getUri() + " " + session.getHeaders().get("range"));
+        if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "Request " + reqId);
         try {
             // Log.d(TAG, "Response " + reqId);
             return addCorsHeaders(serveImpl(session));
         } catch (Throwable e) {
-            Log.d(TAG, "Error " + reqId);
+            if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "Error " + reqId);
             return addCorsHeaders(newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "Error reading file"));
         }
     }

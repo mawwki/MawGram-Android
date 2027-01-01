@@ -63,11 +63,14 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleOwner;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawMotion;
-import com.exteragram.messenger.maw.MawTransition;
+import com.exteragram.messenger.maw.MawStudioBackdrop;
+import com.exteragram.messenger.maw.MawStudio;
 import com.exteragram.messenger.utils.AppUtils;
 import com.exteragram.messenger.utils.system.VibratorUtils;
 import com.exteragram.messenger.utils.ui.predictiveback.PredictiveBackAnimationHelper;
@@ -201,19 +204,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (!fragmentsStack.isEmpty()) {
                 lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
             }
-            // Restoring a stack can attach more than one fragment to the front container.
-            // Keep sheets and preview/transition participants, but skip covered roots and headers.
-            if (this == containerView && lastFragment != null && lastFragment.fragmentView != null
-                    && lastFragment.fragmentView.getParent() == this && lastFragment.fragmentView != child
-                    && lastFragment.actionBar != child && lastFragment.fragmentView.getVisibility() == VISIBLE
-                    && !inPreviewMode && !transitionAnimationPreviewMode && !previewOpenAnimationInProgress
-                    && !transitionAnimationInProgress && !animationInProgress && !startedTracking
-                    && !MawGlass.isTelegramMode()) {
-                for (int i = fragmentsStack.size() - 2; i >= 0; --i) {
-                    final BaseFragment covered = fragmentsStack.get(i);
-                    if (child == covered.fragmentView || child == covered.actionBar) return false;
-                }
-            }
             if (sheetFragment != null && sheetFragment.sheetsStack != null && !sheetFragment.sheetsStack.isEmpty()) {
                 lastFragment = sheetFragment;
             }
@@ -275,7 +265,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
         @Override
         public boolean hasOverlappingRendering() {
-            return Build.VERSION.SDK_INT >= 28;
+            return this == materialForeground || Build.VERSION.SDK_INT >= 28;
         }
 
         @Override
@@ -467,6 +457,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
         @Override
         protected void onDraw(@NonNull Canvas canvas) {
+            // Composite the wallpaper and transparent page together before applying
+            // page alpha. Otherwise the previous text survives under glass at alpha 1.
+            if (this == materialForeground && !isSheet && !isLayersLayout) {
+                MawGlass.paintNavigationBackground(canvas, this);
+            }
             if (fragmentPanTranslationOffset != 0) {
                 int color = Theme.getColor(Theme.key_windowBackgroundWhite);
                 if (backgroundColor != color) {
@@ -602,6 +597,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     private Runnable waitingForKeyboardCloseRunnable;
     private Runnable delayedOpenAnimationRunnable;
+    private WallpaperOpen pendingWallpaperOpen;
 
     private boolean inBubbleMode;
 
@@ -790,15 +786,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private boolean inActionMode;
     private int startedTrackingPointerId;
     private Runnable onCloseAnimationEndRunnable;
+    private Runnable onOpenAnimationStartRunnable;
     private Runnable onOpenAnimationEndRunnable;
     private boolean useAlphaAnimations;
     private View backgroundView;
     private boolean removeActionBarExtraHeight;
-    private Runnable animationRunnable;
 
     private float animationProgress;
     private float aospTransitionDuration;
-    private long lastFrameTime;
 
     private String titleOverlayText;
     private int titleOverlayTextId;
@@ -900,6 +895,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void setFragmentStack(List<BaseFragment> stack) {
+        finishNavigationTransition();
         this.fragmentsStack = stack;
 
         if (bottomSheetTabs != null) {
@@ -1000,6 +996,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        finishNavigationTransition();
         super.onConfigurationChanged(newConfig);
         if (!fragmentsStack.isEmpty()) {
             for (int a = 0, N = fragmentsStack.size(); a < N; a++) {
@@ -1036,6 +1033,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
         isKeyboardVisible = measureKeyboardHeight() > dp(20);
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        if (oldw > 0 && oldh > 0 && (w != oldw || h != oldh)) {
+            finishNavigationTransition();
+        }
+        super.onSizeChanged(w, h, oldw, oldh);
     }
 
     private boolean lastPortrait;
@@ -1174,25 +1179,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void onResume() {
-//        if (transitionAnimationInProgress) {
-//            if (currentAnimation != null) {
-//                currentAnimation.cancel();
-//                currentAnimation = null;
-//            }
-//            if (animationRunnable != null) {
-//                AndroidUtilities.cancelRunOnUIThread(animationRunnable);
-//                animationRunnable = null;
-//            }
-//            if (waitingForKeyboardCloseRunnable != null) {
-//                AndroidUtilities.cancelRunOnUIThread(waitingForKeyboardCloseRunnable);
-//                waitingForKeyboardCloseRunnable = null;
-//            }
-//            if (onCloseAnimationEndRunnable != null) {
-//                onCloseAnimationEnd();
-//            } else if (onOpenAnimationEndRunnable != null) {
-//                onOpenAnimationEnd();
-//            }
-//        }
         if (!fragmentsStack.isEmpty()) {
             BaseFragment lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
             lastFragment.onResume();
@@ -1215,6 +1201,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void onPause() {
+        finishNavigationTransition();
         if (!fragmentsStack.isEmpty()) {
             BaseFragment lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
             lastFragment.onPause();
@@ -1236,7 +1223,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
-        onTouchEvent(null);
+        if (disallowIntercept) {
+            cancelTouchSwipe();
+        }
         super.requestDisallowInterceptTouchEvent(disallowIntercept);
     }
 
@@ -1250,6 +1239,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        if (!isSheet && !isLayersLayout && MawMotion.usesMaterialTransitions() && !fragmentsStack.isEmpty()) {
+            MawGlass.paintNavigationBackground(canvas, this);
+        }
         if (bottomSheetTabs != null && getBottomTabsHeight(true) > 0) {
             canvas.drawRect(0, getHeight() - (systemAndDisplayInsets.bottom + bottomSheetTabs.getMeasuredHeight()),
                     getWidth(), getHeight(), bottomSheetTabs.getBackgroundPaint());
@@ -1280,14 +1272,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        if (child == containerViewBack && !transitionAnimationInProgress && !animationInProgress
-                && !startedTracking && !inPreviewMode && !transitionAnimationPreviewMode
-                && !previewOpenAnimationInProgress && innerTranslationX == 0f
-                && overrideWidthOffset == -1 && !newBackTransitions() && springRouteBackgroundDrawable == null
-                && containerView.getVisibility() == VISIBLE && containerView.getAlpha() == 1f
-                && containerView.getChildCount() > 0 && !MawGlass.isTelegramMode()) {
-            return false;
-        }
         if (drawerLayoutContainer != null && drawerLayoutContainer.isDrawCurrentPreviewFragmentAbove()) {
             if (inPreviewMode || transitionAnimationPreviewMode || previewOpenAnimationInProgress) {
                 if (child == (oldFragment != null && oldFragment.inPreviewMode ? containerViewBack : containerView)) {
@@ -1409,9 +1393,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         final boolean result = super.drawChild(canvas, child, drawingTime);
         canvas.restoreToCount(restoreCount);
 
-        if (child == materialUnderlay && materialDim > 0f && transitionAnimationInProgress) {
-            canvas.drawColor(Color.argb(Math.round(54f * materialDim), 0, 0, 0));
-        }
         if (!predictiveBackTransition && springRouteBackgroundDrawable == null && (translationX != 0 || overrideWidthOffset != -1)) {
             int widthOffset = overrideWidthOffset != -1 ? overrideWidthOffset : width - translationX;
             if (child == getBackgroundView()) {
@@ -1571,6 +1552,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         containerViewBack.setScaleY(1f);
         containerViewBack.setTranslationY(0f);
         containerView.setLayerType(LAYER_TYPE_NONE, null);
+        // A committed swipe swaps the containers; release the outgoing layer too.
+        containerViewBack.setLayerType(LAYER_TYPE_NONE, null);
         predictiveBackAnimation.reset();
         predictiveBackBackgroundDrawable = null;
         springRouteBackgroundDrawable = null;
@@ -1623,7 +1606,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             presentingFragmentDescriptions = lastFragment.getThemeDescriptions();
         }
 
-        containerView.setLayerType(LAYER_TYPE_HARDWARE, null);
+        if (MawMotion.canCacheTransition(containerView)) {
+            containerView.setLayerType(LAYER_TYPE_HARDWARE, null);
+        }
 
         BaseFragment currentFragment = fragmentsStack.get(fragmentsStack.size() - 1);
         currentFragment.prepareFragmentToSlide(true, true);
@@ -1635,11 +1620,35 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
     }
 
+    private void releaseTouchTracking() {
+        maybeStartTracking = false;
+        beginTrackingSent = false;
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
+    }
+
+    private void cancelTouchSwipe() {
+        // A released swipe and predictive back have their own completion callbacks.
+        if (animationInProgress || predictiveBackInProgress) {
+            return;
+        }
+        if (startedTracking) {
+            onSlideAnimationEnd(true);
+        }
+        releaseTouchTracking();
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        if (ev == null || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            cancelTouchSwipe();
+            return false;
+        }
         if (!checkTransitionAnimation() && !inActionMode && !animationInProgress && !predictiveBackInProgress) {
             if (fragmentsStack.size() > 1 && allowSwipe()) {
-                if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN) {
+                if (ev.getAction() == MotionEvent.ACTION_DOWN) {
                     BaseFragment currentFragment = fragmentsStack.get(fragmentsStack.size() - 1);
                     if (!currentFragment.isSwipeBackEnabled(ev)) {
                         maybeStartTracking = false;
@@ -1656,7 +1665,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     if (velocityTracker != null) {
                         velocityTracker.clear();
                     }
-                } else if (ev != null && ev.getAction() == MotionEvent.ACTION_MOVE && ev.getPointerId(0) == startedTrackingPointerId) {
+                } else if (ev.getAction() == MotionEvent.ACTION_MOVE && ev.getPointerId(0) == startedTrackingPointerId) {
                     if (velocityTracker == null) {
                         velocityTracker = VelocityTracker.obtain();
                     }
@@ -1697,7 +1706,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                             setInnerTranslationX(dx);
                         }
                     }
-                } else if (ev != null && ev.getPointerId(0) == startedTrackingPointerId && (ev.getAction() == MotionEvent.ACTION_CANCEL || ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_POINTER_UP)) {
+                } else if (ev.getPointerId(0) == startedTrackingPointerId && (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_POINTER_UP)) {
                     if (velocityTracker == null) {
                         velocityTracker = VelocityTracker.obtain();
                     }
@@ -1762,10 +1771,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                             animationInProgress = true;
                             layoutToIgnore = containerViewBack;
 
-                            if (velocityTracker != null) {
-                                velocityTracker.recycle();
-                                velocityTracker = null;
-                            }
+                            releaseTouchTracking();
                             return startedTracking;
                         }
 
@@ -1778,21 +1784,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                             containerView.setLayerType(LAYER_TYPE_NONE, null);
                         }
                     }
-                    if (velocityTracker != null) {
-                        velocityTracker.recycle();
-                        velocityTracker = null;
-                    }
-                } else if (ev == null) {
-                    maybeStartTracking = false;
-                    startedTracking = false;
-                    layoutToIgnore = null;
-                    if (containerView != null) {
-                        containerView.setLayerType(LAYER_TYPE_NONE, null);
-                    }
-                    if (velocityTracker != null) {
-                        velocityTracker.recycle();
-                        velocityTracker = null;
-                    }
+                    releaseTouchTracking();
                 }
             }
             return startedTracking;
@@ -2135,17 +2127,57 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
     }
 
-    private void onAnimationEndCheck(boolean byCheck) {
-        materialUnderlay = null;
-        materialDim = 0f;
-        if (byCheck && currentAnimation != null && materialDuration > 0) {
-            AnimatorSet interrupted = currentAnimation;
-            currentAnimation = null;
-            interrupted.cancel();
+    /** Commit requested navigation before this owner is hidden, resized or its stack is transferred. */
+    @Override
+    public void finishNavigationTransition() {
+        if (transitionAnimationInProgress) {
+            onAnimationEndCheck(true);
         }
-        onCloseAnimationEnd();
-        onOpenAnimationEnd();
-        if (delayedOpenAnimationRunnable != null && materialDuration > 0) {
+        // A back gesture without a committed endpoint is cancelled. A released gesture
+        // already owns an endpoint and is completed before anyone may mutate its stack.
+        if (backAnimator != null) {
+            backAnimator.end();
+        } else if (currentSpringAnimation != null && animationInProgress) {
+            // Its end listener commits the endpoint already chosen on finger release.
+            SpringAnimation animation = currentSpringAnimation;
+            currentSpringAnimation = null;
+            animation.cancel();
+        } else if (startedTracking || predictiveBackInProgress) {
+            predictiveInput = false;
+            predictiveBackInProgress = false;
+            predictiveBackHasProgress = false;
+            predictiveBackAnimation.reset();
+            onSlideAnimationEnd(true);
+        }
+        releaseTouchTracking();
+        if (containerView != null && containerViewBack != null && !transitionAnimationInProgress && !animationInProgress && !inPreviewMode) {
+            resetViewProperties(containerView);
+            resetViewProperties(containerViewBack);
+            setInnerTranslationX(0);
+        }
+    }
+
+    private void onAnimationEndCheck(boolean byCheck) {
+        final boolean closing = onCloseAnimationEndRunnable != null;
+        final Runnable completion = closing ? onCloseAnimationEndRunnable : onOpenAnimationEndRunnable;
+        if (!transitionAnimationInProgress || completion == null) return;
+
+        // Claim this transition before cancellation or fragment callbacks can reenter
+        // navigation. Every resource below belongs to this completion, never its successor.
+        final Runnable start = onOpenAnimationStartRunnable;
+        final BaseFragment opening = closing ? null : newFragment;
+        onCloseAnimationEndRunnable = null;
+        onOpenAnimationEndRunnable = null;
+        onOpenAnimationStartRunnable = null;
+        transitionAnimationInProgress = false;
+        layoutToIgnore = null;
+        transitionAnimationPreviewMode = false;
+        transitionAnimationStartTime = 0;
+        previewFinishInProgress = false;
+        newFragment = null;
+        oldFragment = null;
+        if (pendingWallpaperOpen != null) pendingWallpaperOpen.cancel();
+        if (delayedOpenAnimationRunnable != null) {
             AndroidUtilities.cancelRunOnUIThread(delayedOpenAnimationRunnable);
             delayedOpenAnimationRunnable = null;
         }
@@ -2153,21 +2185,15 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             AndroidUtilities.cancelRunOnUIThread(waitingForKeyboardCloseRunnable);
             waitingForKeyboardCloseRunnable = null;
         }
-        if (currentAnimation != null) {
-            if (byCheck) {
-                currentAnimation.cancel();
-            }
-            currentAnimation = null;
-        }
-        if (currentSpringAnimation != null) {
-            if (byCheck) {
-                currentSpringAnimation.cancel();
-            }
-            currentSpringAnimation = null;
-        }
-        if (animationRunnable != null) {
-            AndroidUtilities.cancelRunOnUIThread(animationRunnable);
-            animationRunnable = null;
+        final AnimatorSet animation = currentAnimation;
+        final SpringAnimation spring = currentSpringAnimation;
+        currentAnimation = null;
+        currentSpringAnimation = null;
+        if (animation != null && (byCheck || closing)) animation.cancel();
+        if (spring != null && byCheck) spring.cancel();
+        if (materialForeground != null) {
+            materialForeground.invalidate();
+            materialForeground = null;
         }
         setAlpha(1.0f);
         if (useAlphaAnimations && materialDuration > 0) {
@@ -2184,6 +2210,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (aospEdgeExtensionBack != null) {
             aospEdgeExtensionBack.release();
         }
+        // These callbacks may immediately present another page. All shared cleanup
+        // must be finished before giving navigation back to the fragments.
+        MawStudio.endTransition(this);
+        if (start != null) start.run();
+        if (opening != null) opening.finishCustomOpenAnimation();
+        completion.run();
+        checkNeedRebuild();
     }
 
     private void drawAospEdgeExtension(Canvas canvas, View child) {
@@ -2232,13 +2265,24 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (transitionAnimationPreviewMode) {
             return false;
         }
-        if (transitionAnimationInProgress && (transitionAnimationStartTime < System.currentTimeMillis() - 1500 || inPreviewMode)) {
+        if (transitionAnimationInProgress && pendingWallpaperOpen == null
+                && (transitionAnimationStartTime < System.currentTimeMillis() - 1500 || inPreviewMode)) {
             onAnimationEndCheck(true);
         }
         return transitionAnimationInProgress;
     }
 
+    private boolean isPreviewWaitingToOpen() {
+        return transitionAnimationPreviewMode && (pendingWallpaperOpen != null
+                || delayedOpenAnimationRunnable != null || waitingForKeyboardCloseRunnable != null);
+    }
+
     private boolean transitionBlocksNavigation() {
+        if (isPreviewWaitingToOpen()) {
+            // A preview accepts navigation during its opening. Release all pending
+            // work before the next transition takes ownership of its containers.
+            onAnimationEndCheck(true);
+        }
         if (!checkTransitionAnimation()) {
             return false;
         }
@@ -2429,10 +2473,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     // https://github.com/Nekogram/Nekogram/commit/c74806a711ce3be4f20ec0b9a78ac5e1a97f00f8
     private LayoutContainer getBackgroundView() {
-        return transitionAnimationInProgress && !openingAnimation ? containerView : containerViewBack;
+        return getForegroundView() == containerView ? containerViewBack : containerView;
     }
 
     private LayoutContainer getForegroundView() {
+        if (materialForeground != null) return materialForeground;
         return !transitionAnimationInProgress || openingAnimation ? containerView : containerViewBack;
     }
 
@@ -2471,26 +2516,23 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     // Keep one timing decision across keyboard delays and asynchronous fragment setup.
     private long materialDuration = -1;
-    private View materialUnderlay;
-    private float materialDim;
+    private LayoutContainer materialForeground;
+
+    private void prepareMaterialTransition(boolean open) {
+        // A pop swaps the logical containers but leaves the closing page on top
+        // for the stock slide. Material transitions always introduce the new page above.
+        if (!open) {
+            bringChildToFront(containerView);
+            if (sheetContainer != null) bringChildToFront(sheetContainer);
+        }
+        materialForeground = containerView;
+        materialForeground.invalidate();
+        applyMaterialTransition(open, 0f);
+    }
 
     private void applyMaterialTransition(boolean open, float progress) {
-        openingAnimation = open;
-        final View front = open ? containerView : containerViewBack;
-        final View back = open ? containerViewBack : containerView;
-        final float visible = open ? progress : 1f - progress;
-        final float scale = MawTransition.scale(visible);
-        front.setAlpha(visible);
-        front.setScaleX(scale);
-        front.setScaleY(scale);
-        front.setTranslationX(dpf2(12) * (1f - visible));
-        materialUnderlay = back;
-        materialDim = visible * visible * (3f - 2f * visible);
+        MawMotion.applyPageTransition(containerViewBack, containerView, open, progress);
         invalidate();
-        final float underScale = MawTransition.backgroundScale(visible);
-        back.setScaleX(underScale);
-        back.setScaleY(underScale);
-        back.setTranslationX(-MawTransition.parallax(getWidth(), visible));
     }
 
     private void startMaterialTransition(boolean open) {
@@ -2519,20 +2561,18 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         currentAnimation.start();
     }
 
-    private void startLayoutAnimation(final boolean open, final boolean first, final boolean preview) {
-        if (first && !preview && materialDuration > 0) {
+    private void startLayoutAnimation(final boolean open, final boolean preview) {
+        MawStudio.beginTransition(this);
+        if (!preview && materialDuration > 0) {
             startMaterialTransition(open);
             return;
         }
         final boolean useAospTransition = !preview && ExteraConfig.getAospTransitions();
         final boolean useSpringAnimation = ExteraConfig.getSpringAnimations();
-        if (first) {
-            animationProgress = 0.0f;
-            lastFrameTime = System.nanoTime() / 1000000;
-            if (useAospTransition) {
-                aospTransitionBackgroundDrawable = PredictiveBackAnimationHelper.getTransitionBackground(fragmentsStack, getLastFragment());
-                aospTransitionDuration = WindowTransitionAnimationHelper.getDuration();
-            }
+        animationProgress = 0.0f;
+        if (useAospTransition) {
+            aospTransitionBackgroundDrawable = PredictiveBackAnimationHelper.getTransitionBackground(fragmentsStack, getLastFragment());
+            aospTransitionDuration = WindowTransitionAnimationHelper.getDuration();
         }
         if (useSpringAnimation) {
             if (preview) {
@@ -2593,9 +2633,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     }
                 });
                 expandAnimation.addEndListener((animation, canceled, value, velocity) -> {
-                    onAnimationEndCheck(false);
-                    setInnerTranslationX(0);
+                    if (animation == currentSpringAnimation) {
+                        currentSpringAnimation = null;
+                        onAnimationEndCheck(false);
+                        setInnerTranslationX(0);
+                    }
                 });
+                currentSpringAnimation = expandAnimation;
                 expandAnimation.start();
                 return;
             }
@@ -2639,87 +2683,78 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             currentSpringAnimation.start();
             return;
         }
-        AndroidUtilities.runOnUIThread(animationRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (animationRunnable != this) {
-                    return;
-                }
-                animationRunnable = null;
-                if (first) {
-                    transitionAnimationStartTime = System.currentTimeMillis();
-                }
-                long newTime = System.nanoTime() / 1000000;
-                long dt = newTime - lastFrameTime;
-                if (dt > 40 && first) {
-                    dt = 0;
-                } else if (dt > 18 && !useAospTransition) {
-                    dt = 18;
-                }
-                lastFrameTime = newTime;
-                float duration = useAospTransition ? aospTransitionDuration : preview && open ? 190.0f : 150.0f;
-                animationProgress += dt / duration;
-                if (animationProgress > 1.0f) {
-                    animationProgress = 1.0f;
-                }
-                dispatchLayoutProgress();
-                float interpolated;
-                if (useAospTransition) {
-                    interpolated = animationProgress;
-                } else if (preview) {
-                    if (open) {
-                        interpolated = overshootInterpolator.getInterpolation(animationProgress);
-                    } else {
-                        interpolated = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(animationProgress);
-                    }
+        // ValueAnimator uses Choreographer's frame time. A late frame advances the
+        // route by its real elapsed time instead of extending it with a dt clamp.
+        ValueAnimator progress = ValueAnimator.ofFloat(0f, 1f);
+        progress.setDuration(Math.max(1L, Math.round(useAospTransition ? aospTransitionDuration : preview && open ? 190f : 150f)));
+        progress.setInterpolator(null);
+        progress.addUpdateListener(animation -> {
+            animationProgress = (float) animation.getAnimatedValue();
+            dispatchLayoutProgress();
+            float interpolated;
+            if (useAospTransition) {
+                interpolated = animationProgress;
+            } else if (preview) {
+                if (open) {
+                    interpolated = overshootInterpolator.getInterpolation(animationProgress);
                 } else {
-                    interpolated = decelerateInterpolator.getInterpolation(animationProgress);
+                    interpolated = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(animationProgress);
                 }
-                if (useAospTransition) {
-                    WindowTransitionAnimationHelper.apply(containerView, containerViewBack, open, interpolated);
+            } else {
+                interpolated = decelerateInterpolator.getInterpolation(animationProgress);
+            }
+            if (useAospTransition) {
+                WindowTransitionAnimationHelper.apply(containerView, containerViewBack, open, interpolated);
+                invalidate();
+            } else if (open) {
+                float clampedInterpolated = MathUtils.clamp(interpolated, 0, 1);
+                containerView.setAlpha(clampedInterpolated);
+                if (preview) {
+                    containerView.setScaleX(0.7f + 0.3f * interpolated);
+                    containerView.setScaleY(0.7f + 0.3f * interpolated);
+                    if (previewMenu != null) {
+                        containerView.setTranslationY(dp(40) * (1f - interpolated));
+                        previewMenu.setTranslationY(-dp(40 + 30) * (1f - interpolated));
+                        previewMenu.setScaleX(0.95f + 0.05f * interpolated);
+                        previewMenu.setScaleY(0.95f + 0.05f * interpolated);
+                    }
+                    previewBackgroundDrawable.setAlpha((int) (0x2e * clampedInterpolated));
+                    Theme.moveUpDrawable.setAlpha((int) (255 * clampedInterpolated));
+                    containerView.invalidate();
                     invalidate();
-                } else if (open) {
-                    float clampedInterpolated = MathUtils.clamp(interpolated, 0, 1);
-                    containerView.setAlpha(clampedInterpolated);
-                    if (preview) {
-                        containerView.setScaleX(0.7f + 0.3f * interpolated);
-                        containerView.setScaleY(0.7f + 0.3f * interpolated);
-                        if (previewMenu != null) {
-                            containerView.setTranslationY(dp(40) * (1f - interpolated));
-                            previewMenu.setTranslationY(-dp(40 + 30) * (1f - interpolated));
-                            previewMenu.setScaleX(0.95f + 0.05f * interpolated);
-                            previewMenu.setScaleY(0.95f + 0.05f * interpolated);
-                        }
-                        previewBackgroundDrawable.setAlpha((int) (0x2e * clampedInterpolated));
-                        Theme.moveUpDrawable.setAlpha((int) (255 * clampedInterpolated));
-                        containerView.invalidate();
-                        invalidate();
-                    } else {
-                        containerView.setTranslationX(dp(48) * (1.0f - interpolated));
-                    }
                 } else {
-                    float clampedReverseInterpolated = MathUtils.clamp(1f - interpolated, 0, 1);
-                    containerViewBack.setAlpha(clampedReverseInterpolated);
-                    if (preview) {
-                        containerViewBack.setScaleX(0.9f + 0.1f * (1.0f - interpolated));
-                        containerViewBack.setScaleY(0.9f + 0.1f * (1.0f - interpolated));
-                        previewBackgroundDrawable.setAlpha((int) (0x2e * clampedReverseInterpolated));
-                        if (previewMenu == null) {
-                            Theme.moveUpDrawable.setAlpha((int) (255 * clampedReverseInterpolated));
-                        }
-                        containerView.invalidate();
-                        invalidate();
-                    } else {
-                        containerViewBack.setTranslationX(dp(48) * interpolated);
-                    }
+                    containerView.setTranslationX(dp(48) * (1.0f - interpolated));
                 }
-                if (animationProgress < 1) {
-                    startLayoutAnimation(open, false, preview);
+            } else {
+                float clampedReverseInterpolated = MathUtils.clamp(1f - interpolated, 0, 1);
+                containerViewBack.setAlpha(clampedReverseInterpolated);
+                if (preview) {
+                    containerViewBack.setScaleX(0.9f + 0.1f * (1.0f - interpolated));
+                    containerViewBack.setScaleY(0.9f + 0.1f * (1.0f - interpolated));
+                    previewBackgroundDrawable.setAlpha((int) (0x2e * clampedReverseInterpolated));
+                    if (previewMenu == null) {
+                        Theme.moveUpDrawable.setAlpha((int) (255 * clampedReverseInterpolated));
+                    }
+                    containerView.invalidate();
+                    invalidate();
                 } else {
+                    containerViewBack.setTranslationX(dp(48) * interpolated);
+                }
+            }
+        });
+        currentAnimation = new AnimatorSet();
+        currentAnimation.play(progress);
+        currentAnimation.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (animation == currentAnimation) {
+                    currentAnimation = null;
                     onAnimationEndCheck(false);
                 }
             }
         });
+        transitionAnimationStartTime = System.currentTimeMillis();
+        currentAnimation.start();
     }
 
     @Override
@@ -2947,6 +2982,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
 
         if (needAnimation || preview) {
+            onOpenAnimationStartRunnable = () -> {
+                if (currentFragment != null) {
+                    currentFragment.onTransitionAnimationStart(false, false);
+                }
+                fragment.onTransitionAnimationStart(true, false);
+            };
             if (useAlphaAnimations && fragmentsStack.size() == 1) {
                 presentFragmentInternalRemoveOld(removeLast, currentFragment);
 
@@ -2960,30 +3001,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     fragment.onTransitionAnimationEnd(true, false);
                     fragment.onBecomeFullyVisible();
                 };
-                ArrayList<Animator> animators = new ArrayList<>();
-                animators.add(ObjectAnimator.ofFloat(this, View.ALPHA, 0.0f, 1.0f));
-                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_X, materialDuration > 0 ? 0.96f : 0.9f, 1.0f));
-                animators.add(ObjectAnimator.ofFloat(this, View.SCALE_Y, materialDuration > 0 ? 0.96f : 0.9f, 1.0f));
-                if (backgroundView != null) {
-                    backgroundView.setVisibility(VISIBLE);
-                    animators.add(ObjectAnimator.ofFloat(backgroundView, View.ALPHA, 0.0f, 1.0f));
-                }
-                if (currentFragment != null) {
-                    currentFragment.onTransitionAnimationStart(false, false);
-                }
-                fragment.onTransitionAnimationStart(true, false);
-                currentAnimation = new AnimatorSet();
-                currentAnimation.playTogether(animators);
-                currentAnimation.setInterpolator(materialDuration > 0 ? MawMotion.transitionInterpolator(true) : CubicBezierInterpolator.EASE_OUT_QUINT);
-                currentAnimation.setDuration(materialDuration > 0 ? materialDuration : 200);
-                if (materialDuration > 0) MawMotion.cacheDuring(currentAnimation, this);
-                currentAnimation.addListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        onAnimationEndCheck(false);
-                    }
-                });
-                currentAnimation.start();
+                afterWallpaperFrame(fragment, this::startAlphaOpen);
             } else {
                 transitionAnimationPreviewMode = preview;
                 transitionAnimationStartTime = System.currentTimeMillis();
@@ -3004,115 +3022,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     fragment.onTransitionAnimationEnd(true, false);
                     fragment.onBecomeFullyVisible();
                 };
-                boolean noDelay;
-                if (noDelay = !fragment.needDelayOpenAnimation()) {
-                    if (currentFragment != null) {
-                        currentFragment.onTransitionAnimationStart(false, false);
-                    }
-                    fragment.onTransitionAnimationStart(true, false);
-                }
-
                 delayedAnimationResumed = false;
                 oldFragment = currentFragment;
                 newFragment = fragment;
-                AnimatorSet animation = null;
-                if (!preview) {
-                    animation = fragment.onCustomTransitionAnimation(true, () -> onAnimationEndCheck(false));
-                }
-                if (animation == null) {
-                    if (materialDuration > 0) {
-                        applyMaterialTransition(true, 0f);
-                    } else if (!preview && ExteraConfig.getAospTransitions()) {
-                        containerView.setScaleX(1.0f);
-                        containerView.setScaleY(1.0f);
-                        WindowTransitionAnimationHelper.apply(containerView, containerViewBack, true, 0f);
-                    } else if (useSpringAnimation) {
-                        if (preview) {
-                            containerView.setAlpha(0.0f);
-                            containerView.setTranslationX(0.0f);
-                            containerView.setScaleX(0.5f);
-                            containerView.setScaleY(0.5f);
-                        } else {
-                            containerView.setTranslationX(getWidth() - getPaddingLeft() - getPaddingRight());
-                        }
-                    } else {
-                        containerView.setAlpha(0.0f);
-                        if (preview) {
-                            containerView.setTranslationX(0.0f);
-                            containerView.setScaleX(0.9f);
-                            containerView.setScaleY(0.9f);
-                        } else {
-                            containerView.setTranslationX(48.0f);
-                            containerView.setScaleX(1.0f);
-                            containerView.setScaleY(1.0f);
-                        }
-                    }
-                    if (containerView.isKeyboardVisible || containerViewBack.isKeyboardVisible) {
-                        if (currentFragment != null && !preview) {
-                            currentFragment.saveKeyboardPositionBeforeTransition();
-                        }
-                        waitingForKeyboardCloseRunnable = new Runnable() {
-                            @Override
-                            public void run() {
-                                if (waitingForKeyboardCloseRunnable != this) {
-                                    return;
-                                }
-                                waitingForKeyboardCloseRunnable = null;
-                                if (noDelay) {
-                                    if (currentFragment != null) {
-                                        currentFragment.onTransitionAnimationStart(false, false);
-                                    }
-                                    fragment.onTransitionAnimationStart(true, false);
-                                    startLayoutAnimation(true, true, preview);
-                                } else if (delayedOpenAnimationRunnable != null) {
-                                    AndroidUtilities.cancelRunOnUIThread(delayedOpenAnimationRunnable);
-                                    if (delayedAnimationResumed) {
-                                        delayedOpenAnimationRunnable.run();
-                                    } else {
-                                        AndroidUtilities.runOnUIThread(delayedOpenAnimationRunnable, 200);
-                                    }
-                                }
-                            }
-                        };
-                        if (fragment.needDelayOpenAnimation()) {
-                            delayedOpenAnimationRunnable = new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (delayedOpenAnimationRunnable != this) {
-                                        return;
-                                    }
-                                    delayedOpenAnimationRunnable = null;
-                                    if (currentFragment != null) {
-                                        currentFragment.onTransitionAnimationStart(false, false);
-                                    }
-                                    fragment.onTransitionAnimationStart(true, false);
-                                    startLayoutAnimation(true, true, preview);
-                                }
-                            };
-                        }
-                        AndroidUtilities.runOnUIThread(waitingForKeyboardCloseRunnable, 250);
-                    } else if (fragment.needDelayOpenAnimation()) {
-                        delayedOpenAnimationRunnable = new Runnable() {
-                            @Override
-                            public void run() {
-                                if (delayedOpenAnimationRunnable != this) {
-                                    return;
-                                }
-                                delayedOpenAnimationRunnable = null;
-                                fragment.onTransitionAnimationStart(true, false);
-                                startLayoutAnimation(true, true, preview);
-                            }
-                        };
-                        AndroidUtilities.runOnUIThread(delayedOpenAnimationRunnable, 200);
-                    } else {
-                        startLayoutAnimation(true, true, preview);
-                    }
-                } else {
-                    if (!preview && (containerView.isKeyboardVisible || containerViewBack.isKeyboardVisible) && currentFragment != null) {
-                        currentFragment.saveKeyboardPositionBeforeTransition();
-                    }
-                    currentAnimation = animation;
-                }
+                afterWallpaperFrame(fragment, () -> prepareOpenAnimation(fragment, currentFragment, preview, useSpringAnimation), false);
             }
         } else {
             if (backgroundView != null) {
@@ -3128,6 +3041,219 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             fragment.onBecomeFullyVisible();
         }
         return true;
+    }
+
+    /**
+     * The incoming page is already attached. Request a swap independently of its
+     * first draw, since a zero-alpha container can skip drawing its entire subtree.
+     * A callback belongs to exactly one presentation or return to a chat.
+     */
+    private final class WallpaperOpen implements Runnable {
+        final MawStudioBackdrop wallpaper;
+        final Runnable start;
+        final boolean snapshot;
+        final boolean incoming;
+        final float initialAlpha = containerView.getAlpha();
+
+        WallpaperOpen(MawStudioBackdrop wallpaper, Runnable start, boolean snapshot, boolean incoming) {
+            this.wallpaper = wallpaper;
+            this.start = start;
+            this.snapshot = snapshot;
+            this.incoming = incoming;
+        }
+
+        @Override
+        public void run() {
+            if (pendingWallpaperOpen != this) return;
+            // Only the incoming chat owns the first-frame barrier. An outgoing
+            // chat may have been settled before its first swap; its optional
+            // snapshot must never hold the next navigation hostage.
+            if (incoming && wallpaper.awaitStudioFrame(this)) return;
+            if (snapshot) {
+                MawStudio.beginTransition(ActionBarLayout.this);
+                if (wallpaper.awaitTransitionSnapshot(this)) return;
+            }
+            if (pendingWallpaperOpen != this) return;
+            pendingWallpaperOpen = null;
+            containerView.setAlpha(initialAlpha);
+            transitionAnimationStartTime = System.currentTimeMillis();
+            start.run();
+        }
+
+        void cancel() {
+            pendingWallpaperOpen = null;
+            wallpaper.cancelStudioFrame(this);
+            wallpaper.cancelTransitionSnapshot(this);
+            containerView.setAlpha(initialAlpha);
+        }
+    }
+
+    private void afterWallpaperFrame(BaseFragment fragment, Runnable start) {
+        afterWallpaperFrame(fragment, start, true);
+    }
+
+    private void afterWallpaperFrame(BaseFragment fragment, Runnable start, boolean snapshot) {
+        MawStudioBackdrop wallpaper = fragment instanceof ChatActivity
+                ? ((ChatActivity) fragment).getStudioBackdrop() : null;
+        if (snapshot && wallpaper == null && oldFragment instanceof ChatActivity) {
+            wallpaper = ((ChatActivity) oldFragment).getStudioBackdrop();
+        }
+        if (wallpaper != null && wallpaper.getVisibility() == VISIBLE && wallpaper.usesStudioSurface()) {
+            WallpaperOpen request = new WallpaperOpen(wallpaper, start, snapshot, fragment instanceof ChatActivity);
+            pendingWallpaperOpen = request;
+            request.run();
+            if (pendingWallpaperOpen == request) containerView.setAlpha(0f);
+            return;
+        }
+        start.run();
+    }
+
+    private void startCloseAnimation(BaseFragment incoming, boolean preview) {
+        // The incoming chat, or the departing chat when returning to a list,
+        // supplies the current colour frame after the IME has settled.
+        afterWallpaperFrame(incoming, () -> startLayoutAnimation(false, preview));
+    }
+
+    // A committed open owns one start/end pair even if it settles before the
+    // first frame or message load. A second frame request after IME resize
+    // can belong to a transition that has already delivered its start.
+    private void dispatchOpenStart() {
+        Runnable start = onOpenAnimationStartRunnable;
+        onOpenAnimationStartRunnable = null;
+        if (start != null) start.run();
+    }
+
+    private void startAlphaOpen() {
+        MawStudio.beginTransition(this);
+        ArrayList<Animator> animators = new ArrayList<>();
+        animators.add(ObjectAnimator.ofFloat(this, View.ALPHA, 0.0f, 1.0f));
+        animators.add(ObjectAnimator.ofFloat(this, View.SCALE_X, materialDuration > 0 ? 0.96f : 0.9f, 1.0f));
+        animators.add(ObjectAnimator.ofFloat(this, View.SCALE_Y, materialDuration > 0 ? 0.96f : 0.9f, 1.0f));
+        if (backgroundView != null) {
+            backgroundView.setVisibility(VISIBLE);
+            animators.add(ObjectAnimator.ofFloat(backgroundView, View.ALPHA, 0.0f, 1.0f));
+        }
+        dispatchOpenStart();
+        currentAnimation = new AnimatorSet();
+        currentAnimation.playTogether(animators);
+        currentAnimation.setInterpolator(materialDuration > 0 ? MawMotion.transitionInterpolator(true) : CubicBezierInterpolator.EASE_OUT_QUINT);
+        currentAnimation.setDuration(materialDuration > 0 ? materialDuration : 200);
+        if (materialDuration > 0) MawMotion.cacheDuring(currentAnimation, this);
+        currentAnimation.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                onAnimationEndCheck(false);
+            }
+        });
+        currentAnimation.start();
+    }
+
+    private void cacheCustomWallpaperTransition(AnimatorSet animation, BaseFragment source) {
+        final MawStudioBackdrop wallpaper = source instanceof ChatActivity
+                ? ((ChatActivity) source).getStudioBackdrop() : null;
+        final Runnable freeze = () -> {
+            if (currentAnimation != animation || !transitionAnimationInProgress) return;
+            MawStudio.beginTransition(this);
+            if (wallpaper != null && wallpaper.usesStudioSurface()) {
+                wallpaper.awaitTransitionSnapshot(this::invalidate);
+            }
+        };
+        animation.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationStart(Animator animator) { freeze.run(); }
+        });
+        if (animation.isStarted()) freeze.run();
+    }
+
+    private void prepareOpenAnimation(BaseFragment fragment, BaseFragment currentFragment, boolean preview, boolean useSpringAnimation) {
+        final boolean noDelay = delayedAnimationResumed || !fragment.needDelayOpenAnimation();
+        if (noDelay) dispatchOpenStart();
+        AnimatorSet animation = null;
+        if (!preview) {
+            // A fragment may start its animator after this transition was settled.
+            final Runnable completion = onOpenAnimationEndRunnable;
+            animation = fragment.onCustomTransitionAnimation(true, () -> {
+                if (onOpenAnimationEndRunnable == completion) {
+                    onAnimationEndCheck(false);
+                }
+            });
+        }
+        if (animation == null) {
+            if (materialDuration > 0) {
+                prepareMaterialTransition(true);
+            } else if (!preview && ExteraConfig.getAospTransitions()) {
+                containerView.setScaleX(1.0f);
+                containerView.setScaleY(1.0f);
+                WindowTransitionAnimationHelper.apply(containerView, containerViewBack, true, 0f);
+            } else if (useSpringAnimation) {
+                if (preview) {
+                    containerView.setAlpha(0.0f);
+                    containerView.setTranslationX(0.0f);
+                    containerView.setScaleX(0.5f);
+                    containerView.setScaleY(0.5f);
+                } else {
+                    containerView.setTranslationX(getWidth() - getPaddingLeft() - getPaddingRight());
+                }
+            } else {
+                containerView.setAlpha(0.0f);
+                if (preview) {
+                    containerView.setTranslationX(0.0f);
+                    containerView.setScaleX(0.9f);
+                    containerView.setScaleY(0.9f);
+                } else {
+                    containerView.setTranslationX(48.0f);
+                    containerView.setScaleX(1.0f);
+                    containerView.setScaleY(1.0f);
+                }
+            }
+            final Runnable start = () -> {
+                if (!noDelay) dispatchOpenStart();
+                startLayoutAnimation(true, preview);
+            };
+            if (!noDelay) {
+                delayedOpenAnimationRunnable = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (delayedOpenAnimationRunnable != this) return;
+                        delayedOpenAnimationRunnable = null;
+                        // The original surface may have been recreated while loading messages.
+                        afterWallpaperFrame(fragment, start);
+                    }
+                };
+            }
+            if (containerView.isKeyboardVisible || containerViewBack.isKeyboardVisible) {
+                if (currentFragment != null && !preview) {
+                    currentFragment.saveKeyboardPositionBeforeTransition();
+                }
+                waitingForKeyboardCloseRunnable = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (waitingForKeyboardCloseRunnable != this) return;
+                        waitingForKeyboardCloseRunnable = null;
+                        if (noDelay) {
+                            afterWallpaperFrame(fragment, start);
+                        } else if (delayedOpenAnimationRunnable != null) {
+                            if (delayedAnimationResumed) {
+                                delayedOpenAnimationRunnable.run();
+                            } else {
+                                AndroidUtilities.runOnUIThread(delayedOpenAnimationRunnable, 200);
+                            }
+                        }
+                    }
+                };
+                AndroidUtilities.runOnUIThread(waitingForKeyboardCloseRunnable, 250);
+            } else if (noDelay) {
+                afterWallpaperFrame(fragment, start);
+            } else {
+                AndroidUtilities.runOnUIThread(delayedOpenAnimationRunnable, 200);
+            }
+        } else {
+            if (!noDelay) dispatchOpenStart();
+            if (!preview && (containerView.isKeyboardVisible || containerViewBack.isKeyboardVisible) && currentFragment != null) {
+                currentFragment.saveKeyboardPositionBeforeTransition();
+            }
+            currentAnimation = animation;
+            cacheCustomWallpaperTransition(animation, fragment);
+        }
     }
 
     private boolean shouldOpenFragmentOverlay(Dialog visibleDialog) {
@@ -3150,6 +3276,40 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
         ImageLoader.getInstance().onFragmentStackChanged();
         checkBlackScreen(action);
+    }
+
+    /** Move fragment ownership between panes; only the pane-bound views are rebuilt. */
+    public void transferFragmentsTo(ActionBarLayout destination, int fromIndex) {
+        if (destination == this) return;
+        finishNavigationTransition();
+        destination.finishNavigationTransition();
+        if (fromIndex < 0 || fromIndex >= fragmentsStack.size()) return;
+
+        List<BaseFragment> moved = new ArrayList<>(fragmentsStack.subList(fromIndex, fragmentsStack.size()));
+        BaseFragment covered = destination.getLastFragment();
+        if (covered != null) {
+            covered.onBecomeFullyHidden();
+            covered.setPaused(true);
+            covered.detachSheets();
+        }
+        for (BaseFragment fragment : moved) {
+            fragment.onBecomeFullyHidden();
+            fragment.setPaused(true);
+            // onRemoveFromParent tears down pane-bound media/glass registrations. Screens
+            // such as ChatActivity restore those registrations only in createView, so a
+            // retained fragment must receive a fresh view rather than a half-detached root.
+            fragment.clearViews();
+        }
+        fragmentsStack.subList(fromIndex, fragmentsStack.size()).clear();
+        for (BaseFragment fragment : moved) {
+            fragment.setParentLayout(destination);
+            destination.fragmentsStack.add(fragment);
+        }
+        if (fragmentsStack.isEmpty()) currentActionBar = null;
+        showLastFragment();
+        destination.showLastFragment();
+        onFragmentStackChanged("transferFragmentsTo source");
+        destination.onFragmentStackChanged("transferFragmentsTo destination");
     }
 
     @Override
@@ -3424,10 +3584,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             return;
         }
         previewFinishInProgress = true;
-        if (delayedOpenAnimationRunnable != null) {
-            AndroidUtilities.cancelRunOnUIThread(delayedOpenAnimationRunnable);
-            delayedOpenAnimationRunnable = null;
-        }
         closeLastFragment(true);
         if (!transitionAnimationInProgress) {
             previewFinishInProgress = false;
@@ -3442,6 +3598,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         BaseFragment fragment = getLastFragment();
         if (fragment != null && fragment.closeLastFragment()) {
             return;
+        }
+        if (isPreviewWaitingToOpen()) {
+            // A dismissed preview that has not started drawing has no visible exit.
+            forceNoAnimation = true;
         }
         if (delegate != null && !delegate.needCloseLastFragment(this) || onCloseAnimationEndRunnable != null && checkTransitionAnimation() || transitionBlocksNavigation() || fragmentsStack.isEmpty()) {
             return;
@@ -3552,11 +3712,17 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 };
                 AnimatorSet animation = null;
                 if (!inPreviewMode && !transitionAnimationPreviewMode) {
-                    animation = currentFragment.onCustomTransitionAnimation(false, () -> onAnimationEndCheck(false));
+                    // A fragment may start its animator after this transition was settled.
+                    final Runnable completion = onCloseAnimationEndRunnable;
+                    animation = currentFragment.onCustomTransitionAnimation(false, () -> {
+                        if (onCloseAnimationEndRunnable == completion) {
+                            onAnimationEndCheck(false);
+                        }
+                    });
                 }
                 if (animation == null) {
                     if (materialDuration > 0) {
-                        applyMaterialTransition(false, 0f);
+                        prepareMaterialTransition(false);
                     } else if (!inPreviewMode && !transitionAnimationPreviewMode && ExteraConfig.getAospTransitions()) {
                         WindowTransitionAnimationHelper.apply(containerView, containerViewBack, false, 0f);
                     }
@@ -3568,15 +3734,16 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                                     return;
                                 }
                                 waitingForKeyboardCloseRunnable = null;
-                                startLayoutAnimation(false, true, false);
+                                startCloseAnimation(previousFragmentFinal, false);
                             }
                         };
                         AndroidUtilities.runOnUIThread(waitingForKeyboardCloseRunnable, 200);
                     } else {
-                        startLayoutAnimation(false, true, inPreviewMode || transitionAnimationPreviewMode);
+                        startCloseAnimation(previousFragmentFinal, inPreviewMode || transitionAnimationPreviewMode);
                     }
                 } else {
                     currentAnimation = animation;
+                    cacheCustomWallpaperTransition(animation, currentFragment);
                     if (Bulletin.getVisibleBulletin() != null && Bulletin.getVisibleBulletin().isShowing()) {
                         Bulletin.getVisibleBulletin().hide();
                     }
@@ -3652,7 +3819,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void bringToFront(int i) {
-        if (fragmentsStack.isEmpty() || fragmentsStack.size() - 1 == i && fragmentsStack.get(i).fragmentView != null) {
+        finishNavigationTransition();
+        if (i < 0 || i >= fragmentsStack.size()) {
             return;
         }
         for (int a = 0; a < i; a++) {
@@ -3666,13 +3834,17 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (previousFragment.fragmentView != null) {
                 ViewGroup parent = (ViewGroup) previousFragment.fragmentView.getParent();
                 if (parent != null) {
-                    previousFragment.onPause();
+                    previousFragment.setPaused(true);
                     previousFragment.onRemoveFromParent();
                     parent.removeView(previousFragment.fragmentView);
                 }
             }
+            previousFragment.detachSheets();
         }
         BaseFragment previousFragment = fragmentsStack.get(i);
+        if (previousFragment.fragmentView != null && previousFragment.fragmentView.getParent() == containerView) {
+            return;
+        }
         previousFragment.setParentLayout(this);
         View fragmentView = previousFragment.fragmentView;
         if (fragmentView == null) {
@@ -3684,7 +3856,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         } else {
             ViewGroup parent = (ViewGroup) fragmentView.getParent();
             if (parent != null) {
-                previousFragment.onRemoveFromParent();
+                // The owner and view survive a container rebuild. Changing their host
+                // must not tear down media bindings that are initialized by createView.
                 parent.removeView(fragmentView);
             }
         }
@@ -3700,7 +3873,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
         previousFragment.setTitleOverlayTextIfActionBarAttached(titleOverlayText, titleOverlayTextId, overlayAction);
         previousFragment.attachSheets(containerView);
-        previousFragment.onResume();
+        // Rehosting a root is not an Activity resume. In particular, multi-window
+        // configuration callbacks may rebuild panes after the Activity has paused.
+        // Initial creation is resumed by the owner's explicit onResume dispatch.
+        if (!(parentActivity instanceof LifecycleOwner)
+                || ((LifecycleOwner) parentActivity).getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+            previousFragment.setPaused(false);
+        }
         previousFragment.onBecomeFullyVisible();
         currentActionBar = previousFragment.actionBar;
         if (!previousFragment.hasOwnBackground && fragmentView.getBackground() == null) {
@@ -3709,6 +3888,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     public void showLastFragment() {
+        // Completing a pending close can remove the old top, so resolve the index afterward.
+        finishNavigationTransition();
         if (fragmentsStack.isEmpty()) {
             return;
         }
@@ -3739,8 +3920,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (((fragmentsStack.size() > 0 && fragmentsStack.get(fragmentsStack.size() - 1) == fragment) || (fragmentsStack.size() > 1 && fragmentsStack.get(fragmentsStack.size() - 2) == fragment))) {
             if (materialDuration > 0 && transitionAnimationInProgress) {
                 onAnimationEndCheck(true);
-            } else {
+            } else if (onOpenAnimationEndRunnable != null) {
                 onOpenAnimationEnd();
+            } else {
                 onCloseAnimationEnd();
             }
         }
@@ -3756,6 +3938,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     public void removeAllFragments() {
+        finishNavigationTransition();
         for (int a = 0; a < fragmentsStack.size(); a++) {
             removeFragmentFromStackInternal(fragmentsStack.get(a), false);
             a--;
@@ -4043,6 +4226,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void rebuildLogout() {
+        finishNavigationTransition();
         containerView.removeAllViews();
         containerViewBack.removeAllViews();
         currentActionBar = null;
@@ -4102,27 +4286,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private void onCloseAnimationEnd() {
-        if (transitionAnimationInProgress && onCloseAnimationEndRunnable != null) {
-            if (currentAnimation != null) {
-                AnimatorSet animatorSet = currentAnimation;
-                currentAnimation = null;
-                animatorSet.cancel();
-            }
-            transitionAnimationInProgress = false;
-            layoutToIgnore = null;
-            transitionAnimationPreviewMode = false;
-            transitionAnimationStartTime = 0;
-            previewFinishInProgress = false;
-            newFragment = null;
-            oldFragment = null;
-            Runnable endRunnable = onCloseAnimationEndRunnable;
-            onCloseAnimationEndRunnable = null;
-            if (endRunnable != null) {
-                endRunnable.run();
-            }
-            checkNeedRebuild();
-            checkNeedRebuild();
-        }
+        if (onCloseAnimationEndRunnable != null) onAnimationEndCheck(true);
     }
 
     private void checkNeedRebuild() {
@@ -4141,18 +4305,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private void onOpenAnimationEnd() {
-        if (transitionAnimationInProgress && onOpenAnimationEndRunnable != null) {
-            transitionAnimationInProgress = false;
-            layoutToIgnore = null;
-            transitionAnimationPreviewMode = false;
-            transitionAnimationStartTime = 0;
-            newFragment = null;
-            oldFragment = null;
-            Runnable endRunnable = onOpenAnimationEndRunnable;
-            onOpenAnimationEndRunnable = null;
-            endRunnable.run();
-            checkNeedRebuild();
-        }
+        if (onOpenAnimationEndRunnable != null) onAnimationEndCheck(true);
     }
 
     @Override
@@ -4161,19 +4314,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             return;
         }
         if (transitionAnimationInProgress) {
-            if (currentAnimation != null) {
-                currentAnimation.cancel();
-                currentAnimation = null;
-            }
-            if (currentSpringAnimation != null) {
-                currentSpringAnimation.cancel();
-                currentSpringAnimation = null;
-            }
-            if (onCloseAnimationEndRunnable != null) {
-                onCloseAnimationEnd();
-            } else if (onOpenAnimationEndRunnable != null) {
-                onOpenAnimationEnd();
-            }
+            finishNavigationTransition();
             containerView.invalidate();
         }
         if (intent != null) {
@@ -4363,11 +4504,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     protected void onDetachedFromWindow() {
+        MawStudio.endTransition(this);
         super.onDetachedFromWindow();
         attached = false;
-        if (materialDuration > 0 && transitionAnimationInProgress) {
-            onAnimationEndCheck(true);
-        }
+        finishNavigationTransition();
     }
 
     public int measureKeyboardHeight() {

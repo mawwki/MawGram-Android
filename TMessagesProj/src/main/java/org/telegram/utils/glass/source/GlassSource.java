@@ -7,6 +7,11 @@ import androidx.annotation.NonNull;
 public interface GlassSource {
     void draw(@NonNull Canvas canvas, float left, float top, float right, float bottom);
 
+    /** Mutable optical composition belongs to one drawable; immutable captures may be shared. */
+    default GlassSource forDrawable() {
+        return this;
+    }
+
     default long getGenerationId() {
         return 0;
     }

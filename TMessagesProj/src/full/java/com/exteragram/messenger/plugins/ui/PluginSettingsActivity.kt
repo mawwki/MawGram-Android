@@ -18,7 +18,6 @@ import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
 import android.text.InputType
-import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.LinearLayout
@@ -117,8 +116,8 @@ class PluginSettingsActivity : BasePreferencesActivity,
 
     override fun onFragmentCreate(): Boolean {
         if (!::plugin.isInitialized || !super.onFragmentCreate()) return false
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginSettingsRegistered)
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginSettingsUnregistered)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginSettingsRegistered)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginSettingsUnregistered)
         translation.addListener(this)
         translation.resetFailed()
         return true
@@ -420,7 +419,7 @@ class PluginSettingsActivity : BasePreferencesActivity,
                     else -> null
                 }
             } catch (e: Exception) {
-                Log.e("PluginSettings", "Error creating item", e)
+                FileLog.e("Error creating item", e)
                 null
             }
 

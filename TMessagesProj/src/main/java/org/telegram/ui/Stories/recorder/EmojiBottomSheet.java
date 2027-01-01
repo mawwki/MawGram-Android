@@ -1628,7 +1628,6 @@ public class EmojiBottomSheet extends BottomSheet implements NotificationCenter.
 
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.stickersDidLoad);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.groupStickersDidLoad);
-        FileLog.disableGson(true);
 
         if (!onlyStickers) {
             MediaDataController.getInstance(currentAccount).checkStickers(MediaDataController.TYPE_EMOJIPACKS);
@@ -1668,7 +1667,6 @@ public class EmojiBottomSheet extends BottomSheet implements NotificationCenter.
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.groupStickersDidLoad);
         closeKeyboard();
         super.dismiss();
-        FileLog.disableGson(false);
     }
 
     private Utilities.Callback2<Bitmap, Float> drawBlurBitmap;

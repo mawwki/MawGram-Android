@@ -54,7 +54,6 @@ import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RadioButton;
-import com.exteragram.messenger.maw.MawGlass;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ScamDrawable;
 import org.telegram.ui.Components.SeekBarView;
@@ -553,8 +552,8 @@ public class ThemeDescription {
                 }
             }
         } else if ((changeFlags & FLAG_CELLBACKGROUNDCOLOR) != 0) {
-            if (MawGlass.unifiedBackground() && child.getParent() instanceof RecyclerListView
-                    && ((RecyclerListView) child.getParent()).getSectionsDrawBackground()) {
+            if (currentKey == Theme.key_windowBackgroundWhite && child.getParent() instanceof RecyclerListView
+                    && ((RecyclerListView) child.getParent()).isGlassSectionItem(child)) {
                 // The list paints a translucent glass card behind its sections; an opaque white cell background
                 // would cover it and make the card look like stock Telegram
                 child.setBackgroundColor(Color.TRANSPARENT);

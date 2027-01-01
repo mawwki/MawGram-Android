@@ -7,6 +7,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.RectF;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawMotion;
 import android.graphics.Paint;
 import android.view.HapticFeedbackConstants;
@@ -420,9 +421,13 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             float w = getInterpolatedWidthByX(x, this) + stretch;
             float h = getHeight() - getPaddingTop() - getPaddingBottom();
             pill.set(x - w / 2f, (getHeight() - h) / 2f, x + w / 2f, (getHeight() + h) / 2f);
-            int tint = Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), .16f);
-            selectorPaint.setColor(tint);
-            canvas.drawRoundRect(pill, h / 2f, h / 2f, selectorPaint);
+            final int tint = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+            if (MawGlass.enabled()) {
+                MawGlass.paintGlassPill(canvas, pill, h / 2f, tint, 1f, true);
+            } else {
+                selectorPaint.setColor(Theme.multAlpha(tint, .16f));
+                canvas.drawRoundRect(pill, h / 2f, h / 2f, selectorPaint);
+            }
         }
 
         super.dispatchDraw(canvas);

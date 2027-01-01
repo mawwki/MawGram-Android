@@ -22,7 +22,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.disableNotificationDelay
@@ -53,7 +52,7 @@ import org.telegram.ui.ProxyListActivity
 /**
  * 1:1 port of Desktop MawGram "Настройки MawGram" 2x4 Glass Grid Hub (Screenshot 4)!
  * Unified blurred glass background, MawGram squircle logo, version badge, live search pill,
- * Searchable categories in a two-column grid, followed by additional options and support.
+ * Eight searchable categories in a two-column grid and one full-width Other row.
  */
 class MawMainPreferencesActivity : BaseFragment() {
 
@@ -68,13 +67,12 @@ class MawMainPreferencesActivity : BaseFragment() {
 
     private lateinit var gridContainer: LinearLayout
     private lateinit var otherRow: View
-    private lateinit var supportRow: View
     private lateinit var allTiles: List<TileDef>
 
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
         // the header follows the accent: re-tint it on accent / theme changes, also while this screen is covered
-        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
     }
 
     override fun createView(context: Context): View {
@@ -82,7 +80,7 @@ class MawMainPreferencesActivity : BaseFragment() {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle(getString(R.string.MawPreferences))
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
         // the white divider the container draws under the bar would cut a pale line through the accent header
         actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
@@ -94,7 +92,7 @@ class MawMainPreferencesActivity : BaseFragment() {
         })
 
         val rootFrame = MawGlassRootFrame(context)
-        val scroll = ScrollView(context).apply {
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
             setBackgroundColor(Color.TRANSPARENT)
             isVerticalScrollBarEnabled = false
@@ -169,77 +167,48 @@ class MawMainPreferencesActivity : BaseFragment() {
         searchBox.addView(searchEdit, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
         col.addView(searchBox, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0f, 0f, 0f, 14f))
 
-        col.addView(MawSettingsUi.sectionTitle(context, getString(R.string.MawSetupLinkHint)))
         allTiles = listOf(
             TileDef("visual",
                 R.drawable.msg_theme,
                 getString(R.string.MawVisual),
                 getString(R.string.MawVisualInfo),
-                "оформление стиль glass стекло md3e basemd3 telegram акцент цвет обои анимации fps аватар производительность оптимизация кэш память storage cache performance"
+                "оформление стиль glass стекло md3e basemd3 telegram акцент цвет обои анимации fps аватар кастомизация градиент фигуры навигация папки шапка пресеты customize gradient navigation presets"
             ) { openCategory(MawCategoryPreferencesActivity.CAT_VISUAL) },
-            TileDef("customize",
-                R.drawable.maw_ic_palette,
-                getString(R.string.MawCustomize),
-                getString(R.string.MawCustomizeInfo),
-                "кастом кастомайз фон фигуры градиент цвета customize background gradient"
-            ) { presentFragment(MawCustomizationPreferencesActivity()) },
-            TileDef("navigation", R.drawable.msg_customize,
-                getString(R.string.MawSetupNav), getString(R.string.MawSetupNavInfo),
-                "навигация шапка вкладки меню navigation tabs rail"
-            ) { openCategory(MawCategoryPreferencesActivity.CAT_NAV) },
             TileDef("messages",
                 R.drawable.msg_discussion,
                 getString(R.string.MawMessages),
                 getString(R.string.MawMessagesInfo),
-                "сообщения ayugram ghost удаленные история редактирований печать typing ttl"
+                "сообщения ayugram ghost удаленные история редактирований печать typing ttl ввод медиа жесты уведомления input media notifications"
             ) { openCategory(MawCategoryPreferencesActivity.CAT_MESSAGES) },
-            TileDef("input",
-                R.drawable.msg_media,
-                getString(R.string.MawMediaInput),
-                getString(R.string.MawMediaInputInfo),
-                "input emoji round media ввод видео кружки эмодзи символы счётчик margy стили радуга"
-            ) { openCategory(MawCategoryPreferencesActivity.CAT_INPUT) },
             TileDef("translate",
                 R.drawable.msg_translate,
                 getString(R.string.MawTranslate),
                 getString(R.string.MawTranslateInfo),
                 "перевод translate язык сервис"
-            ) { presentFragment(GeneralPreferencesActivity()) },
+            ) { presentFragment(GeneralPreferencesActivity(GeneralPreferencesActivity.Section.TRANSLATION)) },
             TileDef("privacy",
                 R.drawable.msg_secret,
                 getString(R.string.MawPrivate),
                 getString(R.string.MawPrivateInfo),
                 "приватность streamer стример ghost призрак paste guard link hint radar радар"
             ) { openCategory(MawCategoryPreferencesActivity.CAT_PRIVACY) },
-            TileDef("notifications", R.drawable.msg_discussion,
-                getString(R.string.MawSetupAlerts), getString(R.string.MawSetupAlertsInfo),
-                "звуки уведомления notifications"
-            ) { openCategory(MawCategoryPreferencesActivity.CAT_ALERTS) },
             TileDef("network",
                 R.drawable.msg_speed,
                 getString(R.string.MawNetwork),
                 getString(R.string.MawNetworkInfo),
-                "сеть proxy прокси ускорение boost загрузка запуск старт fast start warm производительность dex память"
+                "сеть proxy прокси ускорение boost загрузка скорость скачивание download upload"
             ) { openCategory(MawCategoryPreferencesActivity.CAT_NETWORK) },
-            TileDef("ai", R.drawable.maw_ic_sparkles,
-                getString(R.string.MawSetupAI), getString(R.string.MawSetupAIInfo),
-                "сервисы история искусственный интеллект chat ai"
-            ) { openCategory(MawCategoryPreferencesActivity.CAT_AI) },
             TileDef("guard",
                 if (BuildVars.IS_LITE_VERSION) R.drawable.maw_ic_sparkles else R.drawable.msg_plugins,
-                getString(if (BuildVars.IS_LITE_VERSION) R.string.MawAiChat else R.string.MawPluginGuard),
-                getString(if (BuildVars.IS_LITE_VERSION) R.string.MawAiSettings else R.string.MawGuardSubtitle),
+                getString(R.string.MawPlugins),
+                getString(R.string.MawPluginsInfo),
                 if (BuildVars.IS_LITE_VERSION) "ии ai" else "плагины plugins python движок защита проверка guard"
             ) { openCategory(MawCategoryPreferencesActivity.CAT_GUARD) },
-            TileDef("transfer", R.drawable.maw_ic_save,
-                getString(R.string.MawSetupTransfer), getString(R.string.MawSetupTransferInfo),
-                "конфиг резервная копия синхронизация импорт экспорт пресеты presets backups sync"
-            ) { openCategory(MawCategoryPreferencesActivity.CAT_TRANSFER) },
             TileDef("updates",
                 R.drawable.msg_download,
                 getString(R.string.MawUpdates),
                 getString(R.string.MawUpdatesInfo),
-                "обновления update github apk"
+                "обновления резервная копия синхронизация импорт экспорт update github apk backup sync"
             ) { openCategory(MawCategoryPreferencesActivity.CAT_UPDATES) },
             TileDef("effects",
                 R.drawable.msg_reactions2,
@@ -256,14 +225,8 @@ class MawMainPreferencesActivity : BaseFragment() {
         val outer = dpf2(18f)
         otherRow = buildTileView(context, TileDef("other",R.drawable.msg_fave, getString(R.string.MawMore), "", "") {
             openCategory(MawCategoryPreferencesActivity.CAT_OTHER)
-        }, FloatArray(8) { inner })
-        supportRow = buildTileView(context, TileDef("main/support",R.drawable.msg_help,
-            formatString(R.string.MawPrefSupportChat, MawSettingsSync.BOT_USERNAME), "", "") {
-            openMawSupportBot(this)
         }, floatArrayOf(inner, inner, inner, inner, outer, outer, outer, outer))
-        for (row in listOf(otherRow, supportRow)) {
-            col.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 4f, 0f, 0f))
-        }
+        col.addView(otherRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 4f, 0f, 0f))
 
         rebuildGrid(context, "")
 
@@ -347,8 +310,7 @@ class MawMainPreferencesActivity : BaseFragment() {
             if (r > 0) rowLp.topMargin = dp(4f)
             gridContainer.addView(rowLayout, rowLp)
         }
-        otherRow.visibility = if (query.isEmpty() || "другое litegram кнопки шапка мастер more other header wizard".contains(query)) View.VISIBLE else View.GONE
-        supportRow.visibility = if (query.isEmpty() || "поддержка бот support bot mawgram_bot".contains(query)) View.VISIBLE else View.GONE
+        otherRow.visibility = if (query.isEmpty() || "другое оптимизация память кэш кеш поддержка ии интеллект ai performance cache support other".contains(query)) View.VISIBLE else View.GONE
     }
 
     private fun buildTileView(context: Context, tile: TileDef, radii: FloatArray): View {
@@ -358,11 +320,7 @@ class MawMainPreferencesActivity : BaseFragment() {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(72f)
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
-            background = GradientDrawable().apply {
-                cornerRadii = radii
-                setColor(MawGlassCards.cardFillColor())
-                if (MawGlass.borderEnabled()) setStroke(1, MawGlass.glassBorderColor(dark, false))
-            }
+            background = MawGlassCards.tileDrawable(radii)
             setOnClickListener {
                 MawBassSounds.play(MawBassSounds.Sound.CLICK)
                 tile.action()
@@ -478,13 +436,24 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             Entry(CAT_AI, R.string.MawAiSettings, icon = R.drawable.maw_ic_sparkles),
             Entry(CAT_AI, R.string.MawAiHistory, icon = R.drawable.msg_discussion),
             Entry(CAT_VISUAL, R.string.MawStyleEdit),
-            Entry(CAT_VISUAL, R.string.MawOptimization, icon = R.drawable.msg_speed),
-            Entry(CAT_TRANSFER, R.string.MawPrefPresets, icon = R.drawable.maw_ic_palette),
+            Entry(CAT_VISUAL, R.string.MawCustomize, icon = R.drawable.maw_ic_palette),
+            Entry(CAT_VISUAL, R.string.MawSetupNav, icon = R.drawable.msg_customize),
+            Entry(CAT_VISUAL, R.string.MawChatListProfile, icon = R.drawable.msg_discussion),
+            Entry(CAT_OTHER, R.string.MawOptimization, icon = R.drawable.msg_speed),
+            Entry(CAT_OTHER, R.string.MawSetupAI, icon = R.drawable.maw_ic_sparkles),
+            Entry(CAT_OTHER, R.string.MawGeneralOptions, icon = R.drawable.msg_settings),
+            Entry(CAT_UPDATES, R.string.MawBackupSync, icon = R.drawable.maw_ic_save),
+            Entry(CAT_MESSAGES, R.string.MawMediaInput, icon = R.drawable.msg_media),
+            Entry(CAT_MESSAGES, R.string.MawSetupAlerts, icon = R.drawable.msg_discussion),
+            Entry(CAT_NETWORK, R.string.MawDownloads, icon = R.drawable.msg_download),
+            Entry(CAT_PRIVACY, R.string.MawIdentity, icon = R.drawable.msg_secret),
+            Entry(CAT_VISUAL, R.string.MawPrefPresets, icon = R.drawable.maw_ic_palette),
             Entry(CAT_NAV, R.string.MawRailHeader, "maw_rail_header", R.drawable.msg_customize),
             Entry(CAT_NAV, R.string.MawRadial, "maw_radial_menu", R.drawable.msg_customize),
             Entry(CAT_NAV, R.string.MawRailEdit, icon = R.drawable.msg_customize),
             Entry(CAT_NAV, R.string.MawRailCompact, "maw_rail_compact", R.drawable.msg_customize),
             Entry(CAT_NAV, R.string.MawNavSettings, icon = R.drawable.msg_settings),
+            Entry(CAT_VISUAL, R.string.MawVideoWallpapers, icon = R.drawable.msg_background),
             Entry(CAT_VISUAL, R.string.MawChatVideo, icon = R.drawable.msg_background),
             Entry(CAT_VISUAL, R.string.MawStudio, icon = R.drawable.maw_ic_palette),
             Entry(CAT_VISUAL, R.string.MawStudioRate, icon = R.drawable.msg_speed),
@@ -513,8 +482,8 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             Entry(CAT_INPUT, R.string.MawPhotoHd, "always_send_hd", R.drawable.msg_media),
             Entry(CAT_INPUT, R.string.MawOriginalQuality, "prefer_original_quality", R.drawable.msg_media),
             Entry(CAT_INPUT, R.string.MawEmojiHelp, icon = R.drawable.msg_reactions2),
-            Entry(CAT_INPUT, R.string.MawQuickBar, "maw_quick_bar_enabled", R.drawable.msg_discussion),
-            Entry(CAT_INPUT, R.string.MawQuickNames, "maw_quick_bar_show_names", R.drawable.msg_discussion),
+            Entry(CAT_NAV, R.string.MawQuickBar, "maw_quick_bar_enabled", R.drawable.msg_discussion),
+            Entry(CAT_NAV, R.string.MawQuickNames, "maw_quick_bar_show_names", R.drawable.msg_discussion),
             Entry(CAT_PRIVACY, R.string.MawLocalPasteGuard, "exd_paste_guard", R.drawable.msg_secret),
             Entry(CAT_PRIVACY, R.string.MawSecretTypingHintSetting, "maw_secret_typing_hint", R.drawable.msg_secret),
             Entry(CAT_PRIVACY, R.string.MawLocalLinkHint, "exd_link_hint", R.drawable.msg_secret),
@@ -577,6 +546,7 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             R.string.MawKeepUnread -> showDialog(AlertDialog.Builder(context)
                 .setTitle(getString(entry.label)).setMessage(getString(R.string.MawKeepUnreadInfo))
                 .setPositiveButton(getString(R.string.OK), null).create())
+            R.string.MawVideoWallpapers -> presentFragment(MawMediaEffectsPreferencesActivity(MawMediaEffectsPreferencesActivity.WALLPAPERS))
             R.string.MawChatVideo -> showDialog(AlertDialog.Builder(context)
                 .setTitle(getString(entry.label)).setMessage(getString(R.string.MawChatVideoGuide))
                 .setPositiveButton(getString(R.string.OK), null).create())
@@ -593,6 +563,16 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
                 })
             R.string.MawPrefPresets -> presentFragment(MawPresetsStoreActivity())
             R.string.MawStyleEdit -> presentFragment(MawGlassPreferencesActivity())
+            R.string.MawCustomize -> presentFragment(MawCustomizationPreferencesActivity())
+            R.string.MawSetupNav -> presentFragment(MawCategoryPreferencesActivity(CAT_NAV))
+            R.string.MawMediaInput -> presentFragment(MawCategoryPreferencesActivity(CAT_INPUT))
+            R.string.MawSetupAlerts -> presentFragment(MawCategoryPreferencesActivity(CAT_ALERTS))
+            R.string.MawSetupAI -> presentFragment(MawCategoryPreferencesActivity(CAT_AI))
+            R.string.MawBackupSync -> presentFragment(MawCategoryPreferencesActivity(CAT_TRANSFER))
+            R.string.MawChatListProfile -> presentFragment(GeneralPreferencesActivity(GeneralPreferencesActivity.Section.APPEARANCE))
+            R.string.MawDownloads -> presentFragment(GeneralPreferencesActivity(GeneralPreferencesActivity.Section.NETWORK))
+            R.string.MawIdentity -> presentFragment(GeneralPreferencesActivity(GeneralPreferencesActivity.Section.PRIVACY))
+            R.string.MawGeneralOptions -> presentFragment(GeneralPreferencesActivity(GeneralPreferencesActivity.Section.OTHER))
             R.string.MawProxySettings -> presentFragment(ProxyListActivity().also { it.setCurrentAccount(currentAccount) })
             R.string.MawNotificationSettings -> presentFragment(NotificationsSettingsActivity().also { it.setCurrentAccount(currentAccount) })
             R.string.MawStudio, R.string.MawStudioRate, R.string.MawStudioSpeed,
@@ -616,7 +596,7 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
 
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
-        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
     }
 
     override fun createView(context: Context): View {
@@ -624,14 +604,14 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             CAT_NAV -> getString(R.string.MawSetupNav)
             CAT_ALERTS -> getString(R.string.MawSetupAlerts)
             CAT_AI -> getString(R.string.MawSetupAI)
-            CAT_TRANSFER -> getString(R.string.MawSetupTransfer)
+            CAT_TRANSFER -> getString(R.string.MawBackupSync)
             CAT_MESSAGES -> getString(R.string.MawMessages)
             CAT_PRIVACY -> getString(R.string.MawPrivate)
             CAT_NETWORK -> getString(R.string.MawNetwork)
             CAT_UPDATES -> getString(R.string.MawUpdates)
-            CAT_GUARD -> getString(if (BuildVars.IS_LITE_VERSION) R.string.MawAiChat else R.string.MawPluginGuard)
+            CAT_GUARD -> getString(R.string.MawPlugins)
             CAT_INPUT -> getString(R.string.MawMediaInput)
-            CAT_VISUAL -> getString(R.string.MawVisualTitle)
+            CAT_VISUAL -> getString(R.string.MawVisual)
             CAT_OPTIMIZATION -> getString(R.string.MawOptimization)
             else -> getString(R.string.MawMore)
         }
@@ -639,7 +619,7 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle(title)
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
         // the white divider the container draws under the bar would cut a pale line through the accent header
         actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
@@ -651,7 +631,7 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
         })
 
         val rootFrame = MawGlassRootFrame(context)
-        val scroll = ScrollView(context).apply {
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -724,7 +704,28 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             }
         }
         when (category) {
-            CAT_VISUAL, CAT_GUARD, CAT_ALERTS, CAT_AI, CAT_OPTIMIZATION -> Unit
+            CAT_VISUAL, CAT_GUARD, CAT_ALERTS, CAT_AI -> Unit
+            CAT_OPTIMIZATION -> {
+                addSectionTitle(col, getString(R.string.MawPrefStartTitle))
+                addGroupedToggles(col, listOf(
+                    Triple(getString(R.string.MawPrefFastStart), "fast_start", { on ->
+                        MawFastStart.syncState()
+                        if (on) {
+                            Toast.makeText(context, fastStartDetail(context), Toast.LENGTH_LONG).show()
+                        }
+                    }),
+                    Triple(getString(R.string.MawPrefTrim), "fast_start_trim", null)
+                ))
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_info, fastStartStatus(context), "optimization/startup") {
+                        Toast.makeText(context, fastStartDetail(context), Toast.LENGTH_LONG).show()
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_battery_charging, getString(R.string.MawPrefBatteryAllow), "optimization/battery") {
+                        requestBatteryExemption(context)
+                    }
+                ))
+
+            }
             CAT_NAV -> {
                 addSectionTitle(col, getString(R.string.MawPrefHeaderTitle))
                 MawSettingsUi.addActions(col, listOf(
@@ -737,7 +738,33 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
                         decor.addView(MawOnboardingOverlay(act), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
                     }
                 ))
+                addSectionTitle(col, getString(R.string.MawPrefLiteTitle))
+                MawSettingsUi.addActions(col, listOf(
+                    MawSettingsUi.Action(R.drawable.maw_ic_eye_off, getString(R.string.MawPrefLiteMoney), "navigation/hide") {
+                        MawLiteGram.hideAllMoneyAndPromo()
+                        MawGlass.notifyStyleChanged()
+                        Toast.makeText(context, getString(R.string.MawPrefLiteHidden), Toast.LENGTH_SHORT).show()
+                    },
+                    MawSettingsUi.Action(R.drawable.maw_ic_rotate_ccw, getString(R.string.MawPrefLiteRestore), "navigation/restore") {
+                        MawLiteGram.showAllBack()
+                        MawGlass.notifyStyleChanged()
+                        Toast.makeText(context, getString(R.string.MawPrefLiteRestored), Toast.LENGTH_SHORT).show()
+                    }
+                ))
+                addGroupedToggles(col, listOf(
+                    Triple(getString(R.string.MawPrefLiteWallet), "maw_lite_hide_wallet") { MawGlass.notifyStyleChanged() },
+                    Triple(getString(R.string.MawPrefLiteStars), "maw_lite_hide_stars") { MawGlass.notifyStyleChanged() },
+                    Triple(getString(R.string.MawPrefLiteGifts), "maw_lite_hide_gifts") { MawGlass.notifyStyleChanged() },
+                    Triple(getString(R.string.MawPrefLitePremium), "maw_lite_hide_premium") { MawGlass.notifyStyleChanged() },
+                    Triple(getString(R.string.MawPrefLiteBusiness), "maw_lite_hide_business") { MawGlass.notifyStyleChanged() },
+                    Triple(getString(R.string.MawPrefLiteCalls), "maw_lite_hide_calls") { MawGlass.notifyStyleChanged() },
+                    Triple(getString(R.string.MawPrefLiteContacts), "maw_lite_hide_contacts") { MawGlass.notifyStyleChanged() },
+                    Triple(getString(R.string.MawPrefLiteEmoji), "maw_lite_hide_emoji_btn", null),
+                    Triple(getString(R.string.MawPrefLiteAttach), "maw_lite_hide_attach_btn", null)
+                ))
+
             }
+
             CAT_MESSAGES -> {
                 addSectionTitle(col, getString(R.string.MawPrefAyuSection))
                 addGroupedToggles(col, listOf(
@@ -762,8 +789,8 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             CAT_INPUT -> {
                 addSectionTitle(col, getString(R.string.MawPrefInputEffects))
                 MawSettingsUi.addActions(col, listOf(
-                    MawSettingsUi.Action(R.drawable.maw_ic_sparkles, getString(R.string.MawPrefInputLive), "effects") {
-                        presentFragment(MawMediaEffectsPreferencesActivity())
+                    MawSettingsUi.Action(R.drawable.maw_ic_sparkles, getString(R.string.MawPrefInputLive), "effects/maw_typing_anim") {
+                        presentFragment(MawMediaEffectsPreferencesActivity(MawMediaEffectsPreferencesActivity.TYPING))
                     }
                 ))
             }
@@ -844,27 +871,6 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             }
 
             CAT_NETWORK -> {
-                // Warm start lives here rather than in a category of its own: it is the launch-time half of the
-                // same "make the app fast" story as the download boost, and the grid stays a clean 2x4
-                addSectionTitle(col, getString(R.string.MawPrefStartTitle))
-                addGroupedToggles(col, listOf(
-                    Triple(getString(R.string.MawPrefFastStart), "fast_start", { on ->
-                        MawFastStart.syncState()
-                        if (on) {
-                            Toast.makeText(context, fastStartDetail(context), Toast.LENGTH_LONG).show()
-                        }
-                    }),
-                    Triple(getString(R.string.MawPrefTrim), "fast_start_trim", null)
-                ))
-                MawSettingsUi.addActions(col, listOf(
-                    MawSettingsUi.Action(R.drawable.maw_ic_info, fastStartStatus(context), "network/startup") {
-                        Toast.makeText(context, fastStartDetail(context), Toast.LENGTH_LONG).show()
-                    },
-                    MawSettingsUi.Action(R.drawable.maw_ic_battery_charging, getString(R.string.MawPrefBatteryAllow), "network/battery") {
-                        requestBatteryExemption(context)
-                    }
-                ))
-
                 addSectionTitle(col, getString(R.string.MawPrefTransfer))
                 addGroupedToggles(col, listOf(
                     Triple(getString(R.string.MawPrefBoost), "upload_boost", null)
@@ -961,31 +967,6 @@ class MawCategoryPreferencesActivity(private val category: Int, private val targ
             }
 
             else -> {
-                addSectionTitle(col, getString(R.string.MawPrefLiteTitle))
-                MawSettingsUi.addActions(col, listOf(
-                    MawSettingsUi.Action(R.drawable.maw_ic_eye_off, getString(R.string.MawPrefLiteMoney), "other/hide") {
-                        MawLiteGram.hideAllMoneyAndPromo()
-                        MawGlass.notifyStyleChanged()
-                        Toast.makeText(context, getString(R.string.MawPrefLiteHidden), Toast.LENGTH_SHORT).show()
-                    },
-                    MawSettingsUi.Action(R.drawable.maw_ic_rotate_ccw, getString(R.string.MawPrefLiteRestore), "other/restore") {
-                        MawLiteGram.showAllBack()
-                        MawGlass.notifyStyleChanged()
-                        Toast.makeText(context, getString(R.string.MawPrefLiteRestored), Toast.LENGTH_SHORT).show()
-                    }
-                ))
-                addGroupedToggles(col, listOf(
-                    Triple(getString(R.string.MawPrefLiteWallet), "maw_lite_hide_wallet") { MawGlass.notifyStyleChanged() },
-                    Triple(getString(R.string.MawPrefLiteStars), "maw_lite_hide_stars") { MawGlass.notifyStyleChanged() },
-                    Triple(getString(R.string.MawPrefLiteGifts), "maw_lite_hide_gifts") { MawGlass.notifyStyleChanged() },
-                    Triple(getString(R.string.MawPrefLitePremium), "maw_lite_hide_premium") { MawGlass.notifyStyleChanged() },
-                    Triple(getString(R.string.MawPrefLiteBusiness), "maw_lite_hide_business") { MawGlass.notifyStyleChanged() },
-                    Triple(getString(R.string.MawPrefLiteCalls), "maw_lite_hide_calls") { MawGlass.notifyStyleChanged() },
-                    Triple(getString(R.string.MawPrefLiteContacts), "maw_lite_hide_contacts") { MawGlass.notifyStyleChanged() },
-                    Triple(getString(R.string.MawPrefLiteEmoji), "maw_lite_hide_emoji_btn", null),
-                    Triple(getString(R.string.MawPrefLiteAttach), "maw_lite_hide_attach_btn", null)
-                ))
-
                 addSectionTitle(col, getString(R.string.MawPrefSupportTitle))
                 MawSettingsUi.addActions(col, listOf(
                     MawSettingsUi.Action(R.drawable.maw_ic_message_circle, formatString(R.string.MawPrefSupportWrite, MawSettingsSync.BOT_USERNAME), "other/support") {

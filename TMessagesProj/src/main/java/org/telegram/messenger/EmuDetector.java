@@ -319,7 +319,7 @@ public class EmuDetector {
                     is.read(data);
                     is.close();
                 } catch (Exception exception) {
-                    exception.printStackTrace();
+                    PrivateLog.e(exception);
                 }
 
                 String driver_data = new String(data);

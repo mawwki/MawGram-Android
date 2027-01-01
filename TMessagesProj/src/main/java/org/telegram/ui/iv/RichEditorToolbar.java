@@ -21,6 +21,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
@@ -111,17 +112,18 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         setClipChildren(false);
         setClipToPadding(false);
 
+        final int gradientColor = Theme.multAlpha(color(Theme.key_windowBackgroundWhite), MawGlass.glassPanelAlpha());
         topGradient = new View(context);
         topGradient.setBackground(topGradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{
-            color(Theme.key_windowBackgroundWhite),
-            Theme.multAlpha(color(Theme.key_windowBackgroundWhite), 0.0f)
+            gradientColor,
+            Theme.multAlpha(gradientColor, 0.0f)
         }));
         addView(topGradient, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 8 + 44 + 16, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
         bottomGradient = new View(context);
         bottomGradient.setBackground(bottomGradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{
-            Theme.multAlpha(color(Theme.key_windowBackgroundWhite), 0.0f),
-            color(Theme.key_windowBackgroundWhite)
+            Theme.multAlpha(gradientColor, 0.0f),
+            gradientColor
         }));
         addView(bottomGradient, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 8 + 44 + 16, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
 
@@ -133,7 +135,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         backButton = new ImageView(context);
         backButton.setImageResource(R.drawable.ic_ab_back);
         backButton.setScaleType(ImageView.ScaleType.CENTER);
-        backButton.setBackground(RichEditor.withShadow(trackFill(backButton, Theme.key_glass_targetMainTabs, Theme.createRadSelectorDrawable(color(Theme.key_glass_targetMainTabs), Theme.blendOver(color(Theme.key_glass_targetMainTabs), color(Theme.key_listSelector)), dp(22), dp(22)))));
+        backButton.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(backButton, Theme.key_glass_targetMainTabs, Theme.createRadSelectorDrawable(color(Theme.key_glass_targetMainTabs), Theme.blendOver(color(Theme.key_glass_targetMainTabs), color(Theme.key_listSelector)), dp(22), dp(22)))));
         ThemeBind.colorFilter(backButton, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider, PorterDuff.Mode.SRC_IN);
         ScaleStateListAnimator.apply(backButton);
         backButton.setContentDescription(getString(R.string.AccDescrGoBack));
@@ -142,7 +144,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
 
         historyButtons = new LinearLayout(context);
         historyButtons.setOrientation(LinearLayout.HORIZONTAL);
-        historyButtons.setBackground(RichEditor.withShadow(trackFill(historyButtons, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
+        historyButtons.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(historyButtons, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
         topPanel.addView(historyButtons, LayoutHelper.createFrame(82, 44, Gravity.TOP | Gravity.RIGHT, 8, 8, 8, 8));
 
         undoButton = new ImageView(context);
@@ -185,7 +187,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         aiButton.setImageDrawable(new AiButtonDrawable(context));
         aiButton.setScaleType(ImageView.ScaleType.CENTER);
         ThemeBind.colorFilter(aiButton, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider, PorterDuff.Mode.SRC_IN);
-        aiButton.setBackground(RichEditor.withShadow(trackFill(aiButton, Theme.key_glass_targetMainTabs, Theme.createRadSelectorDrawable(color(Theme.key_glass_targetMainTabs), Theme.blendOver(color(Theme.key_glass_targetMainTabs), color(Theme.key_listSelector)), dp(22), dp(22)))));
+        aiButton.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(aiButton, Theme.key_glass_targetMainTabs, Theme.createRadSelectorDrawable(color(Theme.key_glass_targetMainTabs), Theme.blendOver(color(Theme.key_glass_targetMainTabs), color(Theme.key_listSelector)), dp(22), dp(22)))));
         aiButton.setVisibility(ExteraConfig.getTelegramAiEditor() ? View.VISIBLE : View.GONE);
         bottomPanel.addView(aiButton, LayoutHelper.createLinear(44, 44, 0, Gravity.LEFT | Gravity.CENTER_VERTICAL, 0, 0, 8, 0));
         ScaleStateListAnimator.apply(aiButton);
@@ -197,7 +199,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         blocksContainer2.setClipChildren(false);
 
         final FrameLayout blocksContainer = new FrameLayout(context);
-        blocksContainer.setBackground(RichEditor.withShadow(trackFill(blocksContainer, Theme.key_windowBackgroundWhite, Theme.createRoundRectDrawable(dp(22), color(Theme.key_windowBackgroundWhite)))));
+        blocksContainer.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(blocksContainer, Theme.key_windowBackgroundWhite, Theme.createRoundRectDrawable(dp(22), color(Theme.key_windowBackgroundWhite)))));
         blocksContainer2.addView(blocksContainer, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 44, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
         blocksScrollView = new HorizontalScrollView(context) {
@@ -231,7 +233,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         emojiButton = new ChatActivityEnterViewAnimatedIconView(context, 24);
         emojiButton.setPadding(dp(7), dp(7), dp(7), dp(7));
         ThemeBind.colorFilter(emojiButton, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider, PorterDuff.Mode.SRC_IN);
-        ThemeBind.selectorBackground(emojiButton, Theme.createRadSelectorDrawable(color(Theme.key_windowBackgroundWhite), color(Theme.key_listSelector), dp(20), dp(20)), ThemeBind.of(Theme.key_windowBackgroundWhite), ThemeBind.of(Theme.key_listSelector), resourcesProvider);
+        RichEditor.bindToolbarButton(emojiButton, resourcesProvider);
         emojiButton.setState(ChatActivityEnterViewAnimatedIconView.State.SMILE, false);
         blocksLayout.addView(emojiButton, LayoutHelper.createLinear(38, 38, Gravity.CENTER_VERTICAL));
         ScaleStateListAnimator.apply(emojiButton);
@@ -247,7 +249,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         addButton.setImageResource(R.drawable.outline_poll_attach_24);
         addButton.setScaleType(ImageView.ScaleType.CENTER);
         ThemeBind.colorFilter(addButton, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider, PorterDuff.Mode.SRC_IN);
-        ThemeBind.selectorBackground(addButton, Theme.createRadSelectorDrawable(color(Theme.key_windowBackgroundWhite), color(Theme.key_listSelector), dp(20), dp(20)), ThemeBind.of(Theme.key_windowBackgroundWhite), ThemeBind.of(Theme.key_listSelector), resourcesProvider);
+        RichEditor.bindToolbarButton(addButton, resourcesProvider);
         blocksLayout.addView(addButton, LayoutHelper.createLinear(38, 38, Gravity.CENTER_VERTICAL, 2, 0, 0, 0));
         ScaleStateListAnimator.apply(addButton);
         addButton.setContentDescription("Attach");
@@ -307,11 +309,11 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         }
         trashPanelIcon.setScaleType(ImageView.ScaleType.CENTER);
         trashPanelIcon.setColorFilter(new PorterDuffColorFilter(color(Theme.key_windowBackgroundWhiteBlackText), PorterDuff.Mode.SRC_IN));
-        trashPanelIcon.setBackground(RichEditor.withShadow(trackFill(trashPanelIcon, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
+        trashPanelIcon.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(trashPanelIcon, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
         trashPanel.addView(trashPanelIcon, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         final FrameLayout formattingStylesContainer = new FrameLayout(context);
-        formattingStylesContainer.setBackground(RichEditor.withShadow(trackFill(formattingStylesContainer, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
+        formattingStylesContainer.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(formattingStylesContainer, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
         formattingPanel.addView(formattingStylesContainer, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 44));
 
         formattingScrollView = new HorizontalScrollView(context) {
@@ -370,7 +372,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         formattingLayout2 = new LinearLayout(context);
         formattingLayout2.setOrientation(LinearLayout.HORIZONTAL);
         formattingLayout2.setPadding(dp(2), 0, dp(2), 0);
-        formattingLayout2.setBackground(RichEditor.withShadow(trackFill(formattingLayout2, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
+        formattingLayout2.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(formattingLayout2, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
         formattingPanel.addView(formattingLayout2, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 44, Gravity.BOTTOM, 8, 0, 0, 0));
 
         linkButton = new RichEditor.Button(context, R.drawable.media_link_24, resourcesProvider);
@@ -387,7 +389,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         formattingLayout3 = new LinearLayout(context);
         formattingLayout3.setOrientation(LinearLayout.HORIZONTAL);
         formattingLayout3.setPadding(dp(2), 0, dp(2), 0);
-        formattingLayout3.setBackground(RichEditor.withShadow(trackFill(formattingLayout3, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
+        formattingLayout3.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(formattingLayout3, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
         formattingPanel.addView(formattingLayout3, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 44, Gravity.BOTTOM, 8, 0, 0, 0));
 
         mathButton = new RichEditor.Button(context, R.drawable.iv_math, resourcesProvider);
@@ -401,7 +403,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
         formattingLayout1 = new LinearLayout(context);
         formattingLayout1.setOrientation(LinearLayout.HORIZONTAL);
         formattingLayout1.setPadding(dp(2), 0, dp(2), 0);
-        formattingLayout1.setBackground(RichEditor.withShadow(trackFill(formattingLayout1, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
+        formattingLayout1.setBackground(RichEditor.toolbarBackground(resourcesProvider, trackFill(formattingLayout1, Theme.key_glass_targetMainTabs, Theme.createRoundRectDrawable(dp(22), color(Theme.key_glass_targetMainTabs)))));
         formattingLayout1.setVisibility(ExteraConfig.getTelegramAiEditor() ? View.VISIBLE : View.GONE);
         formattingPanel.addView(formattingLayout1, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 44, Gravity.BOTTOM, 0, 0, 8, 0));
 
@@ -746,7 +748,7 @@ public class RichEditorToolbar extends FrameLayout implements Theme.Colorable {
     @Override
     public void updateColors() {
         try {
-            final int white = color(Theme.key_windowBackgroundWhite);
+            final int white = Theme.multAlpha(color(Theme.key_windowBackgroundWhite), MawGlass.glassPanelAlpha());
             if (!gradientColorApplied || white != lastGradientColor) {
                 gradientColorApplied = true;
                 lastGradientColor = white;

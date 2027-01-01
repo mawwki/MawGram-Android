@@ -3,31 +3,27 @@ package com.exteragram.messenger.maw
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.os.Build
-import android.os.SystemClock
-import android.view.Choreographer
-import android.view.Display
 import android.view.View
-import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
-import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.FileLog
-import org.telegram.messenger.NotificationCenter
 
 /** Shared state for the direct chat surface, accelerated window layers and previews. */
-internal object MawStudio {
+internal object MawStudio : MawFrameClock.Timeline {
     private val randomStyle = Random.nextInt(1, 7)
     private val clock = StudioClock()
-    private val paint = Paint()
-    private val fallbackPalette = StudioPalette()
-    private var fallbackColor = Color.BLACK
+    private class Fallback {
+        val paint = Paint()
+        val palette = StudioPalette()
+        var color = Color.BLACK
+    }
+    private val fallbacks = ThreadLocal.withInitial { Fallback() }
     private var lastAccentOption = ""
     private var customAccent: Int? = null
     private val commonSource by lazy { readSource("common") }
@@ -39,6 +35,14 @@ internal object MawStudio {
 
     internal fun source(style: Int, agsl: Boolean, window: Boolean = false): String =
         StudioShader.source(commonSource, effects[style - 1].value, agsl, window)
+
+    /** Snapshot and offscreen EGL workers prepare the corresponding hardware Canvas program. */
+    fun prepare(style: Int) {
+        if (Build.VERSION.SDK_INT >= 33) CanvasShader.prepare(style)
+    }
+
+    /** A cached blur layer must not record a temporary fallback as its final static frame. */
+    fun prepared(style: Int) = Build.VERSION.SDK_INT >= 33 && style in 1..6 && CanvasShader.prepared(style)
 
     fun style(): Int {
         val selected = MawConfig.intValue("maw_studio_bg_style")
@@ -57,117 +61,32 @@ internal object MawStudio {
 
     private fun speed() = MawConfig.intValue("maw_studio_bg_speed").coerceIn(0, 220)
 
+    // Navigation shares the live window frame; it neither freezes the clock nor
+    // swaps in an asynchronous screenshot. Keep the host callbacks source-compatible.
+    fun snapshotRevision() = 0L
+    fun hasTransitionFrame() = false
+    fun transitionFrozen() = false
+    @JvmStatic fun beginTransition(owner: Any) {}
+    @JvmStatic fun endTransition(owner: Any) {}
+
     fun moving() = motionAllowed() && (!active() || speed() > 0)
 
-    fun frameRate() = MawConfig.intValue("maw_studio_bg_fps").coerceIn(10, 60)
-    fun frameMs(): Long = 1000L / frameRate()
+    fun frameRate() = MawFrameClock.refreshRate()
 
-    fun phase(): Float {
-        val now = SystemClock.uptimeMillis()
-        return clock.phase(now, if (motionAllowed()) speed() else 0)
+    override fun onResume() = clock.pause()
+
+    override fun onFrame(frameTimeNanos: Long) {
+        clock.phaseNanos(frameTimeNanos, if (motionAllowed()) speed() else 0)
     }
 
-    private val visibleRect = Rect()
-    private val callbacks = WeakHashMap<View, Frame>()
-    private val quality = Array(3) { StudioResolution() }
+    fun phase(): Float = clock.phase
 
-    fun canRender(view: View): Boolean {
-        if (!view.isAttachedToWindow || !view.isShown || view.windowVisibility != View.VISIBLE ||
-            !view.hasWindowFocus() || !ApplicationLoader.isScreenOn || view.display?.state != Display.STATE_ON ||
-            !view.getGlobalVisibleRect(visibleRect)) return false
-        var current: View? = view
-        while (current != null) {
-            if (current.alpha <= 0f || (current is MawStudioBackdrop && current.studioPaused)) return false
-            current = current.parent as? View
-        }
-        return true
-    }
-
-    // A single outstanding callback per view. Re-arm on focus or screen wake even if
-    // Android reuses a display list and never calls onDraw after dismissing a dialog.
-    fun invalidateOnFrame(view: View) {
-        if (!view.isAttachedToWindow) return
-        callbacks.getOrPut(view) { Frame(view) }.request()
-    }
-
-    private class Frame(view: View) : Choreographer.FrameCallback, View.OnAttachStateChangeListener,
-        ViewTreeObserver.OnWindowFocusChangeListener, ViewTreeObserver.OnPreDrawListener,
-        NotificationCenter.NotificationCenterDelegate {
-        private val target = WeakReference(view)
-        private val choreographer = Choreographer.getInstance()
-        private val pacing = StudioFramePacer()
-        private var scheduled = false
-        private var awaitingVisibility = false
-
-        init {
-            view.addOnAttachStateChangeListener(this)
-            view.viewTreeObserver.addOnWindowFocusChangeListener(this)
-            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.screenStateChanged)
-        }
-
-        fun request() {
-            if (scheduled) return
-            scheduled = true
-            choreographer.postFrameCallback(this)
-        }
-
-        override fun doFrame(time: Long) {
-            scheduled = false
-            val view = target.get() ?: return
-            if (!canRender(view)) {
-                // A transition can make the parent temporarily transparent without
-                // triggering a new child draw. Observe existing traversals, never poll.
-                if (!awaitingVisibility && view.isAttachedToWindow && view.viewTreeObserver.isAlive) {
-                    awaitingVisibility = true
-                    view.viewTreeObserver.addOnPreDrawListener(this)
-                }
-                return
-            }
-            stopWaiting(view)
-            if (!pacing.due(time, frameRate())) {
-                request()
-            } else if (view is MawStudioTexture) {
-                view.render()
-            } else {
-                view.invalidate()
-            }
-        }
-
-        private fun stopWaiting(view: View) {
-            if (!awaitingVisibility) return
-            awaitingVisibility = false
-            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnPreDrawListener(this)
-        }
-
-        override fun onPreDraw(): Boolean {
-            val view = target.get() ?: return true
-            if (canRender(view)) {
-                stopWaiting(view)
-                request()
-            }
-            return true
-        }
-
-        override fun didReceivedNotification(id: Int, account: Int, vararg args: Any?) =
-            onWindowFocusChanged(ApplicationLoader.isScreenOn)
-
-        override fun onWindowFocusChanged(focused: Boolean) {
-            if (focused) request() else {
-                choreographer.removeFrameCallback(this)
-                scheduled = false
-            }
-        }
-
-        override fun onViewAttachedToWindow(view: View) = Unit
-        override fun onViewDetachedFromWindow(view: View) {
-            onWindowFocusChanged(false)
-            stopWaiting(view)
-            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.screenStateChanged)
-            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
-            view.removeOnAttachStateChangeListener(this)
-            callbacks.remove(view)
-        }
-    }
+    // Quality feedback belongs to the producer, just like its shader and buffers.
+    // A settings preview must never change the resolution of another surface.
+    private val qualities = WeakHashMap<View, Array<StudioResolution>>()
+    private val standaloneQualities = ThreadLocal.withInitial { Array(3) { StudioResolution() } }
+    fun canRender(view: View) = MawFrameClock.canRender(view)
+    fun invalidateOnFrame(view: View) = MawFrameClock.invalidateOnFrame(view, this)
 
     fun accent(follow: Int): Int {
         val option = MawConfig.stringValue("maw_studio_bg_accent")
@@ -201,6 +120,18 @@ internal object MawStudio {
         )
     }
 
+    /** Readiness belongs to the same root, palette and producer used by drawing. */
+    fun prepareFrame(view: View): Boolean {
+        val design = style()
+        if (design == 0 || prepared(design)) return true
+        val anchor = MawBackdropAnchor.of(view)
+        val owner = view.rootView
+        val quality = qualities.getOrPut(owner) { Array(3) { StudioResolution() } }[MawStudioGl.WALLPAPER]
+        return MawStudioGl.draw(null, anchor.width.toFloat(), anchor.height.toFloat(),
+            accent(MawGlass.accentColor()), dark(MawGlass.isDarkTheme()), design, phase(), view,
+            MawStudioGl.WALLPAPER, quality, false)
+    }
+
     fun paintPreview(canvas: Canvas, view: View, style: Int) {
         if (style == 0) return
         paintPreview(
@@ -222,37 +153,68 @@ internal object MawStudio {
         phase: Float, view: View?, stream: Int
     ) {
         if (w <= 0f || h <= 0f) return
-        val resolution = quality[stream]
+        val owner = if (stream == MawStudioGl.WALLPAPER) view?.rootView else view
+        val resolution = if (owner == null) standaloneQualities.get()!![stream]
+            else qualities.getOrPut(owner) { Array(3) { StudioResolution() } }[stream]
         val live = view == null || canRender(view)
         val scale = if (stream == MawStudioGl.SNAPSHOT) 1f else resolution.scale
         if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated &&
-            CanvasShader.draw(canvas, w, h, accent, dark, style, phase, scale, view, resolution, live)
+            CanvasShader.draw(canvas, w, h, accent, dark, style, phase, scale, view, resolution, live,
+                stream == MawStudioGl.WALLPAPER)
         ) return
         if (MawStudioGl.draw(canvas, w, h, accent, dark, style, phase, view, stream, resolution, live)) return
-        if (fallbackPalette.update(accent, dark)) {
-            val p = fallbackPalette.colors
-            fallbackColor = Color.rgb(
+        val fallback = fallbacks.get()!!
+        if (fallback.palette.update(accent, dark)) {
+            val p = fallback.palette.colors
+            fallback.color = Color.rgb(
                 (p[0] * 255f).roundToInt(), (p[1] * 255f).roundToInt(), (p[2] * 255f).roundToInt()
             )
         }
-        paint.color = fallbackColor
-        canvas.drawRect(0f, 0f, w, h, paint)
+        fallback.paint.color = fallback.color
+        canvas.drawRect(0f, 0f, w, h, fallback.paint)
     }
 
     fun trimMemory(background: Boolean) {
+        if (background) clock.pause()
+        qualities.keys.removeAll { background || !it.isAttachedToWindow || !it.isShown }
         if (Build.VERSION.SDK_INT >= 33) CanvasShader.trimMemory(background)
-        if (background) MawStudioGl.trimMemory()
+        MawStudioGl.trimMemory(background)
     }
 
     @RequiresApi(33)
     private object CanvasShader {
-        private val entries = arrayOfNulls<Entry>(6)
-        private val failed = BooleanArray(6)
         private val layers = WeakHashMap<View, Layer>()
+        private val previews = WeakHashMap<View, Layer>()
         private val rotation = StudioRotation()
+        private val programs = Array(6) { i ->
+            lazy {
+                try {
+                    Entry(i + 1)
+                } catch (error: Exception) {
+                    FileLog.e(error)
+                    null
+                }
+            }
+        }
+
+        fun prepare(style: Int) {
+            programs[style - 1].value
+        }
+
+        fun prepared(style: Int) = program(style) != null
+
+        private fun program(style: Int): Entry? {
+            val program = programs[style - 1]
+            return if (program.isInitialized()) program.value else null
+        }
 
         fun trimMemory(background: Boolean) {
-            val iterator = layers.entries.iterator()
+            trim(layers, background)
+            trim(previews, background)
+        }
+
+        private fun trim(targets: WeakHashMap<View, Layer>, background: Boolean) {
+            val iterator = targets.entries.iterator()
             while (iterator.hasNext()) {
                 val (view, layer) = iterator.next()
                 if (background || !view.isAttachedToWindow || !view.isShown) {
@@ -260,9 +222,6 @@ internal object MawStudio {
                     view.invalidate()
                     iterator.remove()
                 }
-            }
-            if (background || layers.isEmpty()) {
-                entries.fill(null)
             }
         }
 
@@ -274,6 +233,8 @@ internal object MawStudio {
             var color = 0
             var night = false
             var design = 0
+            var outputWidth = 0f
+            var outputHeight = 0f
         }
 
         private class Entry(style: Int) {
@@ -287,21 +248,27 @@ internal object MawStudio {
 
         fun draw(
             canvas: Canvas, w: Float, h: Float, accent: Int, dark: Boolean, style: Int, phase: Float,
-            scale: Float, view: View?, resolution: StudioResolution, live: Boolean
+            scale: Float, view: View?, resolution: StudioResolution, live: Boolean, window: Boolean
         ): Boolean {
-            val i = style - 1
-            if (failed[i]) return false
+            // Never wait for compilation in a traversal. The fallback EGL request
+            // also prepares the program and invalidates its owner on completion.
+            val entry = program(style) ?: return false
             try {
-                val layer = view?.let { layers.getOrPut(it) { Layer() } }
+                val owner = view?.let { if (window) it.rootView else it }
+                val targets = if (window) layers else previews
+                val layer = owner?.let { targets.getOrPut(it) { Layer() } }
                 val width = maxOf(1, (w * scale).roundToInt())
                 val height = maxOf(1, (h * scale).roundToInt())
                 if (layer != null && layer.node.hasDisplayList() && layer.design == style &&
                     layer.color == accent && layer.night == dark && layer.node.width == width &&
-                    layer.node.height == height && (!live || layer.time == phase)) {
+                    layer.node.height == height && layer.outputWidth == w && layer.outputHeight == h &&
+                    (!live || layer.time == phase)) {
                     canvas.drawRenderNode(layer.node)
                     return true
                 }
-                val entry = entries[i] ?: Entry(style).also { entries[i] = it }
+                val advancing = layer != null && layer.time.isFinite() && layer.time != phase
+                // Uniforms are set on the UI thread. HWUI records the current native
+                // shader in each draw, so owners retain independent display lists.
                 with(entry) {
                     if (width.toFloat() != dimensions[0] || height.toFloat() != dimensions[1]) {
                         dimensions[0] = width.toFloat()
@@ -339,17 +306,19 @@ internal object MawStudio {
                             node.endRecording()
                         }
                         layer.design = style
+                        layer.outputWidth = w
+                        layer.outputHeight = h
                         layer.time = phase
                         layer.color = accent
                         layer.night = dark
-                        if (live) resolution.presented(System.nanoTime(), frameRate())
+                        if (live && advancing) resolution.presented(System.nanoTime(), frameRate())
                         canvas.drawRenderNode(node)
                     }
                 }
                 return true
             } catch (error: Exception) {
-                failed[i] = true
-                entries[i] = null
+                val owner = if (window) view?.rootView else view
+                owner?.let { (if (window) layers else previews).remove(it)?.node?.discardDisplayList() }
                 FileLog.e(error)
                 return false
             }

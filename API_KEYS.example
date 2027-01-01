@@ -1,0 +1,20 @@
+# Copy to API_KEYS in the project root. See docs/LOCAL_BUILD_INPUTS.md.
+# Telegram application credentials must be supplied together.
+APP_ID=
+APP_HASH=
+
+# Optional client settings. Leave unused settings commented out.
+# MAPS_V2_API=
+# MAWGIFT_BASE_URL=
+# MAWGIFT_PROXY_TYPE=
+# MAWGIFT_PROXY_HOST=
+# MAWGIFT_PROXY_PORT=
+# MAWGIFT_PROXY_USER=
+# MAWGIFT_PROXY_PASS=
+# MAWCONTROL_BASE_URL=
+# MAWCONTROL_CONSENT=
+
+# Optional local signing configuration for TMessagesProj/config/exteraGram.jks
+# SIGNING_KEY_STORE_PASSWORD=
+# SIGNING_KEY_ALIAS=
+# SIGNING_KEY_PASSWORD=

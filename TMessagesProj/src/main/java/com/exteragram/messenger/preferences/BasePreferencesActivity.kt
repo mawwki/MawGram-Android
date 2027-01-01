@@ -80,7 +80,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
     private var pinnedHeaderVisibility = 1f
     private var pinnedHeaderVisible = true
     private var pinnedHeaderAnimator: ValueAnimator? = null
-    private var topInset = AndroidUtilities.statusBarHeight
+    private var topInset = mSystemInsets.top
 
     override fun createView(context: Context): View {
         initializeOptionStrings()
@@ -206,7 +206,7 @@ abstract class BasePreferencesActivity : BaseFragment() {
         listView.adapter?.update(false)
         Bulletin.addDelegate(this, object : Bulletin.Delegate {
             override fun getTopOffset(tag: Int): Int =
-                AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight() + getPinnedHeaderOffset()
+                topInset + ActionBar.getCurrentActionBarHeight() + getPinnedHeaderOffset()
             override fun getBottomOffset(tag: Int): Int = bottomInset
         })
     }

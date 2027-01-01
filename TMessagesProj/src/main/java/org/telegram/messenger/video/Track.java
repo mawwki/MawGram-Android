@@ -11,7 +11,6 @@ package org.telegram.messenger.video;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
-import android.util.Log;
 
 import com.coremedia.iso.boxes.AbstractMediaHeaderBox;
 import com.coremedia.iso.boxes.SampleDescriptionBox;
@@ -255,7 +254,7 @@ public class Track {
                         visualSampleEntry.setHeight(height);
                         sampleDescriptionBox.addBox(visualSampleEntry);
                     } catch (IOException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                     }
                 }
             }

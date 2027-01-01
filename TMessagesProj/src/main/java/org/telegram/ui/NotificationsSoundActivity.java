@@ -1082,7 +1082,7 @@ public class NotificationsSoundActivity extends BaseFragment implements ChatAtta
                         try {
                             AndroidUtilities.copyFile(FileLoader.getInstance(currentAccount).getPathToAttach(document), file);
                         } catch (IOException e) {
-                            e.printStackTrace();
+                            org.telegram.messenger.PrivateLog.e(e);
                         }
                     }
                     return Uri.fromFile(file);

@@ -65,16 +65,16 @@ object MawSetupLinks {
         "streamer" to "privacy",
         "network" to "network",
         "proxy" to "network",
-        "faststart" to "network",
+        "faststart" to "optimization",
         "updates" to "updates",
         "update" to "updates",
         "sync" to "transfer",
         "other" to "other",
         "misc" to "other",
-        "litegram" to "other",
+        "litegram" to "navigation",
         "effects" to "effects",
         "media" to "effects",
-        "wallpapers" to "effects",
+        "wallpapers" to "wallpapers",
         "presets" to "presets",
         "store" to "presets",
         "plugins" to "plugins",
@@ -122,7 +122,14 @@ object MawSetupLinks {
         val page = ALIASES[name] ?: name.takeIf { it in pages } ?: return null
         return if (parts.size == 1) page else {
             val key = parts[1].takeIf { slug.matches(it) } ?: return null
-            if (page == "network" && key == "MawPerformance") "optimization/MawPerformance" else "$page/$key"
+            when {
+                page == "visual" && key == "MawOptimization" -> "optimization"
+                page == "visual" && key == "MawPrefPresets" -> "presets"
+                page == "network" && (key == "MawPerformance" || key in setOf("fast_start", "fast_start_trim", "startup", "battery")) -> "optimization/$key"
+                page == "input" && key in setOf("maw_quick_bar_enabled", "maw_quick_bar_show_names") -> "navigation/$key"
+                page == "other" && (key.startsWith("maw_lite_") || key in setOf("hide", "restore")) -> "navigation/$key"
+                else -> "$page/$key"
+            }
         }
     }
 
@@ -231,9 +238,10 @@ object MawSetupLinks {
             "glass" -> MawGlassPreferencesActivity()
             "customize" -> MawCustomizationPreferencesActivity()
             "gift" -> MawGiftPreferencesActivity()
-            "effects" -> MawMediaEffectsPreferencesActivity()
+            "effects" -> MawMediaEffectsPreferencesActivity(MawMediaEffectsPreferencesActivity.sectionForRoute(key))
+            "wallpapers" -> MawMediaEffectsPreferencesActivity(MawMediaEffectsPreferencesActivity.WALLPAPERS)
             "plugins" -> PluginsActivity()
-            "translate" -> GeneralPreferencesActivity()
+            "translate" -> GeneralPreferencesActivity(GeneralPreferencesActivity.Section.TRANSLATION)
             "presets" -> MawPresetsStoreActivity()
             "backup" -> MawConfigBackupActivity()
             else -> MawMainPreferencesActivity()

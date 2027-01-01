@@ -12,7 +12,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.maw.*
@@ -54,9 +53,11 @@ class MawHubPreferencesActivity : BaseFragment() {
             }
         })
 
-        val scroll = ScrollView(context).apply {
+        val glass = MawGlass.enabled()
+        if (glass) MawGlassCards.applyHeader(actionBar)
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
-            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray))
+            if (!glass) setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray))
         }
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -204,8 +205,11 @@ class MawHubPreferencesActivity : BaseFragment() {
         }
         root.addView(syncCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
-        fragmentView = scroll
-        return scroll
+        val content = if (glass) MawGlassRootFrame(context).apply {
+            addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
+        } else scroll
+        fragmentView = content
+        return content
     }
 
     private fun showRadarWordsDialog(context: Context) {
@@ -248,7 +252,7 @@ class MawHubPreferencesActivity : BaseFragment() {
     private fun createCard(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(6f), 0, dp(6f))
-        background = GradientDrawable().apply {
+        background = if (MawGlass.enabled()) MawGlassCards.groupedDrawable(MawGlassCards.POS_SINGLE) else GradientDrawable().apply {
             cornerRadius = dpf2(max(MawGlass.cornerRadius(), 18).toFloat())
             setColor(Theme.getColor(Theme.key_windowBackgroundWhite))
         }

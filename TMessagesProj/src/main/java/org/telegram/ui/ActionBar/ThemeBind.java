@@ -1,14 +1,17 @@
 package org.telegram.ui.ActionBar;
 
+import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.animation.AnimationUtils;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.LinearLayout;
 
 import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
@@ -20,6 +23,9 @@ import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.RadioButton;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.SectionsScrollView;
+
+import com.exteragram.messenger.maw.MawGlass;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -337,9 +343,37 @@ public final class ThemeBind {
     }
 
     private static void bindBackground(View view, int key, int key2, int op, float value, Theme.ResourcesProvider resourcesProvider) {
-        final int color = resolve(key, key2, op, value, resourcesProvider);
+        final int color = resolveBackground(view, key, op, resolve(key, key2, op, value, resourcesProvider));
         view.setBackgroundColor(color);
         put(view, BACKGROUND, key, key2, op, value, resourcesProvider, color, null);
+    }
+
+    // A plain windowBackgroundWhite binding represents the row surface. In a glass
+    // section the parent paints it once, keeping the row's own selector and content.
+    private static int resolveBackground(View view, int key, int op, int color) {
+        if (key != Theme.key_windowBackgroundWhite || op != OP_NONE || !MawGlass.enabled()) return color;
+        ViewParent parent = view.getParent();
+        if (parent instanceof RecyclerListView) {
+            return ((RecyclerListView) parent).isGlassSectionItem(view) ? Color.TRANSPARENT : color;
+        }
+        while (parent instanceof LinearLayout && ((LinearLayout) parent).getOrientation() == LinearLayout.VERTICAL) {
+            parent = parent.getParent();
+        }
+        return parent instanceof SectionsScrollView && SectionsScrollView.isSectionView(view) ? Color.TRANSPARENT : color;
+    }
+
+    /** A holder is initially colored before it has a parent. Re-resolve only its bound row fill on attachment. */
+    public static void updateSectionBackground(View view) {
+        final Bindings bindings = bindings(view, false);
+        if (bindings == null) return;
+        final Binding fill = bindings.slots[BACKGROUND];
+        if (fill != null && fill.key == Theme.key_windowBackgroundWhite && fill.op == OP_NONE) {
+            apply(view, BACKGROUND, fill);
+        }
+        final Binding content = bindings.backgroundContent;
+        if (content != null && content.key == Theme.key_windowBackgroundWhite && content.op == OP_NONE) {
+            applyBackground(view, bindings);
+        }
     }
 
     /** {@code imageView.setColorFilter(new PorterDuffColorFilter(color, mode))} */
@@ -792,6 +826,11 @@ public final class ThemeBind {
             final Binding b = bindings.backgroundContent = new Binding();
             b.set(content.key, content.key2, content.op, content.value, resourcesProvider);
             b.applied = contentColor(drawable);
+            final int color = resolveBackground(view, b.key, b.op, b.applied);
+            if (color != b.applied) {
+                setContentColor(drawable, color);
+                b.applied = color;
+            }
         }
         if (ripple != null) {
             final Binding b = bindings.backgroundRipple = new Binding();
@@ -842,7 +881,7 @@ public final class ThemeBind {
         }
         final Binding content = bindings.backgroundContent;
         if (content != null && !content.providerGone()) {
-            final int color = content.resolve();
+            final int color = resolveBackground(view, content.key, content.op, content.resolve());
             final int current = contentColor(bindings.background);
             if (current == content.applied || current == color) {
                 if (current != color) {
@@ -941,7 +980,7 @@ public final class ThemeBind {
 
     private static void apply(View view, int slot, Binding b) {
         if (b.providerGone()) return;
-        final int color = b.resolve();
+        final int color = slot == BACKGROUND ? resolveBackground(view, b.key, b.op, b.resolve()) : b.resolve();
         switch (slot) {
             case TEXT: {
                 if (view instanceof TextView) {

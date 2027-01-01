@@ -7,11 +7,8 @@ build/
 obj/
 
 output-metadata.json
-local.properties
-API_KEYS
 
 *.hprof
-*.jks
 *.iml
 *.apk
 TMessagesProj/.cxx/
@@ -27,8 +24,24 @@ Tools/invisible.txt
 invisible.txt
 *.dm
 
-# All API key files
+# Local build inputs and their backups
 API_KEYS*
+local.properties*
+!/API_KEYS.example
+!/local.properties.example
+google-services.json*
+*firebase-adminsdk*.json
+service-account*.json
+signing.properties*
+keystore.properties*
+secrets.properties*
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pk8
 
 # Kotlin compiler temp files
 .kotlin/

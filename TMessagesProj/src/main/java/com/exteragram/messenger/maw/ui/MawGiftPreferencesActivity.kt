@@ -11,7 +11,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.maw.MawGiftApi
@@ -37,7 +36,7 @@ class MawGiftPreferencesActivity : BaseFragment() {
 
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
-        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
     }
 
     override fun createView(context: Context): View {
@@ -45,7 +44,7 @@ class MawGiftPreferencesActivity : BaseFragment() {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle("MawGift API")
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
         actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
@@ -56,7 +55,7 @@ class MawGiftPreferencesActivity : BaseFragment() {
         })
 
         val rootFrame = MawGlassRootFrame(context)
-        val scroll = ScrollView(context).apply {
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
             setBackgroundColor(Color.TRANSPARENT)
         }

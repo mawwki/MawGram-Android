@@ -9,6 +9,8 @@
 package org.telegram.ui;
 
 import com.exteragram.messenger.maw.MawStreaks;
+import com.exteragram.messenger.maw.MawStudioBackdrop;
+import com.exteragram.messenger.maw.MawGlass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.formatPluralStringComma;
@@ -3715,6 +3717,8 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        MawStudioBackdrop wallpaper = getStudioBackdrop();
+        if (wallpaper != null) wallpaper.releaseStudioSurface();
         if (swipeActionsHelper != null) {
             swipeActionsHelper.detach();
         }
@@ -4065,6 +4069,9 @@ public class ChatActivity extends BaseFragment implements
         blurredBackgroundColorProvider = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messagePanelBackground) {
             @Override
             public int getBackgroundColor() {
+                if (MawGlass.enabled()) {
+                    return MawGlass.glassPanelColor(MawGlass.isDarkTheme(themeDelegate));
+                }
                 if (!BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, themeDelegate)) {
                     return ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_messagePanelBackground), 255);
                 }
@@ -4092,6 +4099,9 @@ public class ChatActivity extends BaseFragment implements
         blurredBackgroundColorProviderWhite = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_windowBackgroundWhite) {
             @Override
             public int getBackgroundColor() {
+                if (MawGlass.enabled()) {
+                    return MawGlass.glassPanelColor(MawGlass.isDarkTheme(themeDelegate));
+                }
                 if (!BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, themeDelegate)) {
                     return ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhite), 255);
                 }
@@ -19035,16 +19045,8 @@ public class ChatActivity extends BaseFragment implements
                     }
 
                     if (child instanceof ChatMessageCell) {
-                        blurCanvas.save();
-                        blurCanvas.translate(child.getX(), child.getY());
+                        // drawChatBackgroundElements already drew the parent-owned bubbles and groups.
                         ChatMessageCell cell = (ChatMessageCell) child;
-                        if (cell.drawBackgroundInParent()) {
-                            blurCanvas.save();
-                            blurCanvas.translate(0, cell.starsPriceTopPadding);
-                            cell.drawBackgroundInternal(blurCanvas, true);
-                            blurCanvas.restore();
-                        }
-                        blurCanvas.restore();
                         chatListView.drawChild(blurCanvas, child, drawingTime);
                         if (cell.hasOutboundsContent()) {
                             blurCanvas.save();
@@ -29813,6 +29815,13 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    /** The wallpaper belongs to this chat's current view, including after a stack transfer. */
+    public MawStudioBackdrop getStudioBackdrop() {
+        SizeNotifierFrameLayout content = getContentView();
+        View background = content == null ? null : content.backgroundView;
+        return background instanceof MawStudioBackdrop ? (MawStudioBackdrop) background : null;
+    }
+
     @Override
     public boolean needDelayOpenAnimation() {
         if (chatMode != MODE_SCHEDULED && getParentLayout() != null && getParentLayout().getFragmentStack().size() > 1) {
@@ -32949,10 +32958,11 @@ public class ChatActivity extends BaseFragment implements
         if (chatAttachAlert != null) {
             if (!ignoreAttachOnPause) {
                 chatAttachAlert.onPause();
-            } else {
-                ignoreAttachOnPause = false;
             }
         }
+        // This guard only preserves attachment/keyboard state during a pane rebuild.
+        // Draft capture must still read the composer, even if no attachment alert exists.
+        ignoreAttachOnPause = false;
         if (contentView != null) {
             contentView.onPause();
         }
@@ -35389,11 +35399,7 @@ public class ChatActivity extends BaseFragment implements
                 if (actionRow != null) {
                     popupLayout.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
 
-                    Drawable shadowDrawable2 = ContextCompat.getDrawable(contentView.getContext(), R.drawable.popup_fixed_alert4).mutate();
-                    shadowDrawable2.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground), PorterDuff.Mode.MULTIPLY));
-
                     FrameLayout fl = new FrameLayout(contentView.getContext());
-                    fl.setBackground(glassMenu ? GlassMenuHelper.createPanelBackground(scrimBlur3Factory, themeDelegate, fl) : shadowDrawable2);
                     fl.setTag(R.id.fit_width_tag, 1);
                     fl.addView(actionRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, 0));
                     scrimPopupContainerLayout.addView(fl, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT, isReactionsAvailable ? 16 : 0, -8, isReactionsAvailable ? 36 : 0, 0));
@@ -35425,16 +35431,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                     tv.setMaxWidth(popupLayout.getMeasuredWidth() - AndroidUtilities.dp(38));
 
-                    Drawable shadowDrawable2 = ContextCompat.getDrawable(contentView.getContext(), R.drawable.popup_fixed_alert4).mutate();
-                    shadowDrawable2.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground), PorterDuff.Mode.MULTIPLY));
-
                     FrameLayout fl = new FrameLayout(contentView.getContext());
-                    if (glassMenu) {
-                        fl.setBackground(GlassMenuHelper.createPanelBackground(scrimBlur3Factory, themeDelegate, fl));
-                    } else {
-                        fl.setBackground(shadowDrawable2);
-                        ThemeBind.drawableColorFilter(fl, shadowDrawable2, Theme.key_actionBarDefaultSubmenuBackground, getResourceProvider(), PorterDuff.Mode.MULTIPLY);
-                    }
                     fl.addView(tv, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 11, 11, 11, 11));
                     scrimPopupContainerLayout.addView(fl, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT, isReactionsAvailable ? 16 : 0, -8, isReactionsAvailable ? 36 : 0, 0));
                     scrimPopupContainerLayout.applyViewBottom(fl);
@@ -35453,16 +35450,7 @@ public class ChatActivity extends BaseFragment implements
                     tv.setText(text);
                     tv.setMaxWidth(popupLayout.getMeasuredWidth() - AndroidUtilities.dp(38));
 
-                    Drawable shadowDrawable2 = ContextCompat.getDrawable(contentView.getContext(), R.drawable.popup_fixed_alert4).mutate();
-                    shadowDrawable2.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground), PorterDuff.Mode.MULTIPLY));
-
                     FrameLayout fl = new FrameLayout(contentView.getContext());
-                    if (glassMenu) {
-                        fl.setBackground(GlassMenuHelper.createPanelBackground(scrimBlur3Factory, themeDelegate, fl));
-                    } else {
-                        fl.setBackground(shadowDrawable2);
-                        ThemeBind.drawableColorFilter(fl, shadowDrawable2, Theme.key_actionBarDefaultSubmenuBackground, getResourceProvider(), PorterDuff.Mode.MULTIPLY);
-                    }
                     fl.addView(tv, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 11, 11, 11, 11));
                     scrimPopupContainerLayout.addView(fl, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT, isReactionsAvailable ? 16 : 0, -8, isReactionsAvailable ? 36 : 0, 0));
                     scrimPopupContainerLayout.applyViewBottom(fl);
@@ -47079,6 +47067,17 @@ public class ChatActivity extends BaseFragment implements
     }
 
     @Override
+    protected void finishCustomOpenAnimation() {
+        AnimatorSet pending = fragmentTransition;
+        if (pending == null) return;
+        AndroidUtilities.cancelRunOnUIThread(fragmentTransitionRunnable);
+        // cancel() has no effect before start(). Settle our own pull-down or
+        // Topics animation in this UI turn while both fragments still exist.
+        if (!pending.isStarted()) pending.start();
+        if (pending.isStarted()) pending.end();
+    }
+
+    @Override
     public AnimatorSet onCustomTransitionAnimation(boolean isOpen, Runnable callback) {
         if (isOpen && fromPullingDownTransition && getParentLayout() != null && getParentLayout().getFragmentStack().size() > 1) {
             BaseFragment previousFragment = getParentLayout().getFragmentStack().get(getParentLayout().getFragmentStack().size() - 2);
@@ -47160,8 +47159,8 @@ public class ChatActivity extends BaseFragment implements
                         previousChat.setTransitionToChatProgress(0);
                         previousChat.setTransitionToChatActivity(null);
                         fragmentView.setAlpha(1f);
-                        callback.run();
                         avatarContainer.setTranslationY(0);
+                        avatarContainer.getAvatarImageView().setTranslationY(0);
                         previousChat.avatarContainer.setTranslationY(0);
                         previousChat.avatarContainer.getAvatarImageView().setTranslationY(0);
                         avatarContainer.getAvatarImageView().setScaleX(1f);
@@ -47174,6 +47173,7 @@ public class ChatActivity extends BaseFragment implements
                         if (previousChat.topPanelLayout != null) {
                             previousChat.topPanelLayout.setAlpha(1f);
                         }
+                        callback.run();
                     }
                 });
                 fragmentTransition.setDuration(300);
@@ -47223,6 +47223,7 @@ public class ChatActivity extends BaseFragment implements
                     fragmentTransition = null;
                     if (isOpen) {
                         switchingFromTopics = false;
+                        switchingFromTopicsProgress = 1f;
                     }
                     actionBar.invalidate();
                     contentView.invalidate();
@@ -48256,7 +48257,9 @@ public class ChatActivity extends BaseFragment implements
         }
         if (contentView.getBackgroundImage() == null || AndroidUtilities.isTablet()) {
             // compact mode starts with its plain background, a chat drawn by the pull-down transition never swaps it in
-            final Drawable drawable = isCompactMode() ? contentView.getCompactBackground() : Theme.getCachedWallpaper();
+            // Studio owns the first frame. didSetNewWallpapper supplies the Telegram drawable later.
+            final Drawable drawable = isCompactMode() ? contentView.getCompactBackground()
+                    : MawGlass.studioBackground() ? Theme.getCachedWallpaperNonBlocking() : Theme.getCachedWallpaper();
             contentView.setBackgroundImage(drawable, !isCompactMode() && Theme.isWallpaperMotion());
         }
     }

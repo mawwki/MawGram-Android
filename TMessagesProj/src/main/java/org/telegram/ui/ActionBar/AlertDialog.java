@@ -21,6 +21,7 @@ import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -294,7 +295,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     public void setBlurParams(float blurAlpha, boolean blurBehind, boolean blurBackground) {
         this.blurAlpha = blurAlpha;
         this.blurBehind = blurBehind;
-        this.blurredBackground = blurBackground;
+        this.blurredBackground = blurBackground && !MawGlass.enabled();
     }
 
     protected boolean supportsNativeBlur() {
@@ -379,11 +380,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         backgroundColor = getThemedColor(backgroundColorKey = Theme.key_dialogBackground);
         final boolean isDark = AndroidUtilities.computePerceivedBrightness(backgroundColor) < 0.721f;
         blurredNativeBackground = supportsNativeBlur() && progressViewStyle == ALERT_TYPE_MESSAGE;
-        blurredBackground = (blurredNativeBackground || !supportsNativeBlur() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR)) && isDark;
+        blurredBackground = !MawGlass.enabled() && (blurredNativeBackground || !supportsNativeBlur() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR)) && isDark;
 
         backgroundPaddings = new Rect();
         if (progressStyle != ALERT_TYPE_SPINNER || blurredBackground) {
             shadowDrawable = new MawChrome.Panel(context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate(), 28, false);
+            if (resourcesProvider != null && shadowDrawable instanceof MawChrome.Panel) ((MawChrome.Panel) shadowDrawable).useCallerMaterial();
             blurOpacity = progressStyle == ALERT_TYPE_SPINNER ? 0.55f : (isDark ? 0.80f : 0.985f);
             shadowDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor, PorterDuff.Mode.MULTIPLY));
             shadowDrawable.getPadding(backgroundPaddings);
@@ -791,6 +793,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
                     if (progressViewContainer != null && progressViewContainer.getBackground() instanceof ShapeDrawable) {
                         Theme.setDrawableColor(progressViewContainer.getBackground(), backgroundColor);
+                    } else if (progressViewContainer != null && progressViewContainer.getBackground() instanceof MawChrome.Panel) {
+                        progressViewContainer.getBackground().setColorFilter(backgroundColor | Color.BLACK, PorterDuff.Mode.MULTIPLY);
                     }
                     if (containerView != null) {
                         containerView.invalidate();
@@ -828,6 +832,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     protected View inflateContent(boolean setContent) {
         containerView = new AlertDialogView(getContext());
+        if (shadowDrawable instanceof MawChrome.Panel) ((MawChrome.Panel) shadowDrawable).bind(containerView, resourcesProvider);
         containerView.setOrientation(LinearLayout.VERTICAL);
         if ((blurredBackground || progressViewStyle == ALERT_TYPE_SPINNER) && progressViewStyle != ALERT_TYPE_LOADING) {
             containerView.setBackground(null);
@@ -1058,7 +1063,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
             progressViewContainer = new FrameLayout(getContext());
             backgroundColor = getThemedColor(backgroundColorKey = Theme.key_dialog_inlineProgressBackground);
-            if (!(blurredBackground && !blurredNativeBackground)) {
+            if (MawGlass.enabled()) {
+                MawChrome.Panel panel = new MawChrome.Panel(Theme.createRoundRectDrawable(dp(SPINNER_BACKGROUND_RADIUS), backgroundColor), SPINNER_BACKGROUND_RADIUS, false);
+                panel.setColorFilter(new PorterDuffColorFilter(backgroundColor | Color.BLACK, PorterDuff.Mode.MULTIPLY));
+                panel.bind(progressViewContainer, resourcesProvider);
+                progressViewContainer.setBackground(panel);
+            } else if (!(blurredBackground && !blurredNativeBackground)) {
                 progressViewContainer.setBackgroundDrawable(Theme.createRoundRectDrawable(dp(SPINNER_BACKGROUND_RADIUS), backgroundColor));
             }
             containerView.addView(progressViewContainer, LayoutHelper.createLinear(SPINNER_BACKGROUND_SIZE, SPINNER_BACKGROUND_SIZE, Gravity.CENTER));
@@ -1602,6 +1612,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     public void setBackgroundColor(int color) {
+        if (shadowDrawable instanceof MawChrome.Panel) ((MawChrome.Panel) shadowDrawable).useCallerMaterial(color);
         backgroundColorKey = -1;
         backgroundColor = color;
         if (shadowDrawable != null) {
@@ -2260,7 +2271,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         }
 
         public Builder setBlurredBackground(boolean b) {
-            alertDialog.blurredBackground = b;
+            alertDialog.blurredBackground = b && !MawGlass.enabled();
             return this;
         }
 

@@ -283,7 +283,9 @@ public class SettingsRegistry {
 
         BaseFragment openFragment;
         try {
-            openFragment = fragmentClass.getDeclaredConstructor().newInstance();
+            openFragment = fragmentClass == GeneralPreferencesActivity.class && itemId != null
+                    ? GeneralPreferencesActivity.forItem(itemId)
+                    : fragmentClass.getDeclaredConstructor().newInstance();
         } catch (Exception e) {
             FileLog.e(e);
             return;

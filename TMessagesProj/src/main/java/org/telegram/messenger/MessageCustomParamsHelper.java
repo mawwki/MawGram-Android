@@ -88,7 +88,7 @@ public class MessageCustomParamsHelper {
             params.serializeToStream(nativeByteBuffer);
             return nativeByteBuffer;
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
         return null;
     }

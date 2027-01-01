@@ -1,0 +1,4 @@
+# Copy to local.properties in the project root. Set your Android SDK path.
+sdk.dir=
+# Optional absolute path to the Python executable used by Chaquopy.
+python.build=

@@ -117,7 +117,7 @@ public class PhoneFormat {
             buffer = ByteBuffer.wrap(data);
             buffer.order(ByteOrder.LITTLE_ENDIAN);
         } catch (Exception e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
             return;
         } finally {
             try {
@@ -292,7 +292,7 @@ public class PhoneFormat {
             }
             return "";
         } catch (Exception e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
             return "";
         }
     }

@@ -49,6 +49,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -96,6 +97,10 @@ public final class BulletinFactory {
 
     private static FrameLayout pluginContainer(Dialog dialog) {
         if (dialog == null || !dialog.isShowing()) return null;
+        // Dialog.isShowing stays true during the exit animation. The window no
+        // longer owns new plugin feedback once its logical dismissal begins.
+        if (dialog instanceof BottomSheet sheet && sheet.isDismissed()
+                || dialog instanceof AlertDialog alert && alert.isDismissed()) return null;
         View root;
         if (dialog instanceof BottomSheet sheet) {
             // The sheet owns a translated, touch-aware area just above the card.

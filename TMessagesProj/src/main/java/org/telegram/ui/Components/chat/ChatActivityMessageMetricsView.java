@@ -19,6 +19,7 @@ import androidx.core.math.MathUtils;
 
 
 
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.MessageObject;
@@ -91,7 +92,7 @@ public class ChatActivityMessageMetricsView extends View implements ViewTreeObse
             }
         }
         if (BuildVars.LOGS_ENABLED) {
-            Log.d(TAG, "finish");
+            if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "finish");
         }
         watchers.clear();
         flushImpl();
@@ -167,7 +168,7 @@ public class ChatActivityMessageMetricsView extends View implements ViewTreeObse
                 watcher = new MessageWatcher(messageId, groupId);
                 watchers.put(messageId, watcher);
                 if (BuildVars.LOGS_ENABLED) {
-                    Log.d(TAG, messageId + " " + groupId + " in screen");
+                    if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "in screen");
                 }
             }
             watcher.position.set(tmpRect);
@@ -233,7 +234,7 @@ public class ChatActivityMessageMetricsView extends View implements ViewTreeObse
 
                 if (!watcher.visible && watcher.visibleTime > GRACE_TIME) {
                     if (BuildVars.LOGS_ENABLED) {
-                        Log.d(TAG, messageId + " " + groupId + " in viewport");
+                        if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "in viewport");
                     }
                     watcher.visible = true;
                 }
@@ -245,18 +246,18 @@ public class ChatActivityMessageMetricsView extends View implements ViewTreeObse
                 }
                 watchers.removeAt(a);
                 if (BuildVars.LOGS_ENABLED) {
-                    Log.d(TAG, messageId + " " + groupId + " out of viewport: " + watcher.visibleTime);
+                    if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "out of viewport: " + watcher.visibleTime);
                 }
             } else if (watcher.visible && watcher.visibleTime > MAX_WATCH_TIME) {
                 pendingMetrics.add(watcher.buildMetrics());
                 watchers.removeAt(a);
                 if (BuildVars.LOGS_ENABLED) {
-                    Log.d(TAG, messageId + " " + groupId + " out of time");
+                    if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "out of time");
                 }
             } else if (!watcher.visible && watcher.lastUpdateMillis != time && (watcher.groupId == 0 || groupedPosition == null)) {
                 watchers.removeAt(a);
                 if (BuildVars.LOGS_ENABLED) {
-                    Log.d(TAG, messageId + " " + groupId + " out of screen");
+                    if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "out of screen");
                 }
             }
         }
@@ -345,7 +346,7 @@ public class ChatActivityMessageMetricsView extends View implements ViewTreeObse
         observer.addOnScrollChangedListener(this);
         AndroidUtilities.runOnUIThread(scheduledCheckRunnable, REPEAT_PERIOD);
         if (BuildVars.LOGS_ENABLED) {
-            Log.d(TAG, "attach");
+            if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "attach");
         }
     }
 
@@ -360,7 +361,7 @@ public class ChatActivityMessageMetricsView extends View implements ViewTreeObse
         lastTime = 0;
         AndroidUtilities.cancelRunOnUIThread(scheduledCheckRunnable);
         if (BuildVars.LOGS_ENABLED) {
-            Log.d(TAG, "detach");
+            if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "detach");
         }
         super.onDetachedFromWindow();
     }

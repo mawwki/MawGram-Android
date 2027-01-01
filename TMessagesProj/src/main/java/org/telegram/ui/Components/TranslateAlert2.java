@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.TranslateController.normalizeLanguage;
 
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.FileLog;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -694,12 +695,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                             done.run(finalResult, false);
                     });
                 } catch (Exception e) {
-                    try {
-                        Log.e("translate", "failed to translate a text " + (connection != null ? connection.getResponseCode() : null) + " " + (connection != null ? connection.getResponseMessage() : null));
-                    } catch (IOException ioException) {
-                        ioException.printStackTrace();
-                    }
-                    e.printStackTrace();
+                    org.telegram.messenger.PrivateLog.e(e);
 
                     try {
                         final boolean rateLimit = connection != null && connection.getResponseCode() == 429;
@@ -1615,15 +1611,15 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         public boolean dispatchTouchEvent(MotionEvent ev) {
             if (textSelectionHelper != null && textSelectionOverlay != null) {
                 if (ev.getAction() == MotionEvent.ACTION_DOWN || ev.getAction() == MotionEvent.ACTION_UP) {
-                    Log.d("TA2", "container dispatch act=" + ev.getAction() + " inSel=" + textSelectionHelper.isInSelectionMode());
+                    if (BuildConfig.DEBUG_VERSION) Log.d("TA2", "container dispatch act=" + ev.getAction() + " inSel=" + textSelectionHelper.isInSelectionMode());
                 }
                 if (textSelectionHelper.isInSelectionMode() && textSelectionOverlay.onTouchEvent(ev)) {
-                    Log.d("TA2", "overlay consumed (handle)");
+                    if (BuildConfig.DEBUG_VERSION) Log.d("TA2", "overlay consumed (handle)");
                     return true;
                 }
                 boolean tap = textSelectionOverlay.checkOnTap(ev);
                 if (ev.getAction() == MotionEvent.ACTION_UP) {
-                    Log.d("TA2", "checkOnTap=" + tap);
+                    if (BuildConfig.DEBUG_VERSION) Log.d("TA2", "checkOnTap=" + tap);
                 }
                 if (tap) {
                     ev.setAction(MotionEvent.ACTION_CANCEL);

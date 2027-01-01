@@ -206,7 +206,7 @@ public class PhotoView extends EntityView {
             try {
                 segmentedImage.compress(Bitmap.CompressFormat.WEBP, 100, new FileOutputStream(segmentedFile));
             } catch (FileNotFoundException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
         }
         return segmentedFile;

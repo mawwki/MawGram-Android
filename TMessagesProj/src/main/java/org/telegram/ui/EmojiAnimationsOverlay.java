@@ -219,7 +219,7 @@ public class EmojiAnimationsOverlay implements NotificationCenter.NotificationCe
                             }, (long) (time * 1000));
                         }
                     } catch (JSONException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                     }
                 }
 

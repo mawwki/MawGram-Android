@@ -458,10 +458,10 @@ class PluginsActivity : BasePreferencesActivity(), NotificationCenter.Notificati
     }
 
     override fun onFragmentCreate(): Boolean {
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginsUpdated)
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.reloadInterface)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginsUpdated)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.reloadInterface)
         NotificationCenter.getGlobalInstance()
-            .addObserver(this, NotificationCenter.pluginIsNotResponding)
+            .addWeakObserver(this, NotificationCenter.pluginIsNotResponding)
         return super.onFragmentCreate()
     }
 

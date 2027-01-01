@@ -26,6 +26,8 @@ class PagerCheck {
         static float clamp(float x, float hi, float lo) { return MathUtils.clamp(x, lo, hi); }
     }
     int currentPosition, nextPosition, width;
+    boolean materialScroll;
+    float currentProgress;
     int getCurrentPosition() { return currentPosition; }
     int getMeasuredWidth() { return width; }
     float getAvailableTranslationX() { return width; }
@@ -55,6 +57,15 @@ class PagerCheck {
         check(0, .5f);
         check(2, 0);
         check(1, 0);
+        materialScroll = true;
+        viewPages[0].x = viewPages[1].x = 0;
+        for (int step : new int[] {0, 25, 50, 75, 100, 75, 0}) {
+            currentProgress = step / 100f;
+            check(3, 1 - currentProgress);
+            check(0, currentProgress);
+            check(2, 0);
+            check(1, 0);
+        }
         viewPages[1].visibility = View.GONE;
         check(0, 0);
         viewPages[1] = null;

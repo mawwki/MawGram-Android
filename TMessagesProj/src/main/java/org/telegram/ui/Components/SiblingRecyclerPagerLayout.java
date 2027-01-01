@@ -1,6 +1,8 @@
 /* Telegram for Android. GPL v2 or later. */
 package org.telegram.ui.Components;
 
+import org.telegram.messenger.BuildConfig;
+
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.RectF;
@@ -111,7 +113,7 @@ public class SiblingRecyclerPagerLayout extends FrameLayout implements NestedScr
         }
         View currentPage = pager == null ? null : pager.getViewPages()[0];
         View otherPage = pager == null ? null : pager.getViewPages()[1];
-        Log.d(DEBUG_TAG, "root=" + Integer.toHexString(System.identityHashCode(this))
+        if (BuildConfig.DEBUG_VERSION) Log.d(DEBUG_TAG, "root=" + Integer.toHexString(System.identityHashCode(this))
                 + " gesture=" + debugGestureId + " transition=" + debugTransitionId
                 + " event=" + event + " target=" + debugView(target)
                 + " dy=" + requestedDy + " used=" + consumedDy

@@ -1,7 +1,6 @@
 package org.telegram.ui.ActionBar;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
-import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -60,13 +59,58 @@ final class MawChrome {
     }
 
     /** Preserve nine-patch insets, alpha, and live theme filters even on devices without window blur. */
-    static final class Panel extends DrawableWrapper {
+    static final class Panel extends DrawableWrapper implements View.OnAttachStateChangeListener {
         private final Rect inset = new Rect();
         private final RectF rect = new RectF();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final boolean sheet;
         private final int radiusDp;
         private ColorFilter filter;
+        private enum Material { THEME, CALLER, TRANSPARENT }
+        private Material material = Material.THEME;
+
+        private View owner;
+        private Theme.ResourcesProvider resourcesProvider;
+        private MawWindowBackdrop backdrop;
+
+        void useCallerMaterial() { useCallerMaterial(Color.WHITE); }
+
+        // A pager can deliberately give material ownership to its child sheets.
+        void useCallerMaterial(int color) {
+            material = Color.alpha(color) == 0 ? Material.TRANSPARENT : Material.CALLER;
+            if (owner != null && owner.isAttachedToWindow()) {
+                if (material == Material.TRANSPARENT) onViewDetachedFromWindow(owner);
+                else onViewAttachedToWindow(owner);
+            }
+            invalidateSelf();
+        }
+
+        void bind(View view, Theme.ResourcesProvider provider) {
+            resourcesProvider = provider;
+            if (owner == view) return;
+            if (owner != null) {
+                owner.removeOnAttachStateChangeListener(this);
+                onViewDetachedFromWindow(owner);
+            }
+            owner = view;
+            if (view != null) {
+                view.addOnAttachStateChangeListener(this);
+                if (view.isAttachedToWindow()) onViewAttachedToWindow(view);
+            }
+        }
+
+        @Override public void onViewAttachedToWindow(View view) {
+            if (material != Material.TRANSPARENT && backdrop == null && MawGlass.enabled() && MawGlass.blurStrength() > 0) {
+                backdrop = MawWindowBackdrop.attach(view);
+            }
+        }
+
+        @Override public void onViewDetachedFromWindow(View view) {
+            if (backdrop != null) {
+                backdrop.detach(view);
+                backdrop = null;
+            }
+        }
 
         Panel(Drawable original, int radiusDp, boolean sheet) {
             super(original);
@@ -85,7 +129,8 @@ final class MawChrome {
         }
 
         @Override public void draw(Canvas canvas) {
-            if (!MawGlass.expressivePanels() || filter == null) {
+            final boolean glass = MawGlass.enabled();
+            if (material == Material.TRANSPARENT || !glass && (material == Material.CALLER || !MawGlass.expressivePanels() || filter == null)) {
                 super.draw(canvas);
                 return;
             }
@@ -98,20 +143,20 @@ final class MawChrome {
                 canvas.save();
                 canvas.clipRect(b);
             }
-            paint.setStyle(Paint.Style.FILL);
+            float alpha = getAlpha() / 255f;
+            boolean dark = glass && MawGlass.isDarkTheme(resourcesProvider);
+            if (glass && owner != null && owner.isAttachedToWindow() && MawGlass.blurStrength() > 0) {
+                if (backdrop != null) {
+                    backdrop.draw(canvas, owner, rect, r, alpha, dark);
+                } else {
+                    MawGlass.paintGlassBackdrop(canvas, owner, rect, r, alpha, dark);
+                }
+            }
             paint.setColorFilter(filter);
             paint.setColor(Color.WHITE);
-            paint.setAlpha(MawGlass.enabled() ? Math.round(getAlpha() * .94f) : getAlpha());
+            paint.setAlpha(glass ? Math.round(getAlpha() * MawGlass.glassPanelAlpha()) : getAlpha());
             canvas.drawRoundRect(rect, r, r, paint);
-            if (MawGlass.borderEnabled()) {
-                float width = dpf2(1);
-                rect.inset(width / 2, width / 2);
-                paint.setColorFilter(null);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(width);
-                paint.setColor(Theme.multAlpha(MawGlass.RIM, getAlpha() / 255f));
-                canvas.drawRoundRect(rect, r, r, paint);
-            }
+            if (glass) MawGlass.paintGlassRim(canvas, rect, r, alpha, dark);
             if (sheet) canvas.restore();
         }
     }

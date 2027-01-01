@@ -139,7 +139,8 @@ public class VoiceMessageEnterTransition implements MessageEnterTransitionContai
 //        }
 
         final int circleColorKey = messageView.getRadialProgress().getCircleColorKey();
-        circlePaint.setColor(ColorUtils.blendARGB(getThemedColor(Theme.key_chat_messagePanelVoiceBackground), getThemedColor(circleColorKey < 0 ? Theme.key_chat_messagePanelVoiceBackground : circleColorKey), progress));
+        int fromColor = recordCircle != null ? recordCircle.getCircleColor() : getThemedColor(Theme.key_chat_messagePanelVoiceBackground);
+        circlePaint.setColor(ColorUtils.blendARGB(fromColor, getThemedColor(circleColorKey < 0 ? Theme.key_chat_messagePanelVoiceBackground : circleColorKey), progress));
 
         if (recordCircle != null) {
             recordCircle.drawWaves(canvas, cx, cy, 1f - hideWavesProgress);

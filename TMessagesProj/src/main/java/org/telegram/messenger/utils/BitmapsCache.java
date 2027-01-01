@@ -243,7 +243,7 @@ public class BitmapsCache {
                     try {
                         countDownLatch[index].await();
                     } catch (InterruptedException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                     }
                 }
 
@@ -257,7 +257,7 @@ public class BitmapsCache {
                             try {
                                 countDownLatch[i].await();
                             } catch (InterruptedException e) {
-                                e.printStackTrace();
+                                org.telegram.messenger.PrivateLog.e(e);
                             }
                         }
                     }
@@ -306,7 +306,7 @@ public class BitmapsCache {
                             byteArrayOutputStream[finalIndex].reset();
                         }
                     } catch (IOException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                         try {
                             finalRandomAccessFile1.close();
                         } catch (Exception e2) {
@@ -330,7 +330,7 @@ public class BitmapsCache {
                     try {
                         countDownLatch[i].await();
                     } catch (InterruptedException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                     }
                 }
             }
@@ -361,9 +361,9 @@ public class BitmapsCache {
             fileExist = true;
             checked = true;
         } catch (FileNotFoundException e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         } catch (IOException e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         } finally {
             source.releaseForGenerateCache();
         }
@@ -424,7 +424,7 @@ public class BitmapsCache {
                 try {
                     randomAccessFile.close();
                 } catch (IOException e) {
-                    e.printStackTrace();
+                    org.telegram.messenger.PrivateLog.e(e);
                 }
             }
         }
@@ -518,7 +518,7 @@ public class BitmapsCache {
             try {
                 randomAccessFile.close();
             } catch (IOException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
         }
 
@@ -531,7 +531,7 @@ public class BitmapsCache {
             try {
                 cachedFile.close();
             } catch (IOException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
         }
     }
@@ -569,7 +569,7 @@ public class BitmapsCache {
             try {
                 cachedFile.close();
             } catch (IOException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
             cachedFile = null;
         }

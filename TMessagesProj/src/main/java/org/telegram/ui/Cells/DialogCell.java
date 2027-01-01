@@ -13,6 +13,7 @@ import com.exteragram.messenger.maw.MawControlBadges;
 import com.exteragram.messenger.maw.MawConfig;
 import com.exteragram.messenger.maw.MawGiftBinding;
 import com.exteragram.messenger.maw.MawDialogSurface;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawRowBanner;
 import com.exteragram.messenger.maw.MawOfficialChannel;
 import com.exteragram.messenger.maw.MawStreamer;
@@ -278,6 +279,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private boolean drawForwardIcon, drawGiftIcon;
     private boolean visibleOnScreen = true;
     private MawRowBanner mawBanner;
+    private final RectF cardRect = new RectF();
 
     private void bindBanner(long peer) {
         if (peer != 0 && parentFragment != null && DialogObject.isUserDialog(peer)
@@ -4199,6 +4201,27 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 ? MawDialogSurface.current(resourcesProvider, isSelected) : null;
     }
 
+    // RecyclerView moves cached row display lists without redrawing them. The window sample belongs
+    // to the scrolling list. Rows with their own clip or a manual transform sample in their own canvas.
+    private boolean usesListBackdrop() {
+        return getParent() instanceof DialogsActivity.DialogsRecyclerView list && list.drawsRowBackdrops()
+                && rightFragmentOpenedProgress == 0f && !isMoving() && !isDrawArchive()
+                && clipProgress == 0f && translationX == 0f;
+    }
+
+    public void appendGlassBackdrop(Canvas canvas, View list, Path mask) {
+        if (!usesListBackdrop() || !visibleOnScreen || getVisibility() != VISIBLE || getAlpha() <= 0f
+                || (currentDialogId == 0 && customDialog == null) || parentFragment == null && !isTopic) return;
+        MawDialogSurface.setCardRect(cardRect, getMeasuredWidth(), getY() - translateY + collapseOffset, getMeasuredHeight());
+        cardRect.offset(getLeft(), 0);
+        final float radius = MawDialogSurface.cardRadius();
+        if (getAlpha() == 1f) {
+            mask.addRoundRect(cardRect, radius, radius, Path.Direction.CW);
+        } else {
+            MawGlass.paintGlassBackdrop(canvas, list, cardRect, radius, getAlpha());
+        }
+    }
+
     @SuppressLint("DrawAllocation")
     @Override
     protected void onDraw(Canvas canvas) {
@@ -4423,20 +4446,27 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             translationAnimationStarted = false;
         }
 
+        final float rowHeight = AndroidUtilities.lerp(getMeasuredHeight(), getCollapsedHeight(), rightFragmentOpenedProgress);
+        final float rowTop = -translateY + collapseOffset - rightFragmentOffset * rightFragmentOpenedProgress;
+        final float rowOpacity = 1f - rightFragmentOpenedProgress;
+        MawDialogSurface.setCardRect(cardRect, getMeasuredWidth(), rowTop, rowHeight);
+        // The swipe translates the row content manually. Move the card bounds first so the
+        // wallpaper sampler still sees the untransformed view coordinate system.
+        if (translationX != 0) cardRect.offset(translationX, 0);
+        final MawDialogSurface banner = mawBanner == null ? null
+                : mawBanner.drawCard(canvas, resourcesProvider, isSelected, cardRect, rowOpacity);
+        final MawDialogSurface row = banner != null ? banner : getMawDialogSurface();
+        if (row != null && banner == null) {
+            if (!usesListBackdrop() && MawGlass.unifiedBackground()) {
+                MawGlass.paintGlassBackdrop(canvas, this, cardRect, MawDialogSurface.cardRadius(), rowOpacity);
+            }
+            row.drawCard(canvas, cardRect, null, rowOpacity);
+        }
+
         if (translationX != 0) {
             canvas.save();
             canvas.translate(translationX, 0);
             gtx += translationX;
-        }
-
-        final float rowHeight = AndroidUtilities.lerp(getMeasuredHeight(), getCollapsedHeight(), rightFragmentOpenedProgress);
-        final float rowTop = -translateY + collapseOffset - rightFragmentOffset * rightFragmentOpenedProgress;
-        final float rowOpacity = 1f - rightFragmentOpenedProgress;
-        final MawDialogSurface banner = mawBanner == null ? null
-                : mawBanner.draw(canvas, resourcesProvider, isSelected, rowTop, rowHeight, rowOpacity);
-        final MawDialogSurface row = banner != null ? banner : getMawDialogSurface();
-        if (row != null && banner == null) {
-            row.draw(canvas, getMeasuredWidth(), rowHeight, rowTop, rowOpacity);
         }
 
         float cornersRadius = dp(8) * cornerProgress;

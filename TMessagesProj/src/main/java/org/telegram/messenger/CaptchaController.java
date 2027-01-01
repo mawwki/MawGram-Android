@@ -44,18 +44,6 @@ public class CaptchaController {
             .addOnSuccessListener(client -> {
                 client.executeTask(getAction(action))
                     .addOnSuccessListener(token -> {
-                        if (BuildVars.LOGS_ENABLED) {
-                            final String tokenPreview = token == null
-                                ? "null"
-                                : token.substring(0, Math.min(24, token.length())) + "...";
-
-                            FileLog.d("CaptchaController: got token for account=" + currentAccount
-                                + ", request=" + requestToken
-                                + ", generation=" + generation
-                                + ", token=" + tokenPreview
-                                + ", length=" + (token == null ? 0 : token.length()));
-                        }
-
                         if (token == null) {
                             finalRequest.done("RECAPTCHA_FAILED_TOKEN_NULL");
                         } else {

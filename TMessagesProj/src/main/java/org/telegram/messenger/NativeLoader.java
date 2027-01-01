@@ -36,7 +36,7 @@ public class NativeLoader {
             try {
                 f = new File((String)ApplicationInfo.class.getField("nativeLibraryDir").get(context.getApplicationInfo()));
             } catch (Throwable th) {
-                th.printStackTrace();
+                PrivateLog.e(th);
             }
         }
         if (f == null) {
@@ -172,7 +172,7 @@ public class NativeLoader {
                 return;
             }
         } catch (Throwable e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
             log.append("176: ").append(e).append("\n");
         }
 

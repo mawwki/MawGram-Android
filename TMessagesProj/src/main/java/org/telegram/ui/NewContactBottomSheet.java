@@ -1375,7 +1375,7 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
             resolver.applyBatch(ContactsContract.AUTHORITY, ops);
             return true;
         } catch (RemoteException | OperationApplicationException e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
             return false;
         }
     }
@@ -1466,7 +1466,7 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
                 }
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         }
 
         return null;

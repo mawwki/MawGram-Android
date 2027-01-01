@@ -38,15 +38,15 @@ final class MawDeveloperBadges {
     private int pressed;
     private int leadingX, leadingY, checkX, checkY;
 
-    MawDeveloperBadges(View host, MawDevelopers.Member person, int side) {
-        platform = person.platform;
+    MawDeveloperBadges(View host, MawDevelopers.Member person, int decorationRes, int side) {
+        platform = person == null ? null : person.platform;
         this.side = side;
         this.slop = ViewConfiguration.get(host.getContext()).getScaledTouchSlop();
-        leading = new MawBadgeRowDrawable(icon(host, platformRes(), MawOfficialChannel.BADGE_COLOR), null, side);
+        leading = person == null ? null : new MawBadgeRowDrawable(icon(host, platformRes(), MawOfficialChannel.BADGE_COLOR), null, side);
         // Keep the original full-colour sticker. Only the check and platform are tinted.
-        decoration = person.decoration == 0 ? null : ContextCompat.getDrawable(host.getContext(), person.decoration).mutate();
+        decoration = decorationRes == 0 ? null : ContextCompat.getDrawable(host.getContext(), decorationRes).mutate();
         if (decoration != null) decoration.setFilterBitmap(true);
-        check = new LayerDrawable(new Drawable[]{
+        check = person == null ? null : new LayerDrawable(new Drawable[]{
                 icon(host, R.drawable.verified_area, MawOfficialChannel.BADGE_COLOR),
                 icon(host, R.drawable.verified_check, Color.WHITE)});
     }
@@ -90,8 +90,8 @@ final class MawDeveloperBadges {
     }
 
     int hit(float x, float y) {
-        if (inside(leading.getBounds(), x - leadingX, y - leadingY)) return PLATFORM;
-        if (inside(check.getBounds(), x - checkX, y - checkY)) return CHECK;
+        if (leading != null && inside(leading.getBounds(), x - leadingX, y - leadingY)) return PLATFORM;
+        if (check != null && inside(check.getBounds(), x - checkX, y - checkY)) return CHECK;
         if (decoration != null && inside(decoration.getBounds(), x - checkX, y - checkY)) return DECORATION;
         return 0;
     }
@@ -123,8 +123,10 @@ final class MawDeveloperBadges {
     }
 
     void describe(AccessibilityNodeInfo info) {
-        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.maw_developer_platform, getString(title(PLATFORM))));
-        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.maw_developer_check, getString(title(CHECK))));
+        if (platform != null) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.maw_developer_platform, getString(title(PLATFORM))));
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.maw_developer_check, getString(title(CHECK))));
+        }
         if (decoration != null) {
             info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.maw_dog_play, getString(R.string.MawDogPlay)));
         }
@@ -135,7 +137,7 @@ final class MawDeveloperBadges {
             MawDogSound.play();
             return true;
         }
-        if (action != R.id.maw_developer_platform && action != R.id.maw_developer_check) return false;
+        if (platform == null || action != R.id.maw_developer_platform && action != R.id.maw_developer_check) return false;
         show(view, action == R.id.maw_developer_platform ? PLATFORM : CHECK);
         return true;
     }

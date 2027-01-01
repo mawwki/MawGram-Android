@@ -48,6 +48,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.BuildVars
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.SharedConfig
@@ -584,18 +585,14 @@ private fun sanitizeSectionRadius(value: Float): Float
 private fun systemConfigPrefs(): SharedPreferences =
     ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Activity.MODE_PRIVATE)
 
-fun toggleLogging() {
-    BuildVars.LOGS_ENABLED = !BuildVars.LOGS_ENABLED
-    systemConfigPrefs().edit { putBoolean("logsEnabled", BuildVars.LOGS_ENABLED) }
-    if (!BuildVars.LOGS_ENABLED) FileLog.cleanupLogs()
-}
+fun toggleLogging() = setLogging(!BuildVars.LOGS_ENABLED)
 
-fun getLogging(): Boolean = systemConfigPrefs().getBoolean("logsEnabled", false)
+fun getLogging(): Boolean = BuildConfig.DEBUG_VERSION && systemConfigPrefs().getBoolean("logsEnabled", false)
 
 fun setLogging(enabled: Boolean) {
-    BuildVars.LOGS_ENABLED = enabled
-    systemConfigPrefs().edit { putBoolean("logsEnabled", enabled) }
-    if (!enabled) FileLog.cleanupLogs()
+    BuildVars.LOGS_ENABLED = BuildConfig.DEBUG_VERSION && enabled
+    systemConfigPrefs().edit { putBoolean("logsEnabled", BuildVars.LOGS_ENABLED) }
+    if (!BuildVars.LOGS_ENABLED) FileLog.cleanupLogs()
 }
 
 fun getCurrentLangName(): String = TranslatorUtils.getTargetLanguageTitle()

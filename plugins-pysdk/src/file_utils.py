@@ -29,6 +29,7 @@ from org.telegram.ui.Cells import ChatMessageCell
 from org.telegram.ui.Components import MediaActionDrawable
 
 import os
+from _maw_plugin_policy import private_path
 import traceback
 from typing import List, Optional, Callable
 from org.telegram.messenger import FileLoader, MessageObject, AndroidUtilities
@@ -62,6 +63,8 @@ def get_documents_dir() -> str:
     return FileLoader.getDirectory(FileLoader.MEDIA_DIR_DOCUMENT).getAbsolutePath()
 
 def read_file(file_path: str) -> Optional[str]:
+    if private_path(file_path):
+        return None
     try:
         with open(file_path, 'r', encoding='utf-8') as f:
             return f.read()
@@ -69,6 +72,8 @@ def read_file(file_path: str) -> Optional[str]:
         log(f"Error reading file {file_path}: {e}\n{traceback.format_exc()}")
 
 def read_file_bytes(file_path: str) -> Optional[bytes]:
+    if private_path(file_path):
+        return None
     try:
         with open(file_path, 'rb') as f:
             return f.read()
@@ -76,6 +81,8 @@ def read_file_bytes(file_path: str) -> Optional[bytes]:
         log(f"Error reading file {file_path}: {e}\n{traceback.format_exc()}")
 
 def write_file(file_path: str, content: str):
+    if private_path(file_path):
+        return None
     try:
         with open(file_path, 'w', encoding='utf-8') as f:
             f.write(content)
@@ -83,6 +90,8 @@ def write_file(file_path: str, content: str):
         log(f"Error writing to file {file_path}: {e}\n{traceback.format_exc()}")
 
 def write_file_bytes(file_path: str, content: bytes):
+    if private_path(file_path):
+        return None
     try:
         with open(file_path, 'wb') as f:
             f.write(content)
@@ -90,6 +99,8 @@ def write_file_bytes(file_path: str, content: bytes):
         log(f"Error writing to file {file_path}: {e}\n{traceback.format_exc()}")
 
 def delete_file(file_path: str) -> bool:
+    if private_path(file_path):
+        return False
     if os.path.exists(file_path):
         try:
             os.remove(file_path)
@@ -100,6 +111,8 @@ def delete_file(file_path: str) -> bool:
     return False
 
 def ensure_dir_exists(dir_path: str):
+    if private_path(dir_path):
+        return None
     try:
         os.makedirs(dir_path, exist_ok=True)
     except OSError as e:
@@ -113,22 +126,29 @@ def list_dir(
     extensions: Optional[List[str]] = None
 ) -> List[str]:
     results = []
+    if private_path(path):
+        return results
     if not os.path.isdir(path):
         log(f"Path is not a directory or does not exist: {path}")
         return results
 
     if recursive:
         for root, dirs, files in os.walk(path):
+            dirs[:] = [d for d in dirs if not private_path(os.path.join(root, d))]
             if include_dirs:
                 for d in dirs:
                     results.append(os.path.join(root, d))
             if include_files:
                 for f in files:
+                    if private_path(os.path.join(root, f)):
+                        continue
                     if not extensions or any(f.endswith(ext) for ext in extensions):
                         results.append(os.path.join(root, f))
     else:
         for item in os.listdir(path):
             full_path = os.path.join(path, item)
+            if private_path(full_path):
+                continue
             is_dir = os.path.isdir(full_path)
             if (is_dir and include_dirs) or (not is_dir and include_files):
                 if not is_dir and extensions and not any(item.endswith(ext) for ext in extensions):

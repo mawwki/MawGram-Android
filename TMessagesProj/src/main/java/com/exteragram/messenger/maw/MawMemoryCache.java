@@ -20,12 +20,16 @@ import java.util.Set;
 
 /** UI-thread ownership of memory caches. No database or file operations here. */
 public final class MawMemoryCache {
+    private static final int KEYS_PER_CHAT = 8;
     private static final Handler ui = new Handler(Looper.getMainLooper());
     private static final LinkedHashMap<String, Set<String>> recent = new LinkedHashMap<>(4, .75f, true);
+    // Navigation eviction spans several UI turns. Even a pass already in progress
+    // must protect keys remembered when a second chat closes between batches.
+    private static final Set<String> navigationKeys = new HashSet<>();
     private static final Runnable navigate = () -> trim(45, false);
     private static final Runnable hide = () -> {
         ForegroundDetector detector = ForegroundDetector.getInstance();
-        if (detector == null || detector.isBackground()) trim(12, true);
+        if (detector == null || detector.isBackground()) trimCaches(12, true);
     };
     private static int generation;
     private static boolean cold;
@@ -35,6 +39,7 @@ public final class MawMemoryCache {
     public static void onBackground() {
         ui.removeCallbacks(navigate);
         ui.removeCallbacks(hide);
+        trimLayers(true);
         if (MawConfig.smartCacheEnabled()) ui.postDelayed(hide, 1200);
     }
 
@@ -71,18 +76,22 @@ public final class MawMemoryCache {
     public static void remember(int account, long dialog, ViewGroup list) {
         if (list == null || dialog == 0 || !MawConfig.smartCacheEnabled()) return;
         HashSet<String> keys = new HashSet<>();
-        for (int i = list.getChildCount() - 1; i >= 0 && keys.size() < 8; i--) {
+        for (int i = list.getChildCount() - 1; i >= 0 && keys.size() < KEYS_PER_CHAT; i--) {
             View child = list.getChildAt(i);
             if (!(child instanceof ChatMessageCell)) continue;
             ChatMessageCell cell = (ChatMessageCell) child;
             ImageReceiver photo = cell.getPhotoImage(), avatar = cell.getAvatarImage();
             if (avatar != null && avatar.getImageKey() != null) keys.add(avatar.getImageKey());
+            if (keys.size() == KEYS_PER_CHAT) break;
             if (photo != null && photo.getThumbKey() != null) keys.add(photo.getThumbKey());
+            if (keys.size() == KEYS_PER_CHAT) break;
             if (photo != null && photo.getImageKey() != null) keys.add(photo.getImageKey());
         }
         if (keys.isEmpty()) return;
         recent.put(account + ":" + dialog, keys);
         if (recent.size() > 2) recent.remove(recent.keySet().iterator().next());
+        navigationKeys.clear();
+        for (Set<String> group : recent.values()) navigationKeys.addAll(group);
     }
 
     /** Wait for the outgoing view to detach. A fragment reused by navigation keeps its data. */
@@ -108,17 +117,27 @@ public final class MawMemoryCache {
     }
 
     private static void trim(int percent, boolean hidden) {
-        if (!MawConfig.smartCacheEnabled()) return;
         ui.removeCallbacks(navigate);
         if (hidden || percent == 0) ui.removeCallbacks(hide);
+        trimLayers(hidden);
+        trimCaches(percent, hidden);
+    }
+
+    // EGL lifetimes follow the visible UI even when the optional image cache is off.
+    private static void trimLayers(boolean hidden) {
         if (hidden) cold = true;
-        if (percent < 45) recent.clear();
-        Set<String> warm = recent.isEmpty() ? Collections.emptySet() : new HashSet<>();
-        for (Set<String> keys : recent.values()) warm.addAll(keys);
         MawGlass.trimInactiveLayers(hidden);
+    }
+
+    private static void trimCaches(int percent, boolean hidden) {
+        if (!MawConfig.smartCacheEnabled()) return;
+        if (percent < 45) {
+            recent.clear();
+            navigationKeys.clear();
+        }
         MawRowBanner.trimMemory(percent == 0 || hidden);
         AnimatedEmojiDrawable.trimDetached();
-        images(++generation, percent, warm);
+        images(++generation, percent, percent < 45 ? Collections.emptySet() : navigationKeys);
     }
 
     private static void images(int token, int percent, Set<String> warm) {

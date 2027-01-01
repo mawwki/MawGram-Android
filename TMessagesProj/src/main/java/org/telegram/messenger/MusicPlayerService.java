@@ -274,7 +274,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
             }
             createNotification(messageObject, false);
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
         return START_STICKY;
     }

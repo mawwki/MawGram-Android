@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
 
@@ -112,17 +113,30 @@ public final class MawRowBanner implements View.OnAttachStateChangeListener, Maw
         view.invalidate();
     }
 
-    public MawDialogSurface draw(Canvas canvas, Theme.ResourcesProvider provider, boolean selected,
-                                 float top, float height, float alpha) {
+    private boolean prepare(float left, float top, float width, float height, float alpha) {
         // RecyclerView can attach a prefetched row long before it first becomes visible.
         if (alpha > 0 && !requested) scheduleIfNeeded();
-        int width = view.getWidth();
-        if (image == null || width <= 0 || height <= 0 || alpha <= 0 || key == null || !key.active() || MawStreamer.active()) return null;
-        float scale = Math.max(width / (float) image.getWidth(), height / image.getHeight());
+        if (image == null || width <= 0 || height <= 0 || alpha <= 0 || key == null || !key.active() || MawStreamer.active()) return false;
+        float scale = Math.max(width / image.getWidth(), height / image.getHeight());
         matrix.setScale(scale, scale);
-        matrix.postTranslate((width - image.getWidth() * scale) * .5f, top + (height - image.getHeight() * scale) * .5f);
+        matrix.postTranslate(left + (width - image.getWidth() * scale) * .5f, top + (height - image.getHeight() * scale) * .5f);
         shader.setLocalMatrix(matrix);
         paint.setAlpha(Math.round(255 * alpha));
+        return true;
+    }
+
+    public MawDialogSurface drawCard(Canvas canvas, Theme.ResourcesProvider provider, boolean selected,
+                                     RectF cardRect, float alpha) {
+        if (!prepare(cardRect.left, cardRect.top, cardRect.width(), cardRect.height(), alpha)) return null;
+        MawDialogSurface surface = MawDialogSurface.banner(provider, selected);
+        surface.drawCard(canvas, cardRect, paint, alpha);
+        return surface;
+    }
+
+    public MawDialogSurface draw(Canvas canvas, Theme.ResourcesProvider provider, boolean selected,
+                                 float top, float height, float alpha) {
+        int width = view.getWidth();
+        if (!prepare(0, top, width, height, alpha)) return null;
         MawDialogSurface surface = MawDialogSurface.banner(provider, selected);
         surface.drawBanner(canvas, paint, width, top, height, alpha);
         return surface;

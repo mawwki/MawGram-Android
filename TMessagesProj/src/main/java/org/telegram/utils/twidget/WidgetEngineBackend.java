@@ -1,5 +1,7 @@
 package org.telegram.utils.twidget;
 
+import org.telegram.messenger.BuildConfig;
+
 import android.graphics.Bitmap;
 import android.graphics.Paint;
 import android.os.RemoteException;
@@ -72,7 +74,7 @@ final class WidgetEngineBackend {
                     WidgetSandboxBackend.text(encodedFeatures), density)[1];
         } catch (RuntimeException error) {
             localFonts = false;
-            android.util.Log.w("WidgetEngine", "no fonts in this process (" + error.getClass().getSimpleName()
+            if (BuildConfig.DEBUG_VERSION) android.util.Log.w("WidgetEngine", "no fonts in this process (" + error.getClass().getSimpleName()
                     + "): widths come from the client");
             return null;
         }
@@ -244,7 +246,7 @@ final class WidgetEngineBackend {
                     synchronized (WIDTHS) {
                         cached = WIDTHS.size();
                     }
-                    android.util.Log.d("WidgetEngine", "widths 5 s: remote " + (r - lastRemote) + ", cache hits "
+                    if (BuildConfig.DEBUG_VERSION) android.util.Log.d("WidgetEngine", "widths 5 s: remote " + (r - lastRemote) + ", cache hits "
                             + (h - lastHits) + ", fonts " + (f - lastFonts) + " (cached " + cached + ", local fonts "
                             + localFonts + ")");
                     lastFonts = f;

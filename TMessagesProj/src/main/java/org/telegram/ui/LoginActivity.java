@@ -214,7 +214,6 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -1752,8 +1751,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         if (res.future_auth_token != null) {
             AuthTokensHelper.saveLogInToken(res);
-        } else {
-            FileLog.d("onAuthSuccess future_auth_token is empty");
         }
 
         if (afterSignup) {
@@ -1931,8 +1928,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     LocaleController.getString(R.string.DebugSendLogs)
                 }, (di, b) -> {
                     if (b == 0) {
-                        BuildVars.LOGS_ENABLED = !BuildVars.LOGS_ENABLED;
-                        ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE).edit().putBoolean("logsEnabled", BuildVars.LOGS_ENABLED).commit();
+                        ExteraConfig.toggleLogging();
                         BulletinFactory.of(LoginActivity.this).createSimpleBulletin(R.raw.chats_infotip, BuildVars.LOGS_ENABLED ? "Logs enabled." : "Logs disabled.").show();
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("app start time = " + ApplicationLoader.startTime);
@@ -1955,6 +1951,17 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER);
 
+            if (activityMode == MODE_LOGIN) {
+                ImageView logo = new ImageView(context);
+                logo.setImageResource(R.drawable.mawgram_logo_256);
+                logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                int inset = dp(6);
+                logo.setPadding(inset, inset, inset, inset);
+                int size = AndroidUtilities.isSmallScreen() ? 60 : 72;
+                addView(logo, LayoutHelper.createLinear(size, size, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 8));
+            }
+
             titleView = new TextView(context);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
             titleView.setTypeface(AndroidUtilities.bold());
@@ -1962,27 +1969,29 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             titleView.setGravity(Gravity.CENTER);
             titleView.setLineSpacing(dp(2), 1.0f);
             addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 0));
-            titleView.setOnClickListener(v -> {
-                if (lastTitleToast != null) {
-                    lastTitleToast.cancel();
-                    lastTitleToast = null;
-                }
-                final long now = System.currentTimeMillis();
-                if (titleClickCount > 0 && now - lastTitleClick > 1500) {
-                    titleClickCount = 0;
-                }
-                titleClickCount++;
-                lastTitleClick = now;
+            if (BuildVars.DEBUG_VERSION) {
+                titleView.setOnClickListener(v -> {
+                    if (lastTitleToast != null) {
+                        lastTitleToast.cancel();
+                        lastTitleToast = null;
+                    }
+                    final long now = System.currentTimeMillis();
+                    if (titleClickCount > 0 && now - lastTitleClick > 1500) {
+                        titleClickCount = 0;
+                    }
+                    titleClickCount++;
+                    lastTitleClick = now;
 
-                if (titleClickCount >= 5) {
-                    titleClickCount = 0;
-                    lastTitleClick = 0;
-                    showDebugMenu();
-                } else if (titleClickCount > 1) {
-                    lastTitleToast = Toast.makeText(context, LocaleController.formatPluralString("DebugMenuLoginToast", 5 - titleClickCount), Toast.LENGTH_SHORT);
-                    lastTitleToast.show();
-                }
-            });
+                    if (titleClickCount >= 5) {
+                        titleClickCount = 0;
+                        lastTitleClick = 0;
+                        showDebugMenu();
+                    } else if (titleClickCount > 1) {
+                        lastTitleToast = Toast.makeText(context, LocaleController.formatPluralString("DebugMenuLoginToast", 5 - titleClickCount), Toast.LENGTH_SHORT);
+                        lastTitleToast.show();
+                    }
+                });
+            }
 
             subtitleView = new LinkSpanDrawable.LinksTextView(context);
             subtitleView.setText(getString(activityMode == MODE_CHANGE_PHONE_NUMBER ? R.string.ChangePhoneHelp : R.string.StartText));
@@ -3064,9 +3073,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     }
                     if (settings.logout_tokens == null) {
                         settings.logout_tokens = new ArrayList<>();
-                    }
-                    if (BuildVars.DEBUG_VERSION) {
-                        FileLog.d("login token to check " + new String(loginTokens.get(i).future_auth_token, StandardCharsets.UTF_8));
                     }
                     settings.logout_tokens.add(loginTokens.get(i).future_auth_token);
                     if (settings.logout_tokens.size() >= 20) {
@@ -10697,9 +10703,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             .setProductId(product)
                             .build()
                     );
-                    FileLog.d("LoginBilling querying \"" + product + "\" product");
                     BillingController.getInstance().queryProductDetails(productQueries, (result, list) -> AndroidUtilities.runOnUIThread(() -> {
-                        FileLog.d("LoginBilling queried \"" + product + "\" product: " + BillingController.getResponseCodeString(result.getResponseCode()));
                         if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
                             lastError = "BILLING_" + BillingController.getResponseCodeString(result.getResponseCode());
                             BulletinFactory.of(slideViewsContainer, null).createSimpleBulletin(R.raw.error, formatString(R.string.UnknownErrorCode, BillingController.getResponseCodeString(result.getResponseCode())));
@@ -10717,12 +10721,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             purpose.phone_number = phone;
                             purpose.premium_days = premium_days;
 
-                            FileLog.d("LoginBilling found \"" + product + "\" product, with currency=" + purpose.currency + " amount=" + purpose.amount + "; phone=" + phone + ", phone_code_hash=" + phoneHash);
-
                             final TLRPC.TL_payments_canPurchaseStore req = new TLRPC.TL_payments_canPurchaseStore();
                             req.purpose = purpose;
                             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                                FileLog.d("LoginBilling canPurchaseStore returned " + res + " " + err);
                                 if (res instanceof TLRPC.TL_boolTrue) {
                                     button.setText(formatString(R.string.SMSFeePurchaseTitle, offer.getFormattedPrice()), false);
                                     button.setSubText(premium_days == 7 ? getString(R.string.SMSFeePurchaseText) : formatPluralStringComma("SMSFeePurchaseTextDays", premium_days), false);
@@ -10732,13 +10733,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                         button.setLoading(true);
 
                                         final Utilities.Callback<String> whenDone = error -> {
-                                            FileLog.d("LoginBilling purchased done " + error);
                                             if ("CANCELLED".equalsIgnoreCase(error)) {
                                                 button.setLoading(false);
                                                 return;
                                             }
                                         };
-                                        FileLog.d("LoginBilling, querying done purchases...");
 
                                         Runnable buy = () -> {
                                             paid = true;

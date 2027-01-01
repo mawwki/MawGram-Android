@@ -17,6 +17,7 @@ import traceback
 from java import jclass
 
 from android_utils import log
+from _maw_plugin_policy import private_class, private_lookup
 
 JavaClass = type(jclass("java.lang.Object"))
 JavaObject = jclass("java.lang.Object")
@@ -38,16 +39,7 @@ def get_private_field(obj: JavaObject, field_name: str) -> Optional[Any]:
         return None
 
     try:
-        clazz = obj.getClass()
-        field = None
-        current_class = clazz
-        while current_class is not None:
-            try:
-                field = current_class.getDeclaredField(field_name)
-                break
-            except Exception:
-                current_class = current_class.getSuperclass()
-
+        field = _find_declared_field(obj.getClass(), field_name)
         if field is None:
             return None
 
@@ -63,16 +55,7 @@ def set_private_field(obj: JavaObject, field_name: str, new_value: Any) -> bool:
         return False
 
     try:
-        clazz = obj.getClass()
-        field = None
-        current_class = clazz
-        while current_class is not None:
-            try:
-                field = current_class.getDeclaredField(field_name)
-                break
-            except Exception:
-                current_class = current_class.getSuperclass()
-
+        field = _find_declared_field(obj.getClass(), field_name)
         if field is None:
             return False
 
@@ -152,8 +135,12 @@ def get_method(clazz: Any, method_name: str, *param_types: Any) -> Optional[Any]
         return None
     current = owner
     while current is not None:
+        if private_lookup(current, method_name):
+            return None
         try:
             method = current.getDeclaredMethod(method_name, *params)
+            if private_class(method.getReturnType()):
+                return None
             method.setAccessible(True)
             return method
         except Exception:
@@ -166,7 +153,7 @@ def get_constructor(clazz: Any, *param_types: Any) -> Optional[Any]:
     """Finds a constructor of `clazz` and makes it accessible."""
     owner = java_class(clazz)
     params = _parameter_classes(param_types)
-    if owner is None or params is None:
+    if owner is None or params is None or private_class(owner):
         return None
     try:
         constructor = owner.getDeclaredConstructor(*params)
@@ -184,7 +171,6 @@ def get_field(clazz: Any, field_name: str) -> Optional[Any]:
         return None
     field = _find_declared_field(owner, field_name)
     if field is None:
-        log(f"Field '{field_name}' not found in {owner.getName()}")
         return None
     field.setAccessible(True)
     return field
@@ -192,8 +178,11 @@ def get_field(clazz: Any, field_name: str) -> Optional[Any]:
 
 def _find_declared_field(java_class: Any, field_name: str) -> Optional[Any]:
     while java_class is not None:
+        if private_class(java_class):
+            return None
         try:
-            return java_class.getDeclaredField(field_name)
+            field = java_class.getDeclaredField(field_name)
+            return None if private_class(field.getType()) else field
         except Exception:
             java_class = java_class.getSuperclass()
     return None
@@ -224,7 +213,6 @@ def set_static_private_field(clazz: JavaClass, field_name: str, new_value: Any) 
     try:
         field = _find_declared_field(java_class, field_name)
         if field is None:
-            log(f"Field '{field_name}' not found in class hierarchy of {java_class.getName()}")
             return False
 
         field.setAccessible(True)

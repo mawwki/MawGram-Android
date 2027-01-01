@@ -4,7 +4,9 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
+import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.graphics.Color
 import android.os.Build
 import android.provider.Settings
@@ -106,10 +108,7 @@ object MawMotion {
     fun speedPercent(): Int = MawConfig.intValue("maw_anim_speed").coerceIn(50, 180)
 
     @JvmStatic
-    fun targetFps(): Int = MawConfig.intValue("maw_anim_fps").coerceIn(30, 240)
-
-    @JvmStatic
-    fun tickMs(): Long = max(4L, 1000L / targetFps())
+    fun targetFps(): Int = MawFrameClock.refreshRate()
 
     @JvmStatic
     fun isExpressive(): Boolean = intensity() >= 2 || (intensity() >= 1 && MawConfig.boolValue("md3_expressive"))
@@ -136,6 +135,37 @@ object MawMotion {
     @JvmStatic
     fun transitionInterpolator(opening: Boolean): TimeInterpolator = if (opening) enter else exit
 
+    /** The incoming page already sits above the outgoing one on push, pop and tab changes. */
+    @JvmStatic
+    fun applyPageTransition(under: View, over: View, forward: Boolean, progress: Float): Float {
+        val visible = MawTransition.pageAlpha(progress, true)
+        val scale = MawTransition.scale(visible)
+        over.alpha = visible
+        over.scaleX = scale
+        over.scaleY = scale
+
+        val underScale = MawTransition.backgroundScale(visible)
+        val offset = MawTransition.parallax(under.width, visible)
+        under.alpha = MawTransition.pageAlpha(visible, false)
+        under.scaleX = underScale
+        under.scaleY = underScale
+        under.translationX = if (forward) -offset else offset
+        return visible
+    }
+
+    /** A hardware layer cannot contain buffers composited separately by SurfaceFlinger. */
+    @JvmStatic
+    fun canCacheTransition(view: View): Boolean {
+        if (view is SurfaceView || view is MawStudioBackdrop && view.usesStudioSurface()) return false
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                if (child.visibility == View.VISIBLE && !canCacheTransition(child)) return false
+            }
+        }
+        return true
+    }
+
     /** Android dispatches onAnimationEnd on cancellation too. Only release a layer we created. */
     @JvmStatic
     fun cacheDuring(animation: Animator, view: View?) {
@@ -144,7 +174,7 @@ object MawMotion {
             private var acquired = false
 
             override fun onAnimationStart(animation: Animator) {
-                if (view.isHardwareAccelerated && view.layerType == View.LAYER_TYPE_NONE) {
+                if (view.isHardwareAccelerated && view.layerType == View.LAYER_TYPE_NONE && canCacheTransition(view)) {
                     view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     acquired = true
                 }
@@ -242,33 +272,15 @@ object MawMotion {
     @JvmStatic
     fun lerpColor(a: Int, b: Int, t: Float): Int = lerpColor(a, b, t.toDouble())
 
-    /**
-     * Requests the closest supported display refresh rate (60/90/120/144/240Hz)
-     * matching maw_anim_fps.
-     */
+    /** Leave refresh selection and LTPO adaptation to the window compositor. */
     @JvmStatic
     fun applyPreferredRefreshRate(window: Window?) {
         if (window == null) return
-        try {
-            val target = targetFps().toFloat()
-            val lp = window.attributes
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val display: Display? = window.context.display
-                if (display != null) {
-                    val best = display.supportedModes.minByOrNull { kotlin.math.abs(it.refreshRate - target) }
-                    if (best != null && lp.preferredDisplayModeId != best.modeId) {
-                        lp.preferredDisplayModeId = best.modeId
-                        lp.preferredRefreshRate = best.refreshRate
-                        window.attributes = lp
-                        return
-                    }
-                }
-            }
-            if (lp.preferredRefreshRate != target) {
-                lp.preferredRefreshRate = target
-                window.attributes = lp
-            }
-        } catch (_: Throwable) {
+        val attributes = window.attributes
+        if (attributes.preferredDisplayModeId != 0 || attributes.preferredRefreshRate != 0f) {
+            attributes.preferredDisplayModeId = 0
+            attributes.preferredRefreshRate = 0f
+            window.attributes = attributes
         }
     }
 }

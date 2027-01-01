@@ -1,5 +1,7 @@
 package org.telegram.utils.glass;
 
+import android.graphics.Rect;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.graphics.drawable.Drawable;
@@ -14,6 +16,7 @@ import androidx.annotation.Nullable;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.HeaderBlurStyle;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.utils.ui.GlassProgressiveBlur;
 import com.exteragram.messenger.utils.ui.GlassUiHelper;
 
@@ -35,6 +38,7 @@ import org.telegram.utils.glass.source.GlassSourceCrossfade;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.ComposeDrawable;
+import org.telegram.ui.MawGlassSource;
 import org.telegram.utils.glass.fade.GlassFadeBlurredDrawable;
 import org.telegram.utils.glass.fade.GlassFadeDirection;
 import org.telegram.utils.glass.fade.GlassFadeRangeParams;
@@ -75,9 +79,10 @@ public class BaseFragmentSimpleGlass {
         glassEngine.setGlassInvalidationListener(this::invalidate);
         glassEngine.setPositionsMerger(new GlassPositionsMerger(Float.POSITIVE_INFINITY, dp(48)));
 
-        glassBackgroundSourceColor = new GlassSourceColor();
-        glassBackgroundSourceColor.setColor(themedColor.getThemedColor());
-        glassEngine.addColorSource(glassBackgroundSourceColor, themedColor);
+        glassBackgroundSourceColor = glassEngine.createThemedColorSource(
+                () -> MawGlass.enabled() ? MawGlass.glassPanelColor() : themedColor.getThemedColor());
+        // The page capture supplies content. The window supplies the moving wallpaper below it.
+        final GlassSource underSource = new MawGlassSource(() -> contentView, glassBackgroundSourceColor);
 
         factoryColor = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceColor);
         // factoryColor.setGlassEngine(glassEngine);
@@ -87,14 +92,14 @@ public class BaseFragmentSimpleGlass {
 
             final GlassSourceRenderNode glassBackgroundSourceRenderNode =
                     new GlassSourceRenderNode(glassBackgroundSourceColor);
-            glassBackgroundSourceRenderNode.setUnderSource(glassBackgroundSourceColor);
+            glassBackgroundSourceRenderNode.setUnderSource(underSource);
 
             glassBackgroundSourceRenderNode.setGlassCaptureSourceCanvas(glassCaptureSourceCanvas, GlassCaptureSourceCanvas.SourceIndex.GLASS);
             glassSource = glassBackgroundSourceRenderNode;
 
             final GlassSourceRenderNode frostedSourceRenderNode = new GlassSourceRenderNode(glassBackgroundSourceColor);
             frostedGlassSource = frostedSourceRenderNode;
-            frostedSourceRenderNode.setUnderSource(glassBackgroundSourceColor);
+            frostedSourceRenderNode.setUnderSource(underSource);
             frostedSourceRenderNode.setGlassCaptureSourceCanvas(glassCaptureSourceCanvas, GlassCaptureSourceCanvas.SourceIndex.FROSTED_GLASS);
 
             factory = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceRenderNode, frostedSourceRenderNode, glassBackgroundSourceColor);
@@ -188,11 +193,11 @@ public class BaseFragmentSimpleGlass {
 
         glassBlurredFadeDrawable.setDirection(GlassFadeDirection.TOP);
         glassBlurredFadeDrawable.setOverlayColorSource(glassBackgroundSourceColor);
-        glassBlurredFadeDrawable.setOverlayAlpha(160);
+        glassBlurredFadeDrawable.setOverlayAlpha(MawGlass.enabled() ? 255 : 160);
         glassBlurredFadeDrawable.setMaskRange(gradientRangeMask);
         glassBlurredFadeDrawable.setOverlayRange(gradientRangeFade);
 
-        glassBlurredFadeDrawable.setOverlayOnlyAlpha(210);
+        glassBlurredFadeDrawable.setOverlayOnlyAlpha(MawGlass.enabled() ? 255 : 210);
         glassBlurredFadeDrawable.setOverlayOnlyRange(gradientRangeFallback);
         glassBlurredFadeDrawable.setGradientProfile(GlassUiHelper.HEADER_FADE_ALPHAS, GlassUiHelper.HEADER_FADE_POSITIONS);
 
@@ -221,11 +226,11 @@ public class BaseFragmentSimpleGlass {
 
         glassBlurredFadeDrawable.setDirection(GlassFadeDirection.BOTTOM);
         glassBlurredFadeDrawable.setOverlayColorSource(glassBackgroundSourceColor);
-        glassBlurredFadeDrawable.setOverlayAlpha(160);
+        glassBlurredFadeDrawable.setOverlayAlpha(MawGlass.enabled() ? 255 : 160);
         glassBlurredFadeDrawable.setMaskRange(gradientRangeMask);
         glassBlurredFadeDrawable.setOverlayRange(gradientRangeFade);
 
-        glassBlurredFadeDrawable.setOverlayOnlyAlpha(210);
+        glassBlurredFadeDrawable.setOverlayOnlyAlpha(MawGlass.enabled() ? 255 : 210);
         glassBlurredFadeDrawable.setOverlayOnlyRange(gradientRangeFallback);
 
         glassEngine.registerDrawable(view, glassBlurredFadeDrawable);
@@ -306,8 +311,20 @@ public class BaseFragmentSimpleGlass {
         this.clipView = clipView;
     }
 
+    private final Rect wallpaperCaptureBounds = new Rect();
+
     public void setCapture(IBlur3Capture capture) {
-        this.capture = capture;
+        this.capture = capture == null ? null : (canvas, position) -> {
+            // A blur replaces the scene below it. Blurring a transparent capture
+            // and putting it over the original leaves the original text readable.
+            // Include the wallpaper before the foreground enters the shared blur.
+            if (MawGlass.unifiedBackground() && contentView != null) {
+                wallpaperCaptureBounds.set((int) Math.floor(position.left), (int) Math.floor(position.top),
+                        (int) Math.ceil(position.right), (int) Math.ceil(position.bottom));
+                MawGlass.paintWallpaperSlice(canvas, contentView, wallpaperCaptureBounds, false);
+            }
+            capture.capture(canvas, position);
+        };
     }
 
     private void invalidate(int flags) {

@@ -540,9 +540,9 @@ class PluginCell @JvmOverloads constructor(context: Context, private val account
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         NotificationCenter.getGlobalInstance()
-            .addObserver(this, NotificationCenter.pluginSettingsRegistered)
+            .addWeakObserver(this, NotificationCenter.pluginSettingsRegistered)
         NotificationCenter.getGlobalInstance()
-            .addObserver(this, NotificationCenter.pluginSettingsUnregistered)
+            .addWeakObserver(this, NotificationCenter.pluginSettingsUnregistered)
     }
 
     override fun onDetachedFromWindow() {

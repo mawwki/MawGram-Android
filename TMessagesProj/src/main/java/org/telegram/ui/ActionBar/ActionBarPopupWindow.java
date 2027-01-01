@@ -40,6 +40,8 @@ import androidx.annotation.Keep;
 import androidx.annotation.Nullable;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
+import com.exteragram.messenger.utils.chats.GlassMenuHelper;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
@@ -165,14 +167,10 @@ public class ActionBarPopupWindow extends PopupWindow {
             this.resourcesProvider = resourcesProvider;
 
             if (resId != 0) {
-                backgroundDrawable = getResources().getDrawable(resId).mutate();
-                if (resId == R.drawable.popup_fixed_alert2) {
-                    backgroundDrawable = new MawChrome.Panel(backgroundDrawable, 22, false);
-                }
+                setPopupBackground(resId);
                 setPadding(dp(8), dp(8), dp(8), dp(8));
             }
             if (backgroundDrawable != null) {
-                backgroundDrawable.getPadding(bgPaddings);
                 ThemeBind.backgroundColor(this, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
             }
 
@@ -325,9 +323,23 @@ public class ActionBarPopupWindow extends PopupWindow {
             return backgroundColor;
         }
 
+        public void setPopupBackground(int resId) {
+            Drawable drawable = getResources().getDrawable(resId).mutate();
+            if (resId == R.drawable.popup_fixed_alert2 || resId == R.drawable.popup_fixed_alert
+                    || resId == R.drawable.popup_fixed_alert3 || resId == R.drawable.popup_fixed_alert4) {
+                MawChrome.Panel panel = new MawChrome.Panel(drawable, 22, false);
+                if (resId != R.drawable.popup_fixed_alert2) panel.useCallerMaterial();
+                drawable = panel;
+            }
+            setBackgroundDrawable(drawable);
+        }
+
         public void setBackgroundColor(int color) {
-            if (backgroundColor != color && backgroundDrawable != null) {
-                backgroundDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor = color, PorterDuff.Mode.MULTIPLY));
+            if (backgroundDrawable != null && (backgroundColor != color || backgroundDrawable.getColorFilter() == null)) {
+                backgroundColor = color;
+                // The panel draws its own opacity. The submenu theme color already carries it.
+                int tint = backgroundDrawable instanceof MawChrome.Panel && MawGlass.enabled() ? color | Color.BLACK : color;
+                backgroundDrawable.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY));
             }
         }
 
@@ -338,6 +350,25 @@ public class ActionBarPopupWindow extends PopupWindow {
         @Nullable
         public BlurredBackgroundDrawableViewFactory getGlassBackgroundFactory() {
             return glassBackgroundFactory;
+        }
+
+        /** Detached rows belong to this popup and use its material, insets and contour. */
+        public void applyPanelBackground(View view) {
+            if (view.getBackground() instanceof MawChrome.Panel) {
+                ((MawChrome.Panel) view.getBackground()).bind(null, null);
+            }
+            if (glassBackgroundFactory != null) {
+                view.setBackground(GlassMenuHelper.createPanelBackground(glassBackgroundFactory, resourcesProvider, view));
+                return;
+            }
+            Drawable original = getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
+            MawChrome.Panel panel = new MawChrome.Panel(original, 22, false);
+            panel.useCallerMaterial();
+            panel.bind(view, resourcesProvider);
+            view.setBackground(panel);
+            ThemeBind.drawableColorFilter(view, panel, MawGlass.enabled()
+                    ? ThemeBind.alpha(Theme.key_actionBarDefaultSubmenuBackground, 255)
+                    : ThemeBind.of(Theme.key_actionBarDefaultSubmenuBackground), resourcesProvider, PorterDuff.Mode.MULTIPLY);
         }
 
         @Keep
@@ -414,7 +445,9 @@ public class ActionBarPopupWindow extends PopupWindow {
         @Override
         public void setBackgroundDrawable(Drawable drawable) {
             backgroundColor = Color.WHITE;
+            if (backgroundDrawable instanceof MawChrome.Panel) ((MawChrome.Panel) backgroundDrawable).bind(null, null);
             backgroundDrawable = drawable;
+            if (drawable instanceof MawChrome.Panel) ((MawChrome.Panel) drawable).bind(this, resourcesProvider);
             if (backgroundDrawable != null) {
                 backgroundDrawable.getPadding(bgPaddings);
             } else {
@@ -1243,7 +1276,9 @@ public class ActionBarPopupWindow extends PopupWindow {
         }
 
         public GapView(Context context, Theme.ResourcesProvider resourcesProvider, int colorKey) {
-            this(context, Theme.getColor(colorKey, resourcesProvider), Theme.getColor(Theme.key_windowBackgroundGrayShadow, resourcesProvider));
+            this(context, colorKey == Theme.key_actionBarDefaultSubmenuSeparator
+                    ? GlassMenuHelper.separatorColor(false, resourcesProvider) : Theme.getColor(colorKey, resourcesProvider),
+                    Theme.getColor(Theme.key_windowBackgroundGrayShadow, resourcesProvider));
         }
 
         public void setColor(int color) {

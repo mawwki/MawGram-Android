@@ -428,7 +428,7 @@ class ChatMessageBotButtons {
                 }
             }
 
-            if (button.draw(canvas, cell.rect, drawProgress, cell.hasInvoicePreview && cell.hasInvoicePrice, cell.isCompactLayout(), cell.resourcesProvider)) {
+            if (button.draw(cell, canvas, cell.rect, drawProgress, cell.hasInvoicePreview && cell.hasInvoicePrice, cell.isCompactLayout(), cell.resourcesProvider)) {
                 invalidate = true;
             }
         }

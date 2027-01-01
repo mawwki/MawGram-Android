@@ -1105,7 +1105,7 @@ public class ImageLoader {
                         bitmap = mediaMetadataRetriever.getFrameAtTime(MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                         mediaMetadataRetriever.release();
                     } catch (Exception e) {
-                        e.printStackTrace();
+                        PrivateLog.e(e);
                     }
                     Thread.interrupted();
                     if (bitmap == null) {

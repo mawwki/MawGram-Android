@@ -12,6 +12,8 @@ import android.view.View;
 import androidx.annotation.Nullable;
 import androidx.collection.ArrayMap;
 
+import com.exteragram.messenger.maw.AsyncRenderEngine;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.Utilities;
@@ -97,7 +99,7 @@ public class BackgroundGradientDrawable extends GradientDrawable {
     private final ArrayMap<IntSize, Bitmap> bitmaps = new ArrayMap<>();
     private final ArrayMap<IntSize, Boolean> isForExactBounds = new ArrayMap<>();
     private final ArrayMap<View, Disposable> disposables = new ArrayMap<>();
-    private final List<Runnable[]> ditheringRunnables = new ArrayList<>();
+    private final List<DitherBatch> batches = new ArrayList<>();
     private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private boolean disposed = false;
@@ -139,6 +141,10 @@ public class BackgroundGradientDrawable extends GradientDrawable {
         final Rect bounds = getBounds();
         final int width = (int) (bounds.width() * compressRatio);
         final int height = (int) (bounds.height() * compressRatio);
+        if (width <= 0 || height <= 0) {
+            super.draw(canvas);
+            return null;
+        }
 
         for (int i = 0, count = bitmaps.size(); i < count; i++) {
             final IntSize size = bitmaps.keyAt(i);
@@ -155,7 +161,7 @@ public class BackgroundGradientDrawable extends GradientDrawable {
             }
         }
 
-        final Disposable oldDisposable = disposables.remove(ownerView);
+        final Disposable oldDisposable = disposables.get(ownerView);
         if (oldDisposable != null) {
             oldDisposable.dispose();
         }
@@ -169,10 +175,16 @@ public class BackgroundGradientDrawable extends GradientDrawable {
                 ownerView.invalidate();
             }
         }, 0);
-        final Disposable disposable = disposables.put(ownerView, () -> {
-            disposables.remove(ownerView);
-            delegate.dispose();
-        });
+        final Disposable disposable = new Disposable() {
+            @Override
+            public void dispose() {
+                if (disposables.get(ownerView) == this) {
+                    disposables.remove(ownerView);
+                    delegate.dispose();
+                }
+            }
+        };
+        disposables.put(ownerView, disposable);
         super.draw(canvas);
         return disposable;
     }
@@ -194,15 +206,6 @@ public class BackgroundGradientDrawable extends GradientDrawable {
         return colors;
     }
 
-    @Override
-    protected void finalize() throws Throwable {
-        try {
-            dispose();
-        } finally {
-            super.finalize();
-        }
-    }
-
     public Disposable startDithering(Sizes sizes, Listener listener) {
         return startDithering(sizes, listener, 0);
     }
@@ -216,7 +219,7 @@ public class BackgroundGradientDrawable extends GradientDrawable {
 
         for (int i = 0; i < sizes.arr.length; i++) {
             final IntSize size = sizes.arr[i];
-            if (!bitmaps.containsKey(size)) {
+            if (size.width > 0 && size.height > 0 && !bitmaps.containsKey(size)) {
                 bitmaps.put(size, null);
                 sizesList.add(size);
             }
@@ -234,92 +237,76 @@ public class BackgroundGradientDrawable extends GradientDrawable {
             return null;
         }
 
-        final Listener[] listenerReference = new Listener[]{listener};
-        final Runnable[] runnables = new Runnable[sizesArr.length];
-        ditheringRunnables.add(runnables);
+        DitherBatch batch = new DitherBatch(sizesArr, listener);
+        batches.add(batch);
+        // The theme loader may be calling from its own queue. Frame slots belong to UI.
+        AndroidUtilities.runOnUIThread(batch, delay);
+        return batch;
+    }
 
-        for (int i = 0; i < sizesArr.length; i++) {
-            final IntSize size = sizesArr[i];
-            if (size.width == 0 || size.height == 0) {
-                continue;
-            }
-            final int index = i;
-            Utilities.globalQueue.postRunnable(runnables[i] = () -> {
-                Bitmap gradientBitmap = null;
-                try {
-                    gradientBitmap = createDitheredGradientBitmap(getOrientation(), colors, size.width, size.height);
-                } finally {
-                    final Bitmap bitmap = gradientBitmap;
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (!ditheringRunnables.contains(runnables)) {
-                            if (bitmap != null) {
-                                bitmap.recycle();
-                            }
-                            return;
-                        }
-                        if (bitmap != null) {
-                            bitmaps.put(size, bitmap);
-                        } else {
-                            bitmaps.remove(size);
-                            isForExactBounds.remove(size);
-                        }
-                        runnables[index] = null;
-                        boolean hasNotNull = false;
-                        if (runnables.length > 1) {
-                            for (int j = 0; j < runnables.length; j++) {
-                                if (runnables[j] != null) {
-                                    hasNotNull = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (!hasNotNull) {
-                            ditheringRunnables.remove(runnables);
-                        }
-                        if (listenerReference[0] != null) {
-                            listenerReference[0].onSizeReady(size.width, size.height);
-                            if (!hasNotNull) {
-                                listenerReference[0].onAllSizesReady();
-                                listenerReference[0] = null;
-                            }
-                        }
-                    });
-                }
-            }, delay);
+    private final class DitherBatch implements Disposable, Runnable {
+        private final Orientation orientation = getOrientation();
+        private final int[] palette = colors.clone();
+        private final IntSize[] sizes;
+        private final AsyncRenderEngine.Frames<Bitmap> slot = new AsyncRenderEngine.Frames<>();
+        private Listener listener;
+
+        DitherBatch(IntSize[] sizes, Listener listener) {
+            this.sizes = sizes;
+            this.listener = listener;
         }
 
-        return () -> {
-            listenerReference[0] = null;
-            if (ditheringRunnables.contains(runnables)) {
-                Utilities.globalQueue.cancelRunnables(runnables);
-                ditheringRunnables.remove(runnables);
-            }
-            for (int i = 0; i < sizesArr.length; i++) {
-                final IntSize size = sizesArr[i];
-                final Bitmap bitmap = bitmaps.remove(size);
-                isForExactBounds.remove(size);
+        @Override
+        public void run() {
+            if (batches.contains(this)) render(0);
+        }
+
+        // JNI allocates a temporary floating-point image. Finish the visible orientation
+        // before allocating the alternate size, leaving the other worker free for blur.
+        private void render(int index) {
+            IntSize size = sizes[index];
+            final int width = size.width, height = size.height;
+            final int[] stops = palette;
+            final Orientation direction = orientation;
+            slot.submitJava(() -> createDitheredGradientBitmap(direction, stops, width, height), bitmap -> {
+                if (!batches.contains(this)) return;
                 if (bitmap != null) {
-                    bitmap.recycle();
+                    bitmaps.put(size, bitmap);
+                } else {
+                    bitmaps.remove(size);
+                    isForExactBounds.remove(size);
                 }
+                if (listener != null) listener.onSizeReady(width, height);
+                if (!batches.contains(this)) return;
+                if (index + 1 < sizes.length) {
+                    render(index + 1);
+                } else {
+                    slot.clear();
+                    if (listener != null) listener.onAllSizesReady();
+                    listener = null;
+                }
+            });
+        }
+
+        @Override
+        public void dispose() {
+            if (!batches.remove(this)) return;
+            AndroidUtilities.cancelRunOnUIThread(this);
+            slot.clear();
+            listener = null;
+            for (IntSize size : sizes) {
+                // HWUI may still be displaying the last front after the drawable was detached.
+                bitmaps.remove(size);
+                isForExactBounds.remove(size);
             }
-        };
+        }
     }
 
     public void dispose() {
-        if (!disposed) {
-            for (int i = ditheringRunnables.size() - 1; i >= 0; i--) {
-                Utilities.globalQueue.cancelRunnables(ditheringRunnables.remove(i));
-            }
-            for (int i = bitmaps.size() - 1; i >= 0; i--) {
-                final Bitmap bitmap = bitmaps.removeAt(i);
-                if (bitmap != null) {
-                    bitmap.recycle();
-                }
-            }
-            isForExactBounds.clear();
-            disposables.clear();
-            disposed = true;
-        }
+        if (disposed) return;
+        disposed = true;
+        while (!batches.isEmpty()) batches.get(batches.size() - 1).dispose();
+        disposables.clear();
     }
 
     private Bitmap findBestBitmapForSize(int width, int height) {

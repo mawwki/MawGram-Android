@@ -2907,14 +2907,14 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
                 try {
                     mediaMuxer.finishMovie();
                 } catch (Exception e) {
-                    e.printStackTrace();
+                    org.telegram.messenger.PrivateLog.e(e);
                 }
                 countDownLatch.countDown();
             });
             try {
                 countDownLatch.await();
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
 
             if (writingToDifferentFile) {

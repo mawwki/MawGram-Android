@@ -15,7 +15,6 @@ internal object MawPerformance {
             setInt("maw_glass_blur", intArrayOf(24, 16, 8, 0)[index])
             setBool("maw_anim_enabled", !turbo)
             setInt("maw_anim_intensity", intArrayOf(2, 1, 1, 0)[index])
-            setInt("maw_anim_fps", intArrayOf(144, 120, 30, 30)[index])
             setBool("maw_anim_hover", !lowPower)
             setBool("maw_anim_messages", !lowPower)
             setBool("maw_motion_blur", !lowPower)

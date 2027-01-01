@@ -8,6 +8,8 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.RectF;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.view.Gravity;
@@ -139,7 +141,7 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
     private GlassSourceColor iBlur3SourceColor;
     private BlurredBackgroundDrawable iBlur3Background;
 
-    private android.graphics.Paint mawRim;
+    private final RectF glassBounds = new RectF();
     private Drawable themedBackground;
     private int themedIconColor;
     private boolean themedIconColorSet;
@@ -179,19 +181,23 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
                 setBackground(themedBackground = Theme.createInsetRoundRectDrawable(themedBackgroundPressedColor = pressedColor, rad, dp(FabUiHelper.getSubFabPaddingDp())));
             }
         } else {
-            final int iconColor = Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider);
+            final boolean glass = MawGlass.enabled();
+            final int iconColor = Theme.getColor(glass ? Theme.key_windowBackgroundWhiteBlackText : Theme.key_chats_actionIcon, resourcesProvider);
             if (iconColor != themedIconColor || !themedIconColorSet) {
                 themedIconColor = iconColor;
                 themedIconColorSet = true;
                 imageView.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
             }
-            progressView.setProgressColor(Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider));
-            final int color = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-            final int pressedColor = Theme.getColor(Theme.key_featuredStickers_addButtonPressed, resourcesProvider);
+            progressView.setProgressColor(iconColor);
+            final int color = glass ? Color.TRANSPARENT : Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+            final int pressedColor = Theme.getColor(glass ? Theme.key_listSelector : Theme.key_featuredStickers_addButtonPressed, resourcesProvider);
             if (!recolorBackground || color != themedBackgroundColor || pressedColor != themedBackgroundPressedColor) {
                 themedBackgroundColor = color;
                 themedBackgroundPressedColor = pressedColor;
-                setBackground(themedBackground = UIUtil.createFabBackground(FabUiHelper.getFabSizeDp(), color, pressedColor));
+                themedBackground = glass
+                        ? Theme.createSimpleSelectorRoundRectDrawable(dp(FabUiHelper.getFabCornerRadiusDp()), color, pressedColor, Color.WHITE)
+                        : UIUtil.createFabBackground(FabUiHelper.getFabSizeDp(), color, pressedColor);
+                setBackground(themedBackground);
             }
         }
     }
@@ -238,21 +244,16 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
 
     @Override
     public void draw(@NonNull Canvas canvas) {
-        if (iBlur3Background != null) {
+        if (MawGlass.enabled() && getBackground() == themedBackground) {
+            final int inset = isSubButton ? dp(FabUiHelper.getSubFabPaddingDp()) : 0;
+            glassBounds.set(inset, inset, getWidth() - inset, getHeight() - inset);
+            final float radius = isSubButton ? dp(FabUiHelper.getSubFabBackgroundRadiusDp())
+                    : ExteraConfig.getSquareFab() ? dp(FabUiHelper.getFabCornerRadiusDp()) : glassBounds.height() / 2f;
+            MawGlass.paintGlassPanel(canvas, this, glassBounds, radius, -1f, isSubButton ? 0 : MawGlass.accentColor());
+        } else if (iBlur3Background != null) {
             iBlur3Background.draw(canvas);
         }
         super.draw(canvas);
-        if (!isSubButton && MawGlass.borderEnabled()) {
-            if (mawRim == null) {
-                mawRim = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                mawRim.setStyle(android.graphics.Paint.Style.STROKE);
-                mawRim.setColor(MawGlass.RIM);
-                mawRim.setStrokeWidth(dpf2(1));
-            }
-            float inset = mawRim.getStrokeWidth() / 2;
-            float radius = Math.max(0, dp(FabUiHelper.getFabCornerRadiusDp()) - inset);
-            canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, mawRim);
-        }
     }
 
     @Override

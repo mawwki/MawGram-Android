@@ -4,9 +4,15 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.ComposeShader;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.graphics.Shader;
 import android.net.Uri;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -54,6 +60,16 @@ public final class MawProfileBanner implements MawBannerStore.Target {
     private final Rect from = new Rect(), to = new Rect();
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private Bitmap image;
+    private final AsyncRenderEngine.Frames<Bitmap> softFrames = new AsyncRenderEngine.Frames<>();
+    private final Paint featherPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint softPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Matrix imageMatrix = new Matrix(), featherMatrix = new Matrix(), softMatrix = new Matrix();
+    private final Shader feather = new LinearGradient(0, 0, 0, 1,
+            new int[]{0xff000000, 0xf0000000, 0x80000000, 0}, new float[]{0, .3f, .7f, 1}, Shader.TileMode.CLAMP);
+    private final Shader softMask = new LinearGradient(0, 0, 0, 1,
+            new int[]{0, 0x60000000, 0x60000000, 0}, new float[]{0, .4f, .7f, 1}, Shader.TileMode.CLAMP);
+    private BitmapShader imageShader, softShader;
+    private Bitmap softImage;
     private final MawBannerStore.Key key;
     private boolean resumed;
     private final Runnable refreshVisible = this::reloadVisible;
@@ -114,7 +130,32 @@ public final class MawProfileBanner implements MawBannerStore.Target {
 
     @Override public void showBanner(Bitmap next) {
         if (image == next) return;
+        softFrames.clear();
+        softImage = null;
+        softShader = null;
         image = next;
+        imageShader = next == null ? null : new BitmapShader(next, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        featherPaint.setShader(imageShader == null ? null : new ComposeShader(imageShader, feather, PorterDuff.Mode.DST_IN));
+        if (next != null) {
+            // Store bitmaps are immutable, borrowed read-only. All scaling and blur
+            // run once per image on the existing worker, never in the draw path.
+            softFrames.submitJava(() -> {
+                Bitmap source = OffscreenBlurWorker.softwareInput(next);
+                if (source == null) return null;
+                float scale = Math.min(1f, 256f / Math.max(source.getWidth(), source.getHeight()));
+                Bitmap small = Bitmap.createScaledBitmap(source, Math.max(1, Math.round(source.getWidth() * scale)),
+                        Math.max(1, Math.round(source.getHeight() * scale)), true);
+                return OffscreenBlurWorker.blurBackdrop(small, 2);
+            }, blurred -> {
+                softImage = blurred;
+                if (blurred != null) {
+                    softShader = new BitmapShader(blurred, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    softPaint.setShader(new ComposeShader(softShader, softMask, PorterDuff.Mode.DST_IN));
+                }
+                View ownerView = target.get();
+                if (ownerView != null) ownerView.invalidate();
+            });
+        }
         View view = target.get();
         if (view != null) view.invalidate();
     }
@@ -134,6 +175,11 @@ public final class MawProfileBanner implements MawBannerStore.Target {
         cancelResolve = null;
         target.clear();
         image = null;
+        softFrames.clear();
+        imageShader = softShader = null;
+        softImage = null;
+        featherPaint.setShader(null);
+        softPaint.setShader(null);
     }
 
     public void choose(BaseFragment fragment) {
@@ -362,6 +408,26 @@ public final class MawProfileBanner implements MawBannerStore.Target {
         from.set(dx, dy, w - dx, h - dy);
         to.set(0, 0, width, height);
         paint.setAlpha((int) (120 * Math.min(progress, 1f)));
-        canvas.drawBitmap(image, from, to, paint);
+        if (MawGlass.enabled() && imageShader != null) {
+            float band = Math.min(height / 3f, AndroidUtilities.dp(64));
+            featherMatrix.setScale(1, band);
+            featherMatrix.postTranslate(0, height - band);
+            feather.setLocalMatrix(featherMatrix);
+            softMask.setLocalMatrix(featherMatrix);
+            imageMatrix.setScale(scale, scale);
+            imageMatrix.postTranslate((width - w * scale) * .5f, (height - h * scale) * .5f);
+            imageShader.setLocalMatrix(imageMatrix);
+            featherPaint.setAlpha(paint.getAlpha());
+            canvas.drawRect(0, 0, width, height, featherPaint);
+            if (softShader != null && softImage != null) {
+                softMatrix.setScale(scale * w / softImage.getWidth(), scale * h / softImage.getHeight());
+                softMatrix.postTranslate((width - w * scale) * .5f, (height - h * scale) * .5f);
+                softShader.setLocalMatrix(softMatrix);
+                softPaint.setAlpha(paint.getAlpha());
+                canvas.drawRect(0, height - band, width, height, softPaint);
+            }
+        } else {
+            canvas.drawBitmap(image, from, to, paint);
+        }
     }
 }

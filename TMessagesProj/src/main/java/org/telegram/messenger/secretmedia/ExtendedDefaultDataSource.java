@@ -28,6 +28,7 @@ import androidx.media3.datasource.FileDataSource;
 import androidx.media3.datasource.RawResourceDataSource;
 import androidx.media3.datasource.TransferListener;
 
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.FileStreamLoadOperation;
 
 import java.io.File;
@@ -281,7 +282,7 @@ public final class ExtendedDefaultDataSource implements DataSource {
                 addListenersToDataSource(rtmpDataSource);
             } catch (ClassNotFoundException e) {
                 // Expected if the app was built without the RTMP extension.
-                Log.w(TAG, "Attempting to play RTMP stream without depending on the RTMP extension");
+                if (BuildConfig.DEBUG_VERSION) Log.w(TAG, "Attempting to play RTMP stream without depending on the RTMP extension");
             } catch (Exception e) {
                 // The RTMP extension is present, but instantiation failed.
                 throw new RuntimeException("Error instantiating RTMP extension", e);

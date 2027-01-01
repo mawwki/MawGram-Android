@@ -18,6 +18,7 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
@@ -98,6 +99,7 @@ import me.vkryl.android.animator.FactorAnimator;
 
 import com.exteragram.messenger.AvatarCornerType;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.components.ActionRow;
 import com.exteragram.messenger.utils.chats.GlassMenuHelper;
 
@@ -1139,7 +1141,14 @@ public class ActionBarMenuItem extends FrameLayout {
                     frameLayout.setBackground(GlassMenuHelper.createPanelBackground(popupLayout.getGlassBackgroundFactory(), resourcesProvider, frameLayout));
                 } else {
                     Drawable drawable = ContextCompat.getDrawable(getContext(), R.drawable.popup_fixed_alert2).mutate();
-                    drawable.setColorFilter(new PorterDuffColorFilter(popupLayout.getBackgroundColor(), PorterDuff.Mode.MULTIPLY));
+                    int tint = popupLayout.getBackgroundColor();
+                    if (MawGlass.enabled()) {
+                        MawChrome.Panel panel = new MawChrome.Panel(drawable, 22, false);
+                        panel.bind(frameLayout, resourcesProvider);
+                        drawable = panel;
+                        tint |= Color.BLACK;
+                    }
+                    drawable.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY));
                     frameLayout.setBackground(drawable);
                 }
             }

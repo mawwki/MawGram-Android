@@ -141,7 +141,7 @@ public class FilePathDatabase {
             AndroidUtilities.copyFile(cacheFile, backupCacheFile);
             FileLog.d("file db backup created " + backupCacheFile.getAbsolutePath());
         } catch (IOException e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
     }
 
@@ -258,7 +258,7 @@ public class FilePathDatabase {
                     try {
                         Thread.sleep(1000);
                     } catch (InterruptedException e) {
-                        e.printStackTrace();
+                        PrivateLog.e(e);
                     }
                     tryCount++;
                     if (tryCount > 5) {

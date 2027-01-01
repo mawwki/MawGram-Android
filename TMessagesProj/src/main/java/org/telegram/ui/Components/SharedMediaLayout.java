@@ -4281,6 +4281,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
     /** MawGram: shared-media pages (posts, gifts, files…) sit on the accent-tinted surface, not stock white/gray. */
     private static int sharedMediaSurface(int fallback, Theme.ResourcesProvider resourcesProvider, boolean card) {
+        if (MawGlass.enabled()) return MawGlass.glassPanelColor(MawGlass.isDarkTheme(resourcesProvider));
         if (!MawGlass.md3Enabled()) return fallback;
         final boolean dark = MawGlass.isDarkTheme(resourcesProvider);
         final int accentSurface = MawGlass.accentSurfaceColor(dark);
@@ -11910,6 +11911,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     public void setPagesPaddingBottom(int pagesPaddingBottom) {
         if (this.pagesPaddingBottom != pagesPaddingBottom) {
             this.pagesPaddingBottom = pagesPaddingBottom;
+            if (giftsContainer != null) {
+                giftsContainer.setPaddingBottom(pagesPaddingBottom);
+            }
 
             if (mediaPages != null) {
                 for (MediaPage page : mediaPages) {
@@ -11954,6 +11958,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         applyTopPanelOffset();
         if (giftsContainer != null) {
             giftsContainer.setOverscan(overscanTop, overscanBottom);
+            giftsContainer.setPaddingBottom(paddingBottom);
             updateGiftsPaddingTop();
         }
         for (MediaPage page : mediaPages) {
@@ -12090,7 +12095,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         if (sections) {
             page.listView.setSectionsDrawBackground(pagesFullscreen);
         }
-        page.setDrawPageBackground(pagesFullscreen && !sections && page.selectedType != TAB_POLL);
+        page.setDrawPageBackground(pagesFullscreen && !sections && page.selectedType != TAB_POLL && !MawGlass.enabled());
         if (page.selectedType == TAB_POLL) {
             final Drawable wallpaper = PreviewView.getBackgroundDrawable(
                 page.wallpaper != null ? page.wallpaper : page.getBackground(),

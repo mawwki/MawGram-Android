@@ -24,9 +24,11 @@ import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 
 import org.telegram.messenger.FileLog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ShadowSectionCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Components.blur3.capture.IBlur3Capture;
@@ -323,16 +325,25 @@ public class SectionsScrollView extends ScrollView implements IBlur3Capture {
     }
 
     private void drawSectionsBackgrounds(Canvas canvas) {
-        captureRect.set(
-                getScrollX(), getScrollY(),
-                getScrollX() + getWidth(), getScrollY() + getHeight()
-        );
+        final int x = getScrollX(), y = getScrollY();
+        captureRect.set(x, y, x + getWidth(), y + getHeight());
+        final boolean glass = MawGlass.enabled();
+        // The section positions are in content coordinates. Backdrop sampling is relative
+        // to this viewport, so cancel the scroll translation once for the whole batch.
+        final int save = glass ? canvas.save() : 0;
+        if (glass) canvas.translate(x, y);
         for (int i = 0; i < sectionsCount; i += SECTION_VALUES_COUNT) {
             if (!captureRect.intersects(
                     sections[i], sections[i + 1], sections[i + 2], sections[i + 3])) continue;
-            sectionPaint.setColor(getSectionColor(sections[i + 4]));
-            canvas.drawRect(sections[i], sections[i + 1], sections[i + 2], sections[i + 3], sectionPaint);
+            if (glass) {
+                cornerDst.set(sections[i] - x, sections[i + 1] - y, sections[i + 2] - x, sections[i + 3] - y);
+                MawGlass.paintGlassSectionCard(canvas, this, cornerDst, sections[i + 5], sections[i + 5], sections[i + 4]);
+            } else {
+                sectionPaint.setColor(getSectionColor(sections[i + 4]));
+                canvas.drawRect(sections[i], sections[i + 1], sections[i + 2], sections[i + 3], sectionPaint);
+            }
         }
+        if (glass) canvas.restoreToCount(save);
     }
 
     private void drawOptimizedBackground(Canvas canvas) {
@@ -433,16 +444,34 @@ public class SectionsScrollView extends ScrollView implements IBlur3Capture {
     }
 
     @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (MawGlass.enabled()) {
+            children.clear();
+            gatherChildren(contentView, 0, 0);
+            for (int i = 0; i < children.size(); ++i) {
+                ThemeBind.updateSectionBackground(children.get(i));
+            }
+        }
+    }
+
+    @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         updateColors();
         collectSections();
-        if (drawBackground) {
+        final boolean glass = MawGlass.enabled();
+        if (glass) {
+            if (drawBackground && !MawGlass.unifiedBackground()) {
+                canvas.drawRect(getScrollX(), getScrollY(), getScrollX() + getWidth(), getScrollY() + getHeight(), backgroundPaint);
+            }
+            drawSectionsBackgrounds(canvas);
+        } else if (drawBackground) {
             drawOptimizedBackground(canvas);
         } else {
             drawSectionsBackgrounds(canvas);
         }
         super.dispatchDraw(canvas);
-        drawSectionCorners(canvas);
+        if (!glass) drawSectionCorners(canvas);
     }
 
     @Override
@@ -474,22 +503,29 @@ public class SectionsScrollView extends ScrollView implements IBlur3Capture {
         captureRect.set(position);
         captureRect.offset(scrollX, scrollY);
         collectSections();
+        final boolean glass = MawGlass.enabled();
         final int sectionColor = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
         canvas.save();
         try {
             canvas.clipRect(position);
-            canvas.translate(-scrollX, -scrollY);
+            if (!glass) canvas.translate(-scrollX, -scrollY);
             for (int i = 0; i < sectionsCount; i += SECTION_VALUES_COUNT) {
                 if (!captureRect.intersects(
                         sections[i], sections[i + 1], sections[i + 2], sections[i + 3])) {
                     continue;
                 }
-                final int sectionAlpha = Math.round(Color.alpha(sectionColor) * Math.max(0.0f, Math.min(1.0f, sections[i + 4])));
-                sectionPaint.setColor(ColorUtils.setAlphaComponent(sectionColor, sectionAlpha));
                 cornerDst.set(sections[i], sections[i + 1], sections[i + 2], sections[i + 3]);
-                canvas.drawRoundRect(cornerDst, sections[i + 5], sections[i + 5], sectionPaint);
+                if (glass) {
+                    cornerDst.offset(-scrollX, -scrollY);
+                    MawGlass.paintGlassSectionCard(canvas, this, cornerDst, sections[i + 5], sections[i + 5], sections[i + 4]);
+                } else {
+                    final int sectionAlpha = Math.round(Color.alpha(sectionColor) * Math.max(0.0f, Math.min(1.0f, sections[i + 4])));
+                    sectionPaint.setColor(ColorUtils.setAlphaComponent(sectionColor, sectionAlpha));
+                    canvas.drawRoundRect(cornerDst, sections[i + 5], sections[i + 5], sectionPaint);
+                }
             }
 
+            if (glass) canvas.translate(-scrollX, -scrollY);
             canvas.save();
             try {
                 canvas.translate(contentView.getX(), contentView.getY());
@@ -526,7 +562,7 @@ public class SectionsScrollView extends ScrollView implements IBlur3Capture {
                 canvas.restore();
             }
 
-            drawSectionCorners(canvas, captureRect);
+            if (!glass) drawSectionCorners(canvas, captureRect);
         } finally {
             canvas.restore();
         }

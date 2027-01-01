@@ -11,6 +11,10 @@ public interface BlurredBackgroundColorProvider {
     @ColorInt int getStrokeColorTop();
     @ColorInt int getStrokeColorBottom();
 
+    /** Dense controls over photos can own their tint independently of ordinary glass cards. */
+    default float getGlassTintOpacity() { return -1f; }
+    default boolean prefersFrostedGlass() { return false; }
+
     @ColorInt
     default int getStrokeColorFull() {
         return Theme.getDividerColor(null);

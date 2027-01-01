@@ -55,6 +55,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.config.BottomNavigationBar;
 import com.exteragram.messenger.maw.MawDialogSurface;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.utils.ui.FabUiHelper;
 import com.exteragram.messenger.utils.ui.tabs.HideOnScrollTracker;
 import com.exteragram.messenger.utils.ui.tabs.MainTabsUiHelper;
@@ -420,8 +421,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     @Override
     public View createView(Context context) {
-        additionNavigationBarHeight = MainTabsUiHelper.getAdditionalNavigationBarHeight(parentDialogsActivity != null && parentDialogsActivity.hasMainTabs);
-        additionFloatingButtonOffset = MainTabsUiHelper.getTabsFabOffset(parentDialogsActivity != null && parentDialogsActivity.hasMainTabs);
+        // Topics own this pane; the parent's main tabs are hidden until the pane closes.
+        additionNavigationBarHeight = 0;
+        additionFloatingButtonOffset = 0;
 
         fragmentView = contentView = new SizeNotifierFrameLayout(context) {
             {
@@ -642,7 +644,11 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
         };
 
-        ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundWhite, getResourceProvider());
+        if (MawGlass.unifiedBackground()) {
+            contentView.setBackground(MawGlass.createNavigationBackdropDrawable(contentView));
+        } else {
+            ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundWhite, getResourceProvider());
+        }
         actionBar.setAddToContainer(false);
         actionBar.setCastShadows(false);
         actionBar.setClipContent(true);
@@ -1303,6 +1309,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         contentView.addView(recyclerListView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         ((ViewGroup.MarginLayoutParams) recyclerListView.getLayoutParams()).topMargin = -AndroidUtilities.dp(100);
         floatingButton = new FragmentFloatingButton(getContext(), resourceProvider);
+        floatingButton.setButtonVisible(false, false);
         contentView.addView(floatingButton, FragmentFloatingButton.createDefaultLayoutParams());
         floatingButton.setOnClickListener(v -> presentFragment(TopicCreateFragment.create(chatId, 0)));
         floatingButton.imageView.setImageResource(R.drawable.ic_chatlist_add_2);
@@ -1611,7 +1618,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
         }
 
-        int floatingPadding = MainTabsUiHelper.getFloatingTabsPadding(parentDialogsActivity != null && parentDialogsActivity.hasMainTabs);
+        int floatingPadding = 0;
         final int bottom = navigationBarHeight + additionNavigationBarHeight + floatingPadding
             + (bottomPannelVisible ? AndroidUtilities.dp(51) : 0);
 
@@ -1632,7 +1639,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     private void checkUi_mainTabsVisible() {
         if (parentDialogsActivity != null) {
-            parentDialogsActivity.setChildMainTabsVisible(BottomNavigationBar.visible() && !mainTabsHiddenByScroll);
+            parentDialogsActivity.setChildMainTabsVisible(false);
         }
     }
 
@@ -3218,7 +3225,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             xOffset = inPreviewMode && checkBox != null ? checkBox.getProgress() * AndroidUtilities.dp(30) : 0;
             canvas.save();
             canvas.translate(xOffset, translateY = -AndroidUtilities.dp(4));
-            canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
+            if (getMawDialogSurface() == null) canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
             super.onDraw(canvas);
             canvas.restore();
             canvas.save();
@@ -3411,7 +3418,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     }
 
     private void hideFloatingButton(boolean hide, boolean animated) {
-        floatingButton.setButtonVisible(!hide, fragmentBeginToShow && animated);
+        // Topic creation remains in the overflow menu; this screen has no floating '+' action.
+        floatingButton.setButtonVisible(false, false);
         if (!BottomNavigationBar.floating()) {
             checkUi_mainTabsVisible();
         }

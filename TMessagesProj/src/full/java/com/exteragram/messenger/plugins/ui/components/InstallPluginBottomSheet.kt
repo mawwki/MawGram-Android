@@ -976,10 +976,7 @@ class InstallPluginBottomSheet(
 
     private fun showLinkMenu(textView: TextView, span: ClickableSpan) {
         val url = (span as? URLSpan)?.url ?: span.toString()
-        textView.performHapticFeedback(
-            HapticFeedbackConstants.LONG_PRESS,
-            HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-        )
+        textView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         BottomSheet.Builder(textView.context)
             .setTitle(url)
             .setItems(

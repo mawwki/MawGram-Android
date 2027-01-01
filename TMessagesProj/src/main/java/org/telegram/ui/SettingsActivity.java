@@ -323,7 +323,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 updateAvatarHide();
                 super.dispatchDraw(canvas);
                 if (!hasMainTabs) {
-                    AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
+                    AndroidUtilities.drawNavigationBarProtection(canvas, this, navigationBarColor(), navigationBarHeight);
                 }
             }
 
@@ -659,6 +659,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
 
+    private int navigationBarColor() {
+        return MawGlass.enabled() ? MawGlass.glassPanelColor() : getThemedColor(Theme.key_windowBackgroundWhite);
+    }
+
     private int lastNavigationBarColor;
 
     public void updateColors() {
@@ -669,7 +673,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         cameraImageView.setColorFilter(getThemedColor(Theme.key_featuredStickers_buttonText));
         searchItem.updateColor();
 
-        final int navigationBarColor = getThemedColor(Theme.key_windowBackgroundWhite);
+        final int navigationBarColor = navigationBarColor();
         if (navigationBar.getBackground() == null || navigationBarColor != lastNavigationBarColor) {
             lastNavigationBarColor = navigationBarColor;
             navigationBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { Theme.multAlpha(navigationBarColor, 0.0f), navigationBarColor }));

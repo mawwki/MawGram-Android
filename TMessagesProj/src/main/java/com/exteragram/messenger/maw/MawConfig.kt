@@ -450,7 +450,7 @@ object MawConfig {
             emptyMap()
         } catch (e: Exception) {
             // FileLog depends on AndroidUtilities, which may itself be waiting for these values.
-            android.util.Log.w("MawConfig", "Cannot read settings", e)
+            org.telegram.messenger.PrivateLog.w(e)
             runCatching { file.copyTo(File(file.parentFile, "$FILE_NAME.corrupt"), overwrite = true) }
             emptyMap()
         }
@@ -485,7 +485,7 @@ object MawConfig {
                     synchronized(lock) {
                         if (pendingLoad === task) pendingLoad = null
                     }
-                    android.util.Log.w("MawConfig", "Settings not available yet", e.cause)
+                    org.telegram.messenger.PrivateLog.w(e.cause)
                     return
                 }
             }
@@ -502,6 +502,11 @@ object MawConfig {
     @JvmStatic fun smartCacheDays(): Int = when (val value = intValue("maw_smart_cache_days")) {
         1, 3, 7 -> value
         else -> 3
+    }
+
+    internal fun snapshotValues(): Map<String, Any> {
+        ensureLoaded()
+        return synchronized(lock) { DEFAULTS + values }
     }
 
     @JvmStatic
@@ -552,15 +557,22 @@ object MawConfig {
 
     @JvmStatic
     fun setValue(key: String, value: Any) {
+        setValues(mapOf(key to value))
+    }
+
+    @JvmStatic
+    fun setValues(updates: Map<String, Any>) {
         ensureLoaded()
-        val changed = synchronized(lock) { storeLocked(key, value) }
-        if (!changed) return
-        if (key.startsWith("maw_") || key.startsWith("md3")) {
-            MawGlass.refreshFastCache()
+        val changed = synchronized(lock) {
+            updates.filter { (key, value) -> storeLocked(key, value) }.keys.toList()
         }
+        if (changed.isEmpty()) return
+        if (changed.any { it.startsWith("maw_") || it.startsWith("md3") }) MawGlass.refreshFastCache()
         scheduleSave()
-        bridgeKeyToExtera(key)
-        notifyListeners(key)
+        changed.forEach { key ->
+            bridgeKeyToExtera(key)
+            notifyListeners(key)
+        }
     }
 
     private fun storeLocked(key: String, value: Any): Boolean {

@@ -317,7 +317,7 @@ public class MessagesStorage extends BaseController {
                 try {
                     Thread.sleep(1000);
                 } catch (InterruptedException e) {
-                    e.printStackTrace();
+                    PrivateLog.e(e);
                 }
                 tryCount++;
                 if (tryCount > 5) {
@@ -952,7 +952,7 @@ public class MessagesStorage extends BaseController {
                             try {
                                 ids.put(Long.parseLong(key), flags);
                             } catch (Exception e) {
-                                e.printStackTrace();
+                                PrivateLog.e(e);
                             }
                         }
                     }
@@ -2300,7 +2300,7 @@ public class MessagesStorage extends BaseController {
             try {
                 database.executeFast(String.format(Locale.US, "DELETE FROM topics WHERE did = %d", dialogId)).stepThis().dispose();
             } catch (SQLiteException e) {
-                e.printStackTrace();
+                PrivateLog.e(e);
             }
         });
     }
@@ -2316,7 +2316,7 @@ public class MessagesStorage extends BaseController {
                     dialogId, dialogId, topicId)).stepThis().dispose();
                 database.executeFast(String.format(Locale.US, "DELETE FROM messages_topics WHERE uid = %d AND topic_id = %d", dialogId, topicId)).stepThis().dispose();
             } catch (SQLiteException e) {
-                e.printStackTrace();
+                PrivateLog.e(e);
             }
         });
     }
@@ -2333,11 +2333,11 @@ public class MessagesStorage extends BaseController {
                                 ")",
                         dialogId, dialogId, topics)).stepThis().dispose();
                 } catch (SQLiteException e) {
-                    e.printStackTrace();
+                    PrivateLog.e(e);
                 }
                 database.executeFast(String.format(Locale.US, "DELETE FROM messages_topics WHERE uid = %d AND topic_id IN (%s)", dialogId, topics)).stepThis().dispose();
             } catch (SQLiteException e) {
-                e.printStackTrace();
+                PrivateLog.e(e);
             }
         });
     }
@@ -10216,7 +10216,7 @@ public class MessagesStorage extends BaseController {
                 }
             }
         } catch (SQLiteException e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         } finally {
             if (cursor != null) {
                 cursor.dispose();
@@ -18982,7 +18982,7 @@ public class MessagesStorage extends BaseController {
                         state = null;
                     }
                 } catch (SQLiteException e) {
-                    e.printStackTrace();
+                    PrivateLog.e(e);
                 } finally {
                     if (state != null) {
                         state.dispose();
@@ -19005,7 +19005,7 @@ public class MessagesStorage extends BaseController {
                         state = null;
                     }
                 } catch (SQLiteException e) {
-                    e.printStackTrace();
+                    PrivateLog.e(e);
                 } finally {
                     if (state != null) {
                         state.dispose();
@@ -19155,7 +19155,7 @@ public class MessagesStorage extends BaseController {
                     state = null;
                 }
             } catch (SQLiteException e) {
-                e.printStackTrace();
+                PrivateLog.e(e);
             } finally {
                 if (state != null) {
                     state.dispose();

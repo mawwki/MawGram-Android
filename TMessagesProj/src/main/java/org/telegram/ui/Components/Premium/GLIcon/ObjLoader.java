@@ -35,7 +35,7 @@ public final class ObjLoader {
                 for (int j = 0; j < 3; j++) normals[i * 3 + j] = sourceNormals[normal + j];
             }
         } catch (IOException e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         }
     }
 

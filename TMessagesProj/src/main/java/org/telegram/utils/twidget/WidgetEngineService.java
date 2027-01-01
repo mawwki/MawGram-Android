@@ -1,5 +1,7 @@
 package org.telegram.utils.twidget;
 
+import org.telegram.messenger.BuildConfig;
+
 import android.app.Service;
 import android.content.Intent;
 import android.content.res.AssetManager;
@@ -65,7 +67,7 @@ public final class WidgetEngineService extends Service {
             long bundles = SystemClock.uptimeMillis() - start;
             long session = WidgetSandboxNative.create(key.getBytes(StandardCharsets.UTF_8), html, theme, width, density,
                     cpuMultiplier, locale, storage, sdk, stoppedLabel, visible, new WidgetEngineBackend(callback, density));
-            Log.i(TAG, "session in " + (SystemClock.uptimeMillis() - start) + " ms (bundles " + bundles + " ms)");
+            if (BuildConfig.DEBUG_VERSION) Log.i(TAG, "session in " + (SystemClock.uptimeMillis() - start) + " ms (bundles " + bundles + " ms)");
             return session;
         }
 
@@ -130,9 +132,9 @@ public final class WidgetEngineService extends Service {
             long start = SystemClock.uptimeMillis();
             try {
                 resources(getAssets());
-                Log.i(TAG, "warm: bundles in " + (SystemClock.uptimeMillis() - start) + " ms");
+                if (BuildConfig.DEBUG_VERSION) Log.i(TAG, "warm: bundles in " + (SystemClock.uptimeMillis() - start) + " ms");
             } catch (RuntimeException error) {
-                Log.e(TAG, "warmup failed", error);  // the first session reports it
+                org.telegram.messenger.PrivateLog.e(error);  // the first session reports it
             }
         }
 
@@ -163,7 +165,7 @@ public final class WidgetEngineService extends Service {
         // Before the first session: everything widget code could reach runs under it.
         if (installSeccomp(SECCOMP_ENFORCE) == 0 && org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION) seccompSelfTest();
         WidgetEngineBackend.Stats.start();
-        Log.i(TAG, "engine up: " + (Build.VERSION.SDK_INT >= 24 ? start - android.os.Process.getStartUptimeMillis() : -1)
+        if (BuildConfig.DEBUG_VERSION) Log.i(TAG, "engine up: " + (Build.VERSION.SDK_INT >= 24 ? start - android.os.Process.getStartUptimeMillis() : -1)
                 + " ms from fork to onCreate, library " + library + " ms, seccomp "
                 + (SystemClock.uptimeMillis() - start - library) + " ms");
     }

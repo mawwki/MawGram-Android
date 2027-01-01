@@ -10,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.view.View;
 import android.view.animation.OvershootInterpolator;
 
 import androidx.annotation.Nullable;
@@ -73,6 +74,7 @@ class BotButton {
     }
 
     public boolean draw(
+        View owner,
         Canvas canvas,
         RectF rect,
         boolean drawProgress,
@@ -97,38 +99,33 @@ class BotButton {
 
         path.rewind();
         path.addRoundRect(rect, radii, Path.Direction.CW);
-        canvas.drawPath(path, Theme.getThemePaint(Theme.key_paint_chatActionBackground, resourcesProvider));
-
-        final BotInlineKeyboard.BackgroundColor bgColor =
-            buttonImpl != null ? buttonImpl.getColor() :
-            BotInlineKeyboard.BackgroundColor.NONE;
-
-        if (bgColor != BotInlineKeyboard.BackgroundColor.NONE) {
-            switch (bgColor) {
-                case DANGER:
-                    paint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_botKeyboard_button_danger, resourcesProvider), 0.7f));
-                    break;
-                case SUCCESS:
-                    paint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_botKeyboard_button_success, resourcesProvider), 0.7f));
-                    break;
-                case PRIMARY:
-                    paint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_botKeyboard_button_primary, resourcesProvider), 0.7f));
-                    break;
-            }
-            canvas.drawPath(path, paint);
-        }
-        final boolean hasGradientService = resourcesProvider != null ? resourcesProvider.hasGradientService() : Theme.hasGradientService();
-        if (hasGradientService && (bgColor == BotInlineKeyboard.BackgroundColor.NONE || resourcesProvider != null && resourcesProvider.isDark())) {
-            canvas.drawPath(path, Theme.chat_actionBackgroundGradientDarkenPaint);
+        final BotInlineKeyboard.BackgroundColor bgColor = buttonImpl == null
+                ? BotInlineKeyboard.BackgroundColor.NONE : buttonImpl.getColor();
+        final int tintKey;
+        switch (bgColor) {
+            case DANGER: tintKey = Theme.key_botKeyboard_button_danger; break;
+            case SUCCESS: tintKey = Theme.key_botKeyboard_button_success; break;
+            case PRIMARY: tintKey = Theme.key_botKeyboard_button_primary; break;
+            default: tintKey = 0;
         }
         if (MawGlass.enabled()) {
-            // Raised glass button: glossy top, shaded bottom and a specular top edge
-            final int fillColor = bgColor != BotInlineKeyboard.BackgroundColor.NONE
-                    ? paint.getColor()
-                    : Theme.getThemePaint(Theme.key_paint_chatActionBackground, resourcesProvider).getColor();
-            final boolean darkSurface = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-            if (MawGlass.volumeShadingApplies(fillColor, darkSurface)) {
-                MawGlass.paintVolumeShading(canvas, path, rect.left, rect.top, rect.right, rect.bottom, darkSurface, 0.9f);
+            final boolean dark = MawGlass.isDarkTheme(resourcesProvider);
+            final int panel = MawGlass.glassPanelColor(dark);
+            // A semantic colour replaces the tint instead of adding a second fill.
+            paint.setColor(tintKey == 0 ? panel : MawGlass.withAlpha(
+                    Theme.getColor(tintKey, resourcesProvider), android.graphics.Color.alpha(panel)));
+            MawGlass.paintGlassBackdrop(canvas, owner, path, 1f, dark);
+            canvas.drawPath(path, paint);
+            MawGlass.paintGlassRim(canvas, path, rect, 1f, dark);
+        } else {
+            canvas.drawPath(path, Theme.getThemePaint(Theme.key_paint_chatActionBackground, resourcesProvider));
+            if (tintKey != 0) {
+                paint.setColor(Theme.multAlpha(Theme.getColor(tintKey, resourcesProvider), .7f));
+                canvas.drawPath(path, paint);
+            }
+            final boolean hasGradientService = resourcesProvider != null ? resourcesProvider.hasGradientService() : Theme.hasGradientService();
+            if (hasGradientService && (bgColor == BotInlineKeyboard.BackgroundColor.NONE || resourcesProvider != null && resourcesProvider.isDark())) {
+                canvas.drawPath(path, Theme.chat_actionBackgroundGradientDarkenPaint);
             }
         }
 

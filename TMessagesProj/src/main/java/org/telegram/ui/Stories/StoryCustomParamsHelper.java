@@ -47,7 +47,7 @@ public class StoryCustomParamsHelper {
             params.serializeToStream(nativeByteBuffer);
             return nativeByteBuffer;
         } catch (Exception e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         }
         return null;
     }

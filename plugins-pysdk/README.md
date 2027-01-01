@@ -22,6 +22,19 @@ documentation site for plugin authors are still developed there.
 The SDK is part of exteraGram and is covered by the same license: GPL v3 or later with the
 [additional terms](../ADDITIONAL_TERMS.md).
 
+## MawGram account storage
+
+The Android engine activates `_maw_plugin_policy` before starting either plugin loader.
+The module is mandatory even when optional installation checks are disabled. Python file
+operations reject Telegram session files and Android's shared preferences directory. The SDK
+filters reflective lookups and hook targets. The import check also rejects direct references
+to protected storage APIs in plugin code, including nested callbacks. Use plugin settings
+for persistence and public account APIs for ordinary account operations.
+
+These checks cover the SDK and the shared CPython runtime. In-process plugins with arbitrary
+Java or native code run under the application's Android UID. Only install trusted plugins.
+A separate Android UID with a restricted IPC interface would be needed for OS-level isolation.
+
 ## Build
 
 Every `full` variant has a `buildPythonSdk<Variant>` task that runs `tools/build_sdk.py` and adds

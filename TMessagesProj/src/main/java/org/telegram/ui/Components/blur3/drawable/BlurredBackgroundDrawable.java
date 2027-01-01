@@ -15,6 +15,7 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.graphics.RenderNode;
 import android.graphics.Shader;
 import android.graphics.drawable.NinePatchDrawable;
@@ -69,9 +70,22 @@ import java.util.Arrays;
  * The source is picked by the glass settings out of three: the glass under the liquid glass, the frosted one with the
  * blur only, the static one, without a capture, with no blur. A drawable of one source just has it in all three.
  * <p>
- * The rim is always a nine-patch over the result ({@link GlassRimRenderer}).
+ * The rim follows the same path as the fill. Custom rims use {@link GlassRimRenderer}.
  */
 public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Colorable {
+    private GlassSource materialFrostedSource;
+
+    /** Optional shared capture for dense photo controls. Ordinary sources remain
+     * intact so switching away from Glass restores the original material. */
+    public void setMaterialFrostedSource(@Nullable GlassSource source) {
+        materialFrostedSource = source;
+        if (source instanceof BlurredBackgroundDrawableViewFactory.DrawableOwner) {
+            ((BlurredBackgroundDrawableViewFactory.DrawableOwner) source).attachDrawable(this);
+        }
+        implInvalidated = true;
+        invalidateDisplayList();
+        invalidateSelf();
+    }
     private final GlassSource glassSource;
     private final GlassSource frostedSource;
     private final GlassSource staticSource;
@@ -82,9 +96,10 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     public BlurredBackgroundDrawable(@NonNull GlassSource glassSource, @NonNull GlassSource frostedSource, @NonNull GlassSource staticSource) {
-        this.glassSource = glassSource;
-        this.frostedSource = frostedSource;
-        this.staticSource = staticSource;
+        this.glassSource = glassSource.forDrawable();
+        this.frostedSource = frostedSource == glassSource ? this.glassSource : frostedSource.forDrawable();
+        this.staticSource = staticSource == glassSource ? this.glassSource
+                : staticSource == frostedSource ? this.frostedSource : staticSource.forDrawable();
         source = pickSource();
 
         boundProps.strokeWidthTop = dpf2(1);
@@ -330,6 +345,14 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         final boolean drawShadow = glare || colorProvider instanceof BlurredBackgroundProvider && ((BlurredBackgroundProvider) colorProvider).isShadowAlwaysVisible();
 
         backgroundColor = colorProvider.getBackgroundColor();
+        // Some providers supply the opaque fallback for a missing capture. Keep their RGB
+        // and intentional transparent masks, but use the same tint strength as a live panel.
+        if (MawGlass.enabled() && colorProvider.getGlassTintOpacity() >= 0f) {
+            backgroundColor = ColorUtils.setAlphaComponent(backgroundColor,
+                    Math.round(255 * MathUtils.clamp(colorProvider.getGlassTintOpacity(), 0f, 1f)));
+        } else if (MawGlass.enabled() && Color.alpha(backgroundColor) > 81) {
+            backgroundColor = ColorUtils.setAlphaComponent(backgroundColor, Math.round(255 * MawGlass.glassPanelAlpha()));
+        }
         shadowColor = drawShadow ? colorProvider.getShadowColor() : 0;
         // MawGram Glass (light): a slightly deeper, softer shadow so buttons and panels read as raised glass
         final boolean mawGlassLift = MawGlass.enabled() && !Theme.isCurrentThemeDark();
@@ -409,20 +432,9 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         return this;
     }
 
-    private static GlassRim mawRim;
-    private static float mawWidth;
-
     private GlassRim getRim() {
         if (rim != null) {
             return rim;
-        }
-        if (MawGlass.borderEnabled() && (boundProps.strokeWidthTop > 0 || boundProps.strokeWidthBottom > 0)) {
-            float width = dpf2(1);
-            if (mawRim == null || mawWidth != width) {
-                mawWidth = width;
-                mawRim = GlassRim.evenOf(width, MawGlass.RIM, width, MawGlass.RIM, 0, 0);
-            }
-            return mawRim;
         }
         if (rimFromColors == null) {
             rimFromColors = evenRim
@@ -785,6 +797,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     private boolean isLiquidGlassEffectEnabled() {
+        if (MawGlass.enabled() && colorProvider != null && colorProvider.prefersFrostedGlass()) return false;
         return Build.VERSION.SDK_INT >= 33 && liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled;
     }
 
@@ -792,7 +805,10 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         if (!getGlassSettings().isBlurEnabled) {
             return staticSource;
         }
-        final GlassSource picked = isLiquidGlassEffectEnabled() ? glassSource : frostedSource;
+        final boolean denseGlass = MawGlass.enabled() && colorProvider != null &&
+                colorProvider.prefersFrostedGlass() && materialFrostedSource != null;
+        final GlassSource picked = denseGlass ? materialFrostedSource :
+                isLiquidGlassEffectEnabled() ? glassSource : frostedSource;
         if (picked.hasNoContent() && isStaticSourceOpaque()) {
             // nothing was captured behind the glass (a screen without a capture, a glass outside the root): the tint
             // alone would let the text under it read sharply through it, so the glass goes solid instead.
@@ -893,14 +909,13 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
             impl = directImpl(drawn);
         }
         impl.draw(canvas, drawn);
-        final int glassAlphaNow = getAlpha();
-        final boolean glassDark = Theme.isCurrentThemeDark();
-        if (glassAlphaNow > 0 && MawGlass.volumeShadingApplies(backgroundColor, glassDark)) {
-            // Raised glass: glossy top, shaded bottom and a specular top edge over the blurred fill
-            final Rect vb = boundProps.boundsWithPadding;
-            MawGlass.paintVolumeShading(canvas, boundProps.path, vb.left, vb.top, vb.right, vb.bottom, glassDark, 0.85f * (glassAlphaNow / 255f));
+        if (MawGlass.enabled() && rim == null) {
+            if (colorProvider != null && (boundProps.strokeWidthTop > 0 || boundProps.strokeWidthBottom > 0)) {
+                MawGlass.paintGlassRim(canvas, boundProps.path, boundProps.body, getAlpha() / 255f);
+            }
+        } else if (rim != null || !MawGlass.expressivePanels() || MawGlass.borderEnabled()) {
+            drawRim(canvas, getAlpha() / 255f);
         }
-        if (rim != null || !MawGlass.expressivePanels() || MawGlass.borderEnabled()) drawRim(canvas, getAlpha() / 255f);
     }
 
     private static GlassSource softwareSource(GlassSource source) {
@@ -1036,6 +1051,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     /** An opaque tint or a color source: the fill and the shadow as a nine-patch, baked once per color. */
     private final class ImplColor extends Impl {
         private final Blur3HashImpl hashBuilder = new Blur3HashImpl();
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect ninePatchPadding = new Rect();
         private NinePatchDrawable ninePatch;
@@ -1044,6 +1060,23 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
         @Override
         void draw(Canvas canvas, GlassSource source) {
+            if (MawGlass.enabled() && colorProvider != null && Color.alpha(backgroundColor) != 0) {
+                // A solid fallback contains no captured pixels. Paint the tint once over the
+                // visible content, keeping the nine-patch shadow outside the translucent body.
+                if (Color.alpha(getShadowColorWithAlpha()) != 0) {
+                    canvas.save();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        canvas.clipOutPath(boundProps.path);
+                    } else {
+                        canvas.clipPath(boundProps.path, Region.Op.DIFFERENCE);
+                    }
+                    drawFill(canvas, 0);
+                    canvas.restore();
+                }
+                fillPaint.setColor(Theme.multAlpha(backgroundColor, getAlpha() / 255f));
+                boundProps.draw(canvas, fillPaint);
+                return;
+            }
             final GlassSource unwrapped = unwrap(source);
             final int sourceColor = Color.alpha(backgroundColor) != 255 && unwrapped instanceof GlassSourceColor
                 ? ((GlassSourceColor) unwrapped).getColor() : 0;
@@ -1174,7 +1207,9 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
                 return;
             }
 
-            final int backgroundColor = Theme.multAlpha(BlurredBackgroundDrawable.this.backgroundColor, alpha / 255f);
+            // The layer below already applies the drawable alpha to the captured content and tint.
+            final int backgroundColor = MawGlass.enabled() ? BlurredBackgroundDrawable.this.backgroundColor
+                : Theme.multAlpha(BlurredBackgroundDrawable.this.backgroundColor, alpha / 255f);
             if (Color.alpha(shadowColor) > 0 && alpha == 255 && shadowAlpha > 0) {
                 shadowPaint.setShadowLayer(shadowLayerRadius, shadowLayerDx, shadowLayerDy, Theme.multAlpha(shadowColor, shadowAlpha));
                 boundProps.drawShadows(canvas, shadowPaint, inAppKeyboardOptimization);

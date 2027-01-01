@@ -5812,7 +5812,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                             FileLoader.getInstance(currentAccount).loadFile(document, storyItem, FileLoader.PRIORITY_NORMAL, 1);
                         }
                     } catch (UnsupportedEncodingException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                     }
                 }
 

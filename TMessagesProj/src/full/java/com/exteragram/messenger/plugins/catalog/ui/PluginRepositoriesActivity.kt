@@ -61,7 +61,7 @@ class PluginRepositoriesActivity : BasePreferencesActivity(), NotificationCenter
     override fun needHideTitle(): Boolean = true
 
     override fun onFragmentCreate(): Boolean {
-        notificationCenter.addObserver(this, NotificationCenter.pluginCatalogUpdated)
+        notificationCenter.addWeakObserver(this, NotificationCenter.pluginCatalogUpdated)
         controller.refreshFolderRepositories(false)
         reloadRepositories()
         return super.onFragmentCreate()

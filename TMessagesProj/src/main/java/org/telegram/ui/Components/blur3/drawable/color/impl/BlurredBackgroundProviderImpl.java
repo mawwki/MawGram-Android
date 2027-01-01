@@ -23,31 +23,36 @@ import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProviderBuilder;
 
 public class BlurredBackgroundProviderImpl {
-    /**
-     * MawGram Glass (light theme): the blur3 pills / bars must stay see-through glass over the unified backdrop
-     * instead of solving to an almost opaque white slab.
-     */
-    private static float glassAlpha(boolean isDark, float base) {
-        if (!isDark && MawGlass.enabled() && MawGlass.unifiedBackground()) {
-            return Math.min(base, 0.60f);
-        }
-        return base;
+    /** Resolve at colour refresh time so existing panels follow both theme and style switches. */
+    private static BlurredBackgroundProviderBuilder.ColorProvider panel(
+            BlurredBackgroundProviderBuilder.ColorProvider fallback) {
+        return (resources, dark) -> MawGlass.enabled()
+                ? MawGlass.glassPanelColor(dark)
+                : fallback.getColor(resources, dark);
     }
 
     public static BlurredBackgroundProvider mainTabs(Theme.ResourcesProvider resourcesProvider) {
+        return mainTabsBuilder(resourcesProvider).build();
+    }
+
+    public static BlurredBackgroundProvider attachTabs(Theme.ResourcesProvider resourcesProvider) {
+        return mainTabsBuilder(resourcesProvider).setGlassTintOpacity(.64f).setPreferFrostedGlass().build();
+    }
+
+    private static BlurredBackgroundProviderBuilder mainTabsBuilder(Theme.ResourcesProvider resourcesProvider) {
         var builder = new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> {
-                final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+            .setBackgroundColor(panel((r, isDark) -> {
+                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                 final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
-            })
+            }))
             .setShadowColor(0x20000000, 0x04FFFFFF)
             .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f));
 
         MainTabsUiHelper.applyBackgroundStroke(builder);
 
-        return builder.build();
+        return builder;
     }
 
     /**
@@ -56,18 +61,17 @@ public class BlurredBackgroundProviderImpl {
      */
     public static BlurredBackgroundProvider mawMainTabs(Theme.ResourcesProvider resourcesProvider) {
         var builder = new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> {
+            .setBackgroundColor(panel((r, isDark) -> {
                 final int accentSurface = MawGlass.accentSurfaceColor(isDark);
                 if (accentSurface == 0) {
-                    final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+                    final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                     final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                     final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
                     return solveSrcColor(colorBg, colorTarget, alpha);
                 }
                 if (MawGlass.md3ExpressiveMode()) return accentSurface;
-                if (MawGlass.enabled()) return Theme.multAlpha(accentSurface, isDark ? 0.69f : 0.76f);
                 return solveSrcColor(accentSurface, accentSurface, isDark ? 0.80f : 0.84f);
-            })
+            }))
             .setShadowColor(0x20000000, 0x04FFFFFF)
             .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f));
 
@@ -82,21 +86,20 @@ public class BlurredBackgroundProviderImpl {
      */
     public static BlurredBackgroundProvider mawTopPanel(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> {
+            .setBackgroundColor(panel((r, isDark) -> {
                 final int accentSurface = MawGlass.accentSurfaceColor(isDark);
                 if (accentSurface == 0) {
-                    final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+                    final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                     final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                     final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
                     return solveSrcColor(colorBg, colorTarget, alpha);
                 }
                 if (MawGlass.md3ExpressiveMode()) return Theme.getColor(Theme.key_maw_searchRow, r);
-                if (MawGlass.enabled()) return Theme.multAlpha(accentSurface, isDark ? 0.60f : 0.72f);
                 final int tint = isDark
                         ? MawGlass.blendColors(accentSurface, Color.WHITE, 0.10)
                         : MawGlass.blendColors(accentSurface, Color.WHITE, 0.55);
                 return solveSrcColor(accentSurface, tint, isDark ? 0.78f : 0.80f);
-            })
+            }))
             .setStrokeColorTop(0x11000000, 0x06FFFFFF)
             .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
             .setShadowColor(0x20000000, 0x04FFFFFF)
@@ -111,12 +114,12 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider topPanel(Theme.ResourcesProvider resourcesProvider, int backgroundColorKey) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> {
-                final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+            .setBackgroundColor(panel((r, isDark) -> {
+                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                 final int colorBg = Theme.getColor(backgroundColorKey, r);
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
-            })
+            }))
             .setStrokeColorTop(0x11000000, 0x06FFFFFF)
             .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
             .setShadowColor(0x20000000, 0x04FFFFFF)
@@ -127,10 +130,10 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider subFloatingButton(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-                .setBackgroundColor((r, isDark) -> {
-                    final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+                .setBackgroundColor(panel((r, isDark) -> {
+                    final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                     return Theme.multAlpha(Theme.getColor(Theme.key_dialogBackground, r), alpha);
-                })
+                }))
                 .setStrokeColorTop(0x11000000, 0x06FFFFFF)
                 .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
                 .setShadowColor(FabUiHelper.getSubFabShadowColor(), 0x04FFFFFF)
@@ -142,8 +145,8 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider tabsPanelNoShadow(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) ->
-                Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhite, r), 0.88f))
+            .setBackgroundColor(panel((r, isDark) ->
+                Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhite, r), 0.88f)))
             .setStrokeColorTop(0, 0)
             .setStrokeColorBottom(0, 0)
             .setShadowColor(0, 0)
@@ -152,11 +155,11 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider emojiViewButton(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-                .setBackgroundColor((r, isDark) -> {
+                .setBackgroundColor(panel((r, isDark) -> {
                     final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                     final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                     return Theme.multAlpha(colorBg, alpha);
-                })
+                }))
                 .setStrokeColorTop(0xFFFFFFFF, 0x28FFFFFF)
                 .setStrokeColorBottom(0xFFFFFFFF, 0x14FFFFFF)
                 .setShadowColor(0x40000000, 0)
@@ -186,12 +189,12 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider messageMenuBackground(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-                .setBackgroundColor((r, isDark) -> {
+                .setBackgroundColor(panel((r, isDark) -> {
                     if (!LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR)) {
                         return Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground);
                     }
                     return Theme.multAlpha(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground), isDark ? 0.85f : 0.825f);
-                })
+                }))
                 .setStrokeColorTop(0x44FFFFFF, 0)
                 .setStrokeColorBottom(0x22FFFFFF, 0)
                 .setShadowColor(0x38000000, 0)
@@ -202,8 +205,8 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider scrimMenuBackground(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) ->
-                Theme.multAlpha(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, r), isDark ? 0.85f : 0.825f))
+            .setBackgroundColor(panel((r, isDark) ->
+                Theme.multAlpha(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, r), isDark ? 0.85f : 0.825f)))
             .setStrokeColorTop(0x44FFFFFF, 0)
             .setStrokeColorBottom(0x22FFFFFF, 0)
             .setShadowColor(0x26000000, 0)
@@ -214,11 +217,11 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider attachMenuSearch(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-                .setBackgroundColor((r, isDark) -> {
+                .setBackgroundColor(panel((r, isDark) -> {
                     final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                     final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                     return Theme.multAlpha(colorBg, alpha);
-                })
+                }))
                 .setStrokeColorTop(0x17000000, 0x17FFFFFF)
                 .setStrokeColorBottom(0x17000000, 0x17FFFFFF)
                 .setShadowColor(0x11000000, 0x04FFFFFF)
@@ -239,15 +242,15 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider bottomPanelChatActivity(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-                .setBackgroundColor((r, isDark) -> {
+                .setBackgroundColor(panel((r, isDark) -> {
                     if (!checkBlurEnabled(resourcesProvider)) {
                         return ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chat_messagePanelBackground, r), 255);
                     }
 
-                    final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f);
+                    final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                     final int colorBg = Theme.getColor(Theme.key_chat_messagePanelBackground, r);
                     return Theme.multAlpha(colorBg, alpha);
-                })
+                }))
                 .setStrokeColorTop(0xFFFFFFFF, 0x28FFFFFF)
                 .setStrokeColorBottom(0xFFFFFFFF, 0x14FFFFFF)
                 .setShadowColor(0x20000000, 0)
@@ -299,7 +302,7 @@ public class BlurredBackgroundProviderImpl {
                     return dpf2(0.6f);
                 }
             }
-                .setBackgroundColor((r, isDark) -> {
+                .setBackgroundColor(panel((r, isDark) -> {
                     if (!checkBlurEnabled(resourcesProvider)) {
                         return ColorUtils.setAlphaComponent(Theme.getColor(isDark ?
                             Theme.key_actionBarDefault : Theme.key_chat_topPanelBackground, r), 255);
@@ -310,8 +313,8 @@ public class BlurredBackgroundProviderImpl {
                     final float alpha = ChatHeaderUiHelper.isMaterial3ChatHeaderStyle()
                         ? (liquidGlass ? 0.93f : 0.90f)
                         : (liquidGlass ? 0.85f : 0.76f);
-                    return Theme.multAlpha(colorBg, glassAlpha(isDark, alpha));
-                })
+                    return Theme.multAlpha(colorBg, alpha);
+                }))
                 .setStrokeColorTop(0xFFFFFFFF, 0x20FFFFFF)
                 .setStrokeColorBottom(0xFFFFFFFF, 0x14FFFFFF)
                 .setStrokeColorFull((r, isDark) -> Theme.getDividerColor(r))
@@ -329,12 +332,12 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider simpleActionBar(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> {
-                final float alpha = glassAlpha(isDark, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.80f);
+            .setBackgroundColor(panel((r, isDark) -> {
+                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.80f;
                 final int colorBg = Theme.getColor(Theme.key_windowBackgroundGray, r);
                 final int colorTarget = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
-            })
+            }))
             .setStrokeColorTop(0xFFFFFFFF, 0x20FFFFFF)
             .setStrokeColorBottom(0xFFFFFFFF, 0x14FFFFFF)
             .setShadowColor(0x16333333, 0)
@@ -346,7 +349,7 @@ public class BlurredBackgroundProviderImpl {
     /** A frosted sheet over the content, e.g. the list over the map: the content shows through its blur. */
     public static BlurredBackgroundProvider frostedSheet(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> Theme.multAlpha(Theme.getColor(Theme.key_dialogBackground, r), isDark ? 0.82f : 0.78f))
+            .setBackgroundColor(panel((r, isDark) -> Theme.multAlpha(Theme.getColor(Theme.key_dialogBackground, r), isDark ? 0.82f : 0.78f)))
             .setStrokeColorTop(0xFFFFFFFF, 0x20FFFFFF)
             .setStrokeColorBottom(0, 0)
             .setShadowColor(0x16333333, 0)
@@ -357,7 +360,7 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider topPanelChatActivityTags(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> {
+            .setBackgroundColor(panel((r, isDark) -> {
                 if (!checkBlurEnabled(resourcesProvider)) {
                     return ColorUtils.setAlphaComponent(Theme.getColor(isDark ?
                             Theme.key_actionBarDefault : Theme.key_chat_topPanelBackground, r), 255);
@@ -366,7 +369,7 @@ public class BlurredBackgroundProviderImpl {
                 final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                 final int colorBg = Theme.getColor(Theme.key_chat_topPanelBackground, r);
                 return Theme.multAlpha(colorBg, alpha);
-            })
+            }))
             .setStrokeColorTop(0, 0)
             .setStrokeColorBottom(0, 0)
             .setStrokeColorFull(0, 0)
@@ -378,11 +381,11 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider topPanelChatActivitySearchListBg(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-                .setBackgroundColor((r, isDark) -> {
+                .setBackgroundColor(panel((r, isDark) -> {
                     final float alpha = 0.7f;
                     final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                     return Theme.multAlpha(colorBg, alpha);
-                })
+                }))
                 .setStrokeColorTop(0, 0)
                 .setStrokeColorBottom(0, 0)
                 .setStrokeColorFull(0, 0)
@@ -433,12 +436,12 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider inputFieldShareAlert(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-                .setBackgroundColor((r, isDark) -> {
+                .setBackgroundColor(panel((r, isDark) -> {
                     final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
                     final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                     final int colorTarget = Theme.getColor(Theme.key_chat_messagePanelBackground, r);
                     return solveSrcColor(colorBg, colorTarget, alpha);
-                })
+                }))
                 .setStrokeColorTop(0x28FFFFFF, 0x28FFFFFF)
                 .setStrokeColorBottom(0x14FFFFFF, 0x14FFFFFF)
                 .setShadowColor(0x20000000, 0)
@@ -473,8 +476,8 @@ public class BlurredBackgroundProviderImpl {
 
     public static BlurredBackgroundProvider premiumButton(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) ->
-                Theme.multAlpha(Theme.getColor(Theme.key_dialogBackground, r), 0.78f))
+            .setBackgroundColor(panel((r, isDark) ->
+                Theme.multAlpha(Theme.getColor(Theme.key_dialogBackground, r), 0.78f)))
             .setStrokeColorTop(0xFFFFFFFF, 0x20FFFFFF)
             .setStrokeColorBottom(0, 0x20FFFFFF)
             .setShadowColor(0x48000000, 0x04FFFFFF)

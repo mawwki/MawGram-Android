@@ -180,7 +180,7 @@ open class IconPacksEditorActivity(private var iconPack: IconPack?) : BasePrefer
     }
 
     override fun onFragmentCreate(): Boolean {
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.iconPackUpdated)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.iconPackUpdated)
         loadIconsAsync()
         return super.onFragmentCreate()
     }

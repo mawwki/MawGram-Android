@@ -6,18 +6,23 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ScrollView
 import com.exteragram.messenger.maw.MawBassSounds
 import com.exteragram.messenger.maw.MawGlass
 import com.exteragram.messenger.maw.MawMotion
 import com.exteragram.messenger.maw.MawPalette
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.AndroidUtilities.dpf2
+import org.telegram.ui.ActionBar.ActionBar
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -44,6 +49,70 @@ class MawGlassRootFrame(context: Context) : FrameLayout(context) {
     }
 }
 
+/** A scrolled display list still contains the previous window-to-card transform. */
+internal class MawSettingsScrollView(context: Context) : ScrollView(context) {
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (MawGlass.unifiedBackground() && MawGlass.blurStrength() > 0) {
+            invalidateVisibleCards(this, t, t + height)
+        }
+    }
+
+    private fun invalidateVisibleCards(parent: ViewGroup, top: Int, bottom: Int) {
+        for (i in 0 until parent.childCount) {
+            val child = parent.getChildAt(i)
+            if (child.visibility != VISIBLE || child.bottom <= top || child.top >= bottom) continue
+            if (child.background is GlassCardDrawable) {
+                child.invalidate()
+            } else if (child is ViewGroup) {
+                val offset = child.top - child.scrollY
+                invalidateVisibleCards(child, top - offset, bottom - offset)
+            }
+        }
+    }
+}
+
+/** A tile can have four different corner radii. Rebuild that path only when its bounds change. */
+private class GlassCardDrawable(
+    private val top: Float,
+    private val bottom: Float = top,
+    private val tint: Int = 0,
+    private val sampleWallpaper: Boolean = true,
+    private val tile: FloatArray? = null
+) : GradientDrawable() {
+    private val rect = RectF()
+    private val path = if (tile != null) Path() else null
+    private val fill = if (tile != null) Paint(Paint.ANTI_ALIAS_FLAG) else null
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        rect.set(bounds)
+        if (path != null && tile != null) {
+            path.rewind()
+            path.addRoundRect(rect, tile, Path.Direction.CW)
+        }
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (!MawGlass.enabled()) {
+            super.draw(canvas)
+            return
+        }
+        if (alpha == 0 || rect.isEmpty) return
+        val host = if (sampleWallpaper) callback as? View else null
+        val opacity = alpha / 255f
+        if (path == null || fill == null) {
+            MawGlass.paintGlassSectionCard(canvas, host, rect, top, bottom, opacity, tint)
+        } else {
+            if (host != null) MawGlass.paintGlassBackdrop(canvas, host, path, opacity)
+            fill.color = MawGlass.glassPanelColor()
+            fill.alpha = (fill.alpha * opacity).roundToInt()
+            canvas.drawPath(path, fill)
+            MawGlass.paintGlassRim(canvas, path, rect, opacity)
+        }
+    }
+}
+
 object MawGlassCards {
     const val POS_SINGLE = 0
     const val POS_TOP = 1
@@ -51,32 +120,30 @@ object MawGlassCards {
     const val POS_BOTTOM = 3
 
     fun cardFillColor(): Int {
-        val dark = MawGlass.isDarkTheme()
-        val mode = MawGlass.currentStyleMode()
-        return when (mode) {
-            MawGlass.STYLE_MD3E -> MawPalette.compute(MawGlass.accentColor(), dark).surfaceContainerHigh
-            MawGlass.STYLE_BASE_MD3 -> MawGlass.blendColors(
-                if (dark) Color.rgb(26, 25, 32) else Color.rgb(245, 243, 250),
-                MawGlass.accentColor(),
-                if (dark) 0.10 else 0.06
-            )
-            MawGlass.STYLE_GLASS_MD3E -> {
-                // The cards (and the bar of these screens) carry the text themselves: dense enough that what scrolls
-                // under them never reads through
-                val alpha = ((MawGlass.panelOpacity() / 100f) + 0.42f).coerceIn(0.62f, 0.88f)
-                MawGlass.withAlphaF(
-                    if (dark) Color.rgb(32, 30, 42) else Color.rgb(255, 253, 255),
-                    alpha
-                )
-            }
-            else -> if (dark) Color.rgb(30, 30, 36) else Color.WHITE
+        val style = MawGlass.styleSelection()
+        return style.engine.card(style.settings, MawGlass.isDarkTheme())
+    }
+
+    fun applyHeader(bar: ActionBar?) {
+        if (bar == null) return
+        val color = MawGlass.accentSurfaceColorOr(cardFillColor(), MawGlass.isDarkTheme())
+        bar.setBackgroundColor(color)
+        if (MawGlass.enabled()) bar.background = panelDrawable(0f, color)
+    }
+
+    fun panelDrawable(radiusDp: Float, tint: Int = 0, sampleWallpaper: Boolean = true): GradientDrawable {
+        val radius = dpf2(radiusDp)
+        return GlassCardDrawable(radius, tint = tint, sampleWallpaper = sampleWallpaper).apply {
+            cornerRadius = radius
+            setColor(if (tint == 0) cardFillColor() else tint)
         }
     }
 
-    /** MawGram: header bar of the MawGram settings screens — the accent-tinted chrome colour of the dialogs top bar. */
-    fun headerColor(): Int {
-        val dark = MawGlass.isDarkTheme()
-        return MawGlass.accentSurfaceColorOr(cardFillColor(), dark)
+    fun tileDrawable(radii: FloatArray): GradientDrawable {
+        val result = if (MawGlass.enabled()) GlassCardDrawable(0f, tile = radii) else GradientDrawable()
+        result.cornerRadii = radii
+        result.setColor(cardFillColor())
+        return result
     }
 
     fun groupedDrawable(pos: Int): GradientDrawable {
@@ -88,29 +155,19 @@ object MawGlassCards {
             POS_BOTTOM -> floatArrayOf(inner, inner, inner, inner, outer, outer, outer, outer)
             else -> floatArrayOf(outer, outer, outer, outer, outer, outer, outer, outer)
         }
-        return GradientDrawable().apply {
-            cornerRadii = radii
-            setColor(cardFillColor())
-            if (MawGlass.enabled() && MawGlass.borderEnabled()) {
-                val dark = MawGlass.isDarkTheme()
-                setStroke(1, if (dark) Color.argb(30, 255, 255, 255) else Color.argb(115, 255, 255, 255))
-            }
-        }
+        val result = if (MawGlass.enabled()) GlassCardDrawable(radii[0], radii[4]) else GradientDrawable()
+        result.cornerRadii = radii
+        result.setColor(cardFillColor())
+        return result
     }
 
     fun searchPillDrawable(): GradientDrawable {
-        val dark = MawGlass.isDarkTheme()
-        val fill = if (MawGlass.enabled()) {
-            MawGlass.withAlphaF(if (dark) Color.rgb(30, 30, 38) else Color.rgb(255, 254, 255), if (dark) 0.54f else 0.76f)
-        } else {
-            MawPalette.compute(MawGlass.accentColor(), dark).surfaceContainerHigh
-        }
+        val style = MawGlass.styleSelection()
+        val fill = style.engine.search(style.settings, MawGlass.isDarkTheme())
+        if (style.engine.glass) return panelDrawable(22f, fill)
         return GradientDrawable().apply {
             cornerRadius = dpf2(22f)
             setColor(fill)
-            if (MawGlass.enabled() && MawGlass.borderEnabled()) {
-                setStroke(1, if (dark) Color.argb(36, 255, 255, 255) else Color.argb(135, 255, 255, 255))
-            }
         }
     }
 }
@@ -191,10 +248,15 @@ class MawMd3ToggleView(context: Context) : View(context) {
         val offTrack = if (dark) Color.argb(120, 42, 40, 48) else Color.argb(110, 215, 212, 224)
         val onTrack = if (MawGlass.baseMd3Mode()) MawGlass.accentColor() else pal.primary
         trackPaint.color = MawGlass.blendColors(offTrack, onTrack, c.toDouble())
-        canvas.drawRoundRect(trackRect, r, r, trackPaint)
+        val glass = MawGlass.enabled()
+        if (glass) {
+            MawGlass.paintGlassPanel(canvas, null, trackRect, r, tintOverride = trackPaint.color)
+        } else {
+            canvas.drawRoundRect(trackRect, r, r, trackPaint)
+        }
 
         // Crisp outline when OFF (fades out as switch turns ON, matching Screenshots 3 & 5)
-        if (c < 0.98f) {
+        if (!glass && c < 0.98f) {
             outlinePaint.strokeWidth = dpf2(1.6f)
             val outlineColor = if (dark) Color.argb(135, 165, 160, 175) else Color.argb(150, 110, 105, 120)
             outlinePaint.color = MawGlass.withAlphaF(outlineColor, 1f - c)
@@ -215,7 +277,7 @@ class MawMd3ToggleView(context: Context) : View(context) {
         val ry = thumbR / kotlin.math.sqrt(squish.toDouble()).toFloat()
 
         val offThumb = if (dark) Color.rgb(155, 150, 165) else Color.rgb(120, 115, 130)
-        val onThumb = if (dark) Color.rgb(245, 240, 248) else Color.WHITE
+        val onThumb = if (glass) pal.primary else if (dark) Color.rgb(245, 240, 248) else Color.WHITE
         thumbPaint.color = MawGlass.blendColors(offThumb, onThumb, c.toDouble())
         trackRect.set(cx - rx, cy - ry, cx + rx, cy + ry)
         canvas.drawRoundRect(trackRect, ry, ry, thumbPaint)

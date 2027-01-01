@@ -1170,7 +1170,7 @@ public class AndroidUtilities {
         try {
             countDownLatch.await();
         } catch (InterruptedException e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
     }
 
@@ -1196,7 +1196,7 @@ public class AndroidUtilities {
         try {
             countDownLatch.await();
         } catch (InterruptedException e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
     }
 
@@ -1217,7 +1217,7 @@ public class AndroidUtilities {
         try {
             countDownLatch.await();
         } catch (InterruptedException e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
 
         if (success[0]) {

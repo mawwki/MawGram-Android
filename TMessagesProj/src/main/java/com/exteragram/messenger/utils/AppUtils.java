@@ -19,7 +19,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.util.Base64;
-import android.util.Log;
 
 import androidx.annotation.Keep;
 import androidx.core.content.ContextCompat;
@@ -138,52 +137,24 @@ public class AppUtils {
 
     @Keep
     public static void log(final String msg) {
-        logInternal(msg, null, 5);
+        FileLog.d(msg);
     }
 
     @Keep
     public static void log(final Throwable throwable) {
-        logInternal("", throwable, 5);
+        FileLog.e("", throwable);
     }
 
     @Keep
     public static void log(final String msg, final Throwable throwable) {
-        logInternal(msg, throwable, 5);
-    }
-
-    private static void logInternal(final String msg, final Throwable throwable, final int stackDepth) {
-        var stackTrace = Thread.currentThread().getStackTrace();
-        int index = Math.min(stackDepth, stackTrace.length - 1);
-        index = Math.max(3, index);
-
-        StackTraceElement stackTraceElement = stackTrace[index];
-        String className = stackTraceElement.getClassName();
-        if (className.contains(".")) {
-            className = className.substring(className.lastIndexOf('.') + 1);
-        }
-        if (className.contains("$")) {
-            className = className.substring(className.lastIndexOf('$') + 1);
-        }
-
-        String methodName = stackTraceElement.getMethodName();
-        String tag = "[" + className + "]";
-        String logMessage = String.format("[%s] %s", methodName, msg);
-        if (throwable != null) {
-            Log.e(tag, logMessage, throwable);
-        } else {
-            Log.d(tag, logMessage);
-        }
+        FileLog.e(msg, throwable);
     }
 
     @Keep
     public static void printObjectDetails(Object obj) {
-        if (obj == null) {
-            return;
-        }
-        try {
-            logInternal(obj.getClass().getName() + ": " + getGson().toJson(obj), null, 6);
-        } catch (Exception e) {
-            logInternal(obj.getClass().getName(), e, 6);
+        if (obj != null) {
+            // Arbitrary object graphs can contain credentials and sensitive TL fields.
+            FileLog.d("Object inspection");
         }
     }
 
@@ -206,7 +177,7 @@ public class AppUtils {
                 return field.get(obj);
             }
         } catch (Exception e) {
-            logInternal(obj.getClass().getName(), e, 6);
+            FileLog.e(e);
         }
         return null;
     }
@@ -230,7 +201,7 @@ public class AppUtils {
                 field.set(obj, value);
             }
         } catch (Exception e) {
-            logInternal(obj.getClass().getName(), e, 6);
+            FileLog.e(e);
         }
     }
 
@@ -252,7 +223,7 @@ public class AppUtils {
                 return field.get(null);
             }
         } catch (Exception e) {
-            logInternal(clazz.getName(), e, 6);
+            FileLog.e(e);
         }
         return null;
     }
@@ -275,7 +246,7 @@ public class AppUtils {
                 field.set(null, value);
             }
         } catch (Exception e) {
-            logInternal(clazz.getName(), e, 6);
+            FileLog.e(e);
         }
     }
 

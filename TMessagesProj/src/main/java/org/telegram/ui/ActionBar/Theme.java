@@ -76,12 +76,15 @@ import androidx.core.math.MathUtils;
 
 import com.exteragram.messenger.DividerStyle;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.maw.MawGlass;
 import com.exteragram.messenger.maw.MawThemeOverlay;
+import com.exteragram.messenger.maw.OffscreenBlurWorker;
 import com.exteragram.messenger.utils.text.LocaleUtils;
 import com.exteragram.messenger.utils.ui.MonetUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.Bitmaps;
@@ -140,7 +143,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -2278,6 +2280,7 @@ public class Theme {
     private static BackgroundGradientDrawable.Disposable backgroundGradientDisposable;
     private static boolean isCustomTheme;
     private static int serviceMessageColor;
+    private static final OffscreenBlurWorker serviceBlur = new OffscreenBlurWorker();
     private static Bitmap serviceBitmap;
     public static BitmapShader serviceBitmapShader;
     private static Matrix serviceBitmapMatrix;
@@ -7204,7 +7207,7 @@ public class Theme {
             req.hash = remoteThemesHash[currentAccount];
         }
         if (BuildVars.LOGS_ENABLED) {
-            Log.i("theme", "loading remote themes, hash " + req.hash);
+            if (BuildConfig.DEBUG_VERSION) Log.i("theme", "loading remote themes, hash " + req.hash);
         }
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             loadingRemoteThemes[currentAccount] = false;
@@ -8961,13 +8964,26 @@ public class Theme {
         }
         Drawable drawable = wallpaperOverride != null ? wallpaperOverride : currentWallpaper;
         boolean drawServiceGradient = !compact && (drawable instanceof MotionBackgroundDrawable || drawable instanceof BitmapDrawable) && SharedConfig.getDevicePerformanceClass() != SharedConfig.PERFORMANCE_CLASS_LOW && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND);
-        if (drawServiceGradient) {
-            Bitmap newBitmap = null;
-            if (drawable instanceof MotionBackgroundDrawable) {
+        Bitmap newBitmap = null;
+        if (drawServiceGradient && drawable instanceof BitmapDrawable) {
+            // Use the normal service color until the matching texture is ready. The callback
+            // runs on UI and is cancelled if a different wallpaper or compact mode takes over.
+            newBitmap = serviceBlur.service((BitmapDrawable) drawable, () -> {
+                if (disallowChangeServiceMessageColor || wallpaperOverride == null && currentWallpaper != wallpaper) {
+                    return;
+                }
+                applyChatServiceMessageColor(custom, wallpaperOverride, currentWallpaper);
+                if (wallpaperOverride == null && serviceBitmapShader != null) {
+                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewWallpapper);
+                }
+            });
+        } else {
+            serviceBlur.clear();
+            if (drawServiceGradient && drawable instanceof MotionBackgroundDrawable) {
                 newBitmap = ((MotionBackgroundDrawable) drawable).getBitmap();
-            } else if (drawable instanceof BitmapDrawable) {
-                newBitmap = checkBlur(drawable);
             }
+        }
+        if (newBitmap != null && !newBitmap.isRecycled()) {
             if (serviceBitmap != newBitmap) {
                 serviceBitmap = newBitmap;
                 serviceBitmapShader = new BitmapShader(serviceBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -9083,36 +9099,6 @@ public class Theme {
 
             chat_actionBackgroundGradientDarkenPaint.setAlpha(compact ? 0 : 0x15);
         }
-    }
-
-    private static WeakReference<Drawable> lastDrawableToBlur;
-    private static Bitmap blurredBitmap;
-    private static Bitmap checkBlur(Drawable d) {
-        if (lastDrawableToBlur != null && lastDrawableToBlur.get() == d) {
-            return blurredBitmap;
-        }
-        if (lastDrawableToBlur != null) {
-            lastDrawableToBlur.clear();
-        }
-        lastDrawableToBlur = null;
-        if (d == null || d.getIntrinsicWidth() == 0 || d.getIntrinsicHeight() == 0) {
-            return blurredBitmap = null;
-        }
-        lastDrawableToBlur = new WeakReference<>(d);
-
-        final int h = 24;
-        final int w = (int) ((float) d.getIntrinsicWidth() / d.getIntrinsicHeight() * h);
-        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        d.setBounds(0, 0, w, h);
-        final ColorFilter wasColorFilter = d.getColorFilter();
-        ColorMatrix colorMatrix = new ColorMatrix();
-        colorMatrix.setSaturation(1.3f);
-        AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, .94f);
-        d.setColorFilter(new ColorMatrixColorFilter(colorMatrix));
-        d.draw(new Canvas(bitmap));
-        d.setColorFilter(wasColorFilter);
-        Utilities.blurBitmap(bitmap, 3);
-        return blurredBitmap = bitmap;
     }
 
     public static void applyChatMessageSelectedBackgroundColor() {
@@ -9759,6 +9745,7 @@ public class Theme {
                         applyChatServiceMessageColor(null, null, drawable);
                         applyChatMessageSelectedBackgroundColor(null, drawable);
                     }
+                    MawGlass.prewarmBackdrop();
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewWallpapper);
                 });
             });
@@ -9769,6 +9756,7 @@ public class Theme {
                 applyChatServiceMessageColor(null, null, drawable);
                 applyChatMessageSelectedBackgroundColor(null, drawable);
             }
+            MawGlass.prewarmBackdrop();
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewWallpapper);
         }
     }
@@ -9797,7 +9785,7 @@ public class Theme {
         wallpaper = settings.wallpaper != null ? settings.wallpaper : wallpaper;
         Drawable drawable = settings.wallpaper;
         calcBackgroundColor(drawable, 1);
-        applyChatServiceMessageColor();
+        // The caller publishes service paints on the UI thread after loading.
         return drawable;
     }
 
@@ -9925,7 +9913,7 @@ public class Theme {
                                 stream.close();
                             } catch (Exception e) {
                                 FileLog.e(e);
-                                e.printStackTrace();
+                                org.telegram.messenger.PrivateLog.e(e);
                             }
                         }
                     }

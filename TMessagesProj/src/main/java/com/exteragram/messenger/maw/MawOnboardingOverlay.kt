@@ -21,6 +21,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import com.exteragram.messenger.maw.style.GlassStyleEngine
 import com.exteragram.messenger.maw.ui.MawMd3SliderView
 import com.exteragram.messenger.maw.ui.MawMd3ToggleView
 import org.telegram.messenger.AndroidUtilities
@@ -85,13 +87,16 @@ class MawOnboardingOverlay @JvmOverloads constructor(
         isFocusable = true
         cameraDistance = 12000f * resources.displayMetrics.density
 
-        val topInset = AndroidUtilities.statusBarHeight + dp(18f)
-        val botInset = maxOf(AndroidUtilities.navigationBarHeight, dp(16f)) + dp(16f)
-
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(18f), topInset, dp(18f), botInset)
+            setPadding(dp(18f), dp(18f), dp(18f), dp(32f))
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(this) { _, windowInsets ->
+            val bars = AndroidUtilities.getDefaultWindowInsets(windowInsets, false)
+            root.setPadding(bars.left + dp(18f), bars.top + dp(18f), bars.right + dp(18f),
+                maxOf(bars.bottom, dp(16f)) + dp(16f))
+            windowInsets
         }
         addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
 
@@ -314,7 +319,7 @@ class MawOnboardingOverlay @JvmOverloads constructor(
                 }
                 addStepToggle("Единый размытый фон везде", "maw_glass_unified_bg", fg)
                 addStepSlider("Размытие стекла", "maw_glass_blur", 0, 48, " px", fg, sub)
-                addStepSlider("Прозрачность панелей", "maw_glass_opacity", 15, 85, "%", fg, sub)
+                addStepSlider("Плотность заливки панелей", "maw_glass_opacity", 15, 85, "%", fg, sub)
             }
             2 -> {
                 val swatchRow = LinearLayout(ctx).apply {
@@ -450,6 +455,12 @@ class MawOnboardingOverlay @JvmOverloads constructor(
     }
 
     private fun addStepSlider(label: String, key: String, minVal: Int, maxVal: Int, suffix: String, fg: Int, sub: Int) {
+        fun caption(value: Int): String {
+            val display = if (key == "maw_glass_opacity") {
+                GlassStyleEngine.tintPercent((value - minVal).toFloat() / (maxVal - minVal))
+            } else value
+            return "$display$suffix"
+        }
         val cur = MawConfig.intValue(key).coerceIn(minVal, maxVal)
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -462,7 +473,7 @@ class MawOnboardingOverlay @JvmOverloads constructor(
             setTextColor(fg)
         }
         val valTv = TextView(context).apply {
-            text = "$cur$suffix"
+            text = caption(cur)
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(sub)
@@ -473,12 +484,12 @@ class MawOnboardingOverlay @JvmOverloads constructor(
         val slider = MawMd3SliderView(context).apply {
             setRangeAndValue(minVal, maxVal, cur)
             onValueChanged = { v, fromUser ->
-                valTv.text = "$v$suffix"
+                valTv.text = caption(v)
                 if (fromUser) MawConfig.setInt(key, v)
             }
             onDragFinished = { v ->
                 MawConfig.setInt(key, v)
-                MawGlass.invalidateCache()
+                if (key != "maw_glass_opacity") MawGlass.invalidateCache()
                 MawGlass.notifyStyleChanged()
                 if (key == "maw_bass_volume") MawBassSounds.preview(MawBassSounds.Sound.CLICK)
             }

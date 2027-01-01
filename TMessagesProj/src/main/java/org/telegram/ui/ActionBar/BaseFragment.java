@@ -983,6 +983,10 @@ public abstract class BaseFragment {
         return null;
     }
 
+    /** Release any fragment-owned deferred opening before the previous view is detached. */
+    protected void finishCustomOpenAnimation() {
+    }
+
     public void onLowMemory() {
 
     }

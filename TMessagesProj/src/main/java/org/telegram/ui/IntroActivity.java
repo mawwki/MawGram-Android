@@ -791,7 +791,17 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             loadTexture(R.drawable.intro_powerful_star, 18);
             loadTexture(R.drawable.intro_private_door, 19);
             loadTexture(R.drawable.intro_private_screw, 20);
-            loadTexture(R.drawable.intro_etg_arrow, 21);
+            loadTexture(v -> {
+                // The renderer clips this square texture to a circle of the same diameter.
+                int size = dp(ICON_HEIGHT_DP);
+                int side = (int) (size / Math.sqrt(2));
+                int inset = (size - side + 1) / 2;
+                Bitmap texture = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Drawable logo = ContextCompat.getDrawable(ApplicationLoader.applicationContext, R.drawable.mawgram_logo_256);
+                logo.setBounds(inset, inset, size - inset, size - inset);
+                logo.draw(new Canvas(texture));
+                return texture;
+            }, 21);
             loadTexture(v -> {
                 Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 paint.setColor(ContextCompat.getColor(ApplicationLoader.applicationContext, R.color.ic_background));

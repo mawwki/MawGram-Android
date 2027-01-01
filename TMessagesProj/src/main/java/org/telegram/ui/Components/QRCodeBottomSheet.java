@@ -117,7 +117,7 @@ public class QRCodeBottomSheet extends BottomSheet {
                 try {
                     AndroidUtilities.findActivity(context).startActivityForResult(Intent.createChooser(i, getTitleView().getText()), 500);
                 } catch (ActivityNotFoundException ex) {
-                    ex.printStackTrace();
+                    org.telegram.messenger.PrivateLog.e(ex);
                 }
             }
         });

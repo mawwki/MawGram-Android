@@ -38,7 +38,7 @@ public class VoIPDebugToSend {
             try {
                 state.debugLog = getStringFromFile(VoIPHelper.getLogFilePath("" + callId, true));
             } catch (Exception e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
         }
         final Data data = new Data();

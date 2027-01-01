@@ -48,7 +48,7 @@ class RolesActivity : BasePreferencesActivity(), NotificationCenter.Notification
     }
 
     override fun onFragmentCreate(): Boolean {
-        notificationCenter.addObserver(this, NotificationCenter.rolesUpdated)
+        notificationCenter.addWeakObserver(this, NotificationCenter.rolesUpdated)
         return super.onFragmentCreate()
     }
 

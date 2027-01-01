@@ -1005,7 +1005,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                                         bitmap.compress(Bitmap.CompressFormat.JPEG, 87, stream);
 
                                     } catch (FileNotFoundException e) {
-                                        e.printStackTrace();
+                                        org.telegram.messenger.PrivateLog.e(e);
                                     }
                                     File file = new File(photoEntry.imagePath);
                                     currentWallpaper = new WallpapersListActivity.FileWallpaper("", file, file);

@@ -153,7 +153,12 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     public void onDraw(@NonNull Canvas canvas, @NonNull RecyclerView recyclerView, @NonNull RecyclerView.State state) {
         if (recyclerView != parent) return;
         updateBackgroundColor();
-        if (!drawBackground) {
+        if (!drawBackground || parent.usesGlassSections()) {
+            // Opaque mode can fill the spaces between cards and mask their corners. Glass
+            // needs a continuous floor beneath both the gaps and the translucent cards.
+            if (drawBackground && !MawGlass.unifiedBackground()) {
+                canvas.drawRect(0, 0, parent.getWidth(), parent.getHeight(), backgroundPaint);
+            }
             drawSectionsBackgrounds(canvas);
             return;
         }
@@ -538,6 +543,10 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     }
 
     private void drawSectionRect(Canvas canvas, RectF rect, float alpha) {
+        if (parent.usesGlassSections()) {
+            drawSectionBackground.run(canvas, rect, radius, radius, alpha);
+            return;
+        }
         if (capturingSections) {
             final int sectionColor = parent.getSectionColorForDecoration();
             final int sectionAlpha = Math.round(Color.alpha(sectionColor) * Math.max(0.0f, Math.min(1.0f, alpha)));
@@ -545,9 +554,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             canvas.drawRoundRect(rect, radius, radius, sectionPaint);
             return;
         }
-        if (MawGlass.unifiedBackground()) {
-            MawGlass.paintGlassSectionCard(canvas, rect, radius, alpha);
-        } else if (drawBackground) {
+        if (drawBackground) {
             sectionPaint.setColor(getSectionColor(alpha));
             if (sectionColorBackgroundDrawn && alpha >= 1.0f) {
                 return;
@@ -663,7 +670,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
 
     @Override
     public void onDrawOver(@NonNull Canvas canvas, @NonNull RecyclerView recyclerView, @NonNull RecyclerView.State state) {
-        if (recyclerView != parent || radius <= 0.0f || (!drawBackground && MawGlass.unifiedBackground())) return;
+        if (recyclerView != parent || radius <= 0.0f || parent.usesGlassSections()) return;
         updateBackgroundColor();
         ensureBitmaps();
         collectingCornerVertices = drawBackground && drawingMode == RecyclerListView.SectionsDrawingMode.DRAW_VERTICES;

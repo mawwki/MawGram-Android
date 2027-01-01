@@ -195,7 +195,7 @@ public final class MawMargy {
                 width = w;
                 spectrum = new LinearGradient(0, 0, w, 0, COLORS, null, Shader.TileMode.REPEAT);
             }
-            float t = MawMotion.systemReducedMotion() ? 0 : SystemClock.uptimeMillis() % 3400L / 3400f;
+            float t = MawMotion.systemReducedMotion() ? 0 : MawFrameClock.phase(3400L);
             matrix.setTranslate(-width * t, 0);
             spectrum.setLocalMatrix(matrix);
             paint.setShader(spectrum);
@@ -209,7 +209,7 @@ public final class MawMargy {
     public static void frame(View view, CharSequence text, CharSequence caption) {
         if ((!animated(text) && !animated(caption)) || !view.isShown() || !view.hasWindowFocus() || view.getAlpha() <= 0f
                 || view.getWindowVisibility() != View.VISIBLE || MawMotion.systemReducedMotion()) return;
-        view.postInvalidateOnAnimation();
+        MawFrameClock.request(view);
     }
 
     private static void add(Spannable text, Effect effect, int start, int end) {

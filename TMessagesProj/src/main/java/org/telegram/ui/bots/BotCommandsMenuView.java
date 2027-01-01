@@ -105,7 +105,7 @@ public class BotCommandsMenuView extends View implements Theme.Colorable {
     public void updateColors() {
         try {
             paint.setColor(Theme.getColor(Theme.key_chat_messagePanelVoiceBackground));
-            int textColor = Theme.getColor(Theme.key_chat_messagePanelVoiceDuration);
+            int textColor = Theme.getColor(MawGlass.enabled() ? Theme.key_chat_messageTextIn : Theme.key_chat_messagePanelVoiceDuration);
             backDrawable.setBackColor(textColor);
             backDrawable.setIconColor(textColor);
             if (webViewAnimation != null && (webViewAnimation != lastWebViewAnimation || textColor != lastWebViewAnimationColor)) {
@@ -128,6 +128,7 @@ public class BotCommandsMenuView extends View implements Theme.Colorable {
     public void addColorKeys(java.util.HashSet<Integer> colors) {
         colors.add(Theme.key_chat_messagePanelVoiceBackground);
         colors.add(Theme.key_chat_messagePanelVoiceDuration);
+        colors.add(Theme.key_chat_messageTextIn);
         colors.add(Theme.key_featuredStickers_addButtonPressed);
     }
 
@@ -187,10 +188,10 @@ public class BotCommandsMenuView extends View implements Theme.Colorable {
 
             if (drawBackgroundDrawable) {
                 rectTmp.set(0, 0, AndroidUtilities.dp(40) + (menuTextWidth + AndroidUtilities.dp(4)) * expandProgress, getMeasuredHeight());
-                canvas.drawRoundRect(rectTmp, AndroidUtilities.dp(16), AndroidUtilities.dp(16), paint);
-                if (MawGlass.enabled() && MawGlass.volumeShadingApplies(paint.getColor(), Theme.isCurrentThemeDark())) {
-                    // Raised glass pill: glossy top, shaded bottom and a specular top edge
-                    MawGlass.paintVolumeShading(canvas, rectTmp, AndroidUtilities.dp(16), Theme.isCurrentThemeDark(), 0.9f);
+                if (MawGlass.enabled()) {
+                    MawGlass.paintGlassPanel(canvas, this, rectTmp, AndroidUtilities.dp(16));
+                } else {
+                    canvas.drawRoundRect(rectTmp, AndroidUtilities.dp(16), AndroidUtilities.dp(16), paint);
                 }
                 final int rippleColor = Theme.getColor(Theme.key_featuredStickers_addButtonPressed);
                 if (rippleColor != backgroundRippleColor) {

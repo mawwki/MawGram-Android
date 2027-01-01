@@ -780,8 +780,8 @@ class PluginCatalogController private constructor(private val account: Int) :
         downloads[fileName] = PendingDownload(document, arrayListOf(callback))
         if (!observingDownloads) {
             observingDownloads = true
-            NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoaded)
-            NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoadFailed)
+            NotificationCenter.getInstance(account).addWeakObserver(this, NotificationCenter.fileLoaded)
+            NotificationCenter.getInstance(account).addWeakObserver(this, NotificationCenter.fileLoadFailed)
         }
         FileLoader.getInstance(account).loadFile(document, messageObject, priority, 1)
     }

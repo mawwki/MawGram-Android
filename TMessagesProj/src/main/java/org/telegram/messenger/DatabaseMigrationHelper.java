@@ -1761,7 +1761,7 @@ public class DatabaseMigrationHelper {
             walCacheFile.delete();
             shmCacheFile.delete();
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
 
         SQLiteDatabase newDatabase = null;
@@ -1881,7 +1881,7 @@ public class DatabaseMigrationHelper {
             walCacheFile.delete();
             shmCacheFile.delete();
         } catch (IOException e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
             return false;
         }
 

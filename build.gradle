@@ -51,7 +51,7 @@ subprojects {
     plugins.withId('com.android.application') {
         android {
             androidResources {
-                ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!optional:!licences:!*stmary*:!*eufb*'
+                ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!optional:!licences:!*stmary*:!*eufb*'
             }
         }
     }
@@ -67,7 +67,7 @@ subprojects {
                         def manifestPackage = manifest.@package.text()
 
                         if (manifestPackage) {
-                            namespace manifestPackage
+                            namespace = manifestPackage
                         }
                     }
                 }

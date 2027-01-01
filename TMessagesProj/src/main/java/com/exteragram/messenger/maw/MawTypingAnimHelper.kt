@@ -154,7 +154,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
         paint.alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
     }
 
-    private var lastTickMs = 0L
+    private var lastTickNs = 0L
     private var hueClock = 0f
     private var caretCurX = 0f
     private var caretCurY = 0f
@@ -222,7 +222,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
         sparks.clear()
         hasCaret = false
         lastBeforeRect = null
-        lastTickMs = 0L
+        lastTickNs = 0L
         paint.shader = null
     }
 
@@ -258,7 +258,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
             caretCurY = caretTargetY
             hasCaret = true
         }
-        editText.postInvalidateOnAnimation()
+        MawFrameClock.request(editText)
     }
 
     private fun emitEffect(rect: RectF, text: String, erase: Boolean) {
@@ -299,8 +299,8 @@ class MawTypingAnimHelper(private val editText: EditText) {
             glyphs.add(GlyphAnim(RectF(rect), cx, cy, text, color, st, erase, 0f, dur))
             while (glyphs.size > 28) glyphs.removeAt(0)
         }
-        lastTickMs = SystemClock.uptimeMillis()
-        editText.postInvalidateOnAnimation()
+        lastTickNs = MawFrameClock.nowNanos()
+        MawFrameClock.request(editText)
     }
 
     fun onDraw(canvas: Canvas) {
@@ -309,9 +309,9 @@ class MawTypingAnimHelper(private val editText: EditText) {
             return
         }
 
-        val now = SystemClock.uptimeMillis()
-        val dt = if (lastTickMs == 0L) 0.016f else ((now - lastTickMs) / 1000f).coerceIn(0.001f, 0.05f)
-        lastTickMs = now
+        val now = MawFrameClock.nowNanos()
+        val dt = if (lastTickNs == 0L) 0f else ((now - lastTickNs).coerceAtLeast(0) / 1_000_000_000f)
+        lastTickNs = now
 
         val intens = intensity() / 100f
         val sizeMul = effectSize() / 100f
@@ -354,7 +354,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
                 caretCurY = caretTargetY
                 hasCaret = true
             }
-            val follow = (dt * 18f * speedMul).coerceIn(0.12f, 0.65f)
+            val follow = (1.0 - kotlin.math.exp(-dt * 18.0 * speedMul)).toFloat()
             caretCurX += (caretTargetX - caretCurX) * follow
             caretCurY += (caretTargetY - caretCurY) * follow
         }
@@ -499,7 +499,7 @@ class MawTypingAnimHelper(private val editText: EditText) {
         // A backgrounded EditText keeps animating otherwise: the glyph animation has no reason to run
         // while the composer is not on screen
         if (needMore && editText.windowVisibility == android.view.View.VISIBLE) {
-            editText.postInvalidateOnAnimation()
+            MawFrameClock.request(editText)
         }
     }
 }

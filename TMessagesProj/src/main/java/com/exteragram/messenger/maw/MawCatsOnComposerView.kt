@@ -171,7 +171,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         close()
     }
 
-    private var lastMs = 0L
+    private var lastFrameNs = 0L
     private var clock = 0f
     private var nextScene = 9f
 
@@ -311,6 +311,18 @@ class MawCatsOnComposerView(context: Context) : View(context) {
         }
     }
 
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        lastFrameNs = 0L
+        if (isVisible) invalidate()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        lastFrameNs = 0L
+        if (hasWindowFocus) invalidate()
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         MawConfig.addListener(configListener)
@@ -318,6 +330,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        lastFrameNs = 0L
         MawConfig.removeListener(configListener)
         if (pingPhase != PingPhase.IDLE) cancelPingPong()
         super.onDetachedFromWindow()
@@ -967,11 +980,16 @@ class MawCatsOnComposerView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if (visibility != VISIBLE || width <= 0 || height <= 0) return
         if (!syncGroundBase()) return
-        val now = SystemClock.uptimeMillis()
-        val dt = if (lastMs == 0L) 0.016f else ((now - lastMs) / 1000f).coerceIn(0.001f, 0.045f)
-        lastMs = now
-
-        tick(dt)
+        val now = MawFrameClock.nowNanos()
+        val elapsed = if (lastFrameNs == 0L) 0f else (now - lastFrameNs).coerceAtLeast(0) / 1_000_000_000f
+        lastFrameNs = now
+        // Integrate physics in bounded substeps without slowing the animation at lower refresh rates.
+        var remaining = elapsed
+        while (remaining > 0f) {
+            val step = min(remaining, 1f / 120f)
+            tick(step)
+            remaining -= step
+        }
 
         if (pingPhase != PingPhase.IDLE) {
             drawPingTable(canvas)
@@ -1021,7 +1039,7 @@ class MawCatsOnComposerView(context: Context) : View(context) {
             if (highFreq) {
                 postInvalidateOnAnimation()
             } else {
-                postInvalidateDelayed(32L)
+                MawFrameClock.request(this)
             }
         }
     }

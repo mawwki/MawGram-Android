@@ -164,7 +164,7 @@ public class DebugSettingsActivity extends UniversalFragment {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader("App"));
-        items.add(UItem.asCheck(ID_LOGS, getString(R.string.DebugMenuEnableLogs)).setChecked(BuildVars.LOGS_ENABLED));
+        if (org.telegram.messenger.BuildConfig.DEBUG_VERSION) items.add(UItem.asCheck(ID_LOGS, getString(R.string.DebugMenuEnableLogs)).setChecked(BuildVars.LOGS_ENABLED));
         if (BuildVars.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asButton(ID_CHECK_APP_UPDATE, getString(R.string.DebugMenuCheckAppUpdate)));
         }
@@ -175,7 +175,7 @@ public class DebugSettingsActivity extends UniversalFragment {
             items.add(UItem.asButton(ID_SHARE_DEVICE_INFO, "Share device info"));
             items.add(UItem.asButton(ID_PERFORMANCE_CLASS, "Force performance class"));
         }
-        items.add(UItem.asButton(ID_MEMORY_DUMP, "Make Memory Dump"));
+        if (org.telegram.messenger.BuildConfig.DEBUG_VERSION) items.add(UItem.asButton(ID_MEMORY_DUMP, "Make Memory Dump"));
         if (BuildVars.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asCheck(ID_FLOATING_DEBUG, getString(R.string.FloatingDebugEnable)).setChecked(SharedConfig.isFloatingDebugActive));
         }
@@ -258,9 +258,7 @@ public class DebugSettingsActivity extends UniversalFragment {
                 getMessagesController().forceResetDialogs();
                 break;
             case ID_LOGS: {
-                BuildVars.LOGS_ENABLED = !BuildVars.LOGS_ENABLED;
-                SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
-                sharedPreferences.edit().putBoolean("logsEnabled", BuildVars.LOGS_ENABLED).commit();
+                com.exteragram.messenger.ExteraConfig.toggleLogging();
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("app start time = " + ApplicationLoader.startTime);
                     try {

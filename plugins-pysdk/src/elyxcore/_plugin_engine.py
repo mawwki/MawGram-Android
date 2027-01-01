@@ -1122,7 +1122,7 @@ fragment.startActivityForResult(android.content.Intent.createChooser(shareIntent
 
             items.add(index, item)
             index += 1
-            return item_id if not without_id else random.randint(600, 1000)
+            return item_id if not without_id else -index
 
         from org.telegram.messenger import R
         return {

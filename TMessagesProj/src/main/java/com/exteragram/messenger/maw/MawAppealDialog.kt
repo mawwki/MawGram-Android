@@ -16,6 +16,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.telegram.messenger.AndroidUtilities
@@ -198,7 +199,11 @@ class MawAppealDialog(
             ).apply { topMargin = dp(10f) }
         )
 
-        dialog.setContentView(root)
+        // A scroll container lets the window resize for the IME on older Android too.
+        dialog.setContentView(ScrollView(activity).apply {
+            isScrollContainer = true
+            addView(root)
+        })
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(true)
         dialog.window?.apply {
@@ -207,10 +212,7 @@ class MawAppealDialog(
             setGravity(Gravity.BOTTOM)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             attributes = attributes.apply { dimAmount = 0.62f }
-            setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-            )
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
 
         submitButton.setOnClickListener {

@@ -207,7 +207,7 @@ public final class RefreshRateController {
 
     private void logDecision(String direction, float fps) {
         if (!BuildConfig.DEBUG) return;
-        Log.d(TAG, String.format(Locale.US,
+        if (BuildConfig.DEBUG_VERSION) Log.d(TAG, String.format(Locale.US,
                 "%s switch, avgFps=%.2f, preferModeId=%d",
                 direction, fps, currentPreferredModeId));
     }
@@ -252,7 +252,7 @@ public final class RefreshRateController {
         modeMax = bestMax;
 
         if (BuildConfig.DEBUG) {
-            Log.d(TAG, "mode60=" + modeToString(mode60)
+            if (BuildConfig.DEBUG_VERSION) Log.d(TAG, "mode60=" + modeToString(mode60)
                     + ", modeMax=" + modeToString(modeMax));
         }
 

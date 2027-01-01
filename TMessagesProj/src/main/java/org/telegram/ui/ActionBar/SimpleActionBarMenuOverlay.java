@@ -28,6 +28,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 
+import com.exteragram.messenger.maw.MawGlass;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.Utilities;
@@ -80,7 +82,9 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         @Override
         public int getBackgroundColor() {
             final BlurredBackgroundColorProvider base = base();
-            final int menuColor = base != null ? base.getBackgroundColor() : 0;
+            final int menuColor = MawGlass.enabled() && bar != null
+                    ? MawGlass.glassPanelColor(MawGlass.isDarkTheme(bar.getMenuResourcesProvider()))
+                    : base != null ? base.getBackgroundColor() : 0;
             if (glassColorsFactor >= 1f || bar == null) {
                 return menuColor;
             }
@@ -704,6 +708,12 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             reserveGlass();
             glass.setAlpha((int) (255 * glassAlpha));
             glass.draw(canvas);
+        } else if (MawGlass.enabled()) {
+            MawGlass.paintGlassBackdrop(canvas, this, clipPath, glassAlpha);
+            final boolean dark = MawGlass.isDarkTheme(bar.getMenuResourcesProvider());
+            fallbackPaint.setColor(Theme.multAlpha(MawGlass.glassPanelColor(dark), glassAlpha));
+            canvas.drawPath(clipPath, fallbackPaint);
+            MawGlass.paintGlassRim(canvas, clipPath, bulgedRect, glassAlpha, dark);
         } else {
             fallbackPaint.setColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, bar.getMenuResourcesProvider()));
             fallbackPaint.setAlpha((int) (fallbackPaint.getAlpha() * glassAlpha));

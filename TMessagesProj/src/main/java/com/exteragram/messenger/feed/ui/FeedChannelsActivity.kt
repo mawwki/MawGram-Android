@@ -73,8 +73,8 @@ class FeedChannelsActivity : BasePreferencesActivity(), NotificationCenter.Notif
     override fun getTitle(): String = getString(R.string.FeedSettings)
 
     override fun onFragmentCreate(): Boolean {
-        notificationCenter.addObserver(this, NotificationCenter.feedNeedReload)
-        notificationCenter.addObserver(this, NotificationCenter.dialogDeleted)
+        notificationCenter.addWeakObserver(this, NotificationCenter.feedNeedReload)
+        notificationCenter.addWeakObserver(this, NotificationCenter.dialogDeleted)
         return super.onFragmentCreate()
     }
 

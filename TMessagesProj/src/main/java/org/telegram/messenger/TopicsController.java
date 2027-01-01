@@ -492,7 +492,7 @@ public class TopicsController extends BaseController {
 
 
                 } catch (Exception e) {
-                    e.printStackTrace();
+                    PrivateLog.e(e);
                 }
                 ArrayList<TLRPC.TL_forumTopic> finalTopicsToUpdate = topicsToUpdate;
                 getMessagesStorage().loadGroupedMessagesForTopics(dialogId, finalTopicsToUpdate);

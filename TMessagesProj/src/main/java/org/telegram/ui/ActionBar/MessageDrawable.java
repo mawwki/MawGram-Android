@@ -18,6 +18,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.NinePatchDrawable;
+import android.view.View;
 
 import androidx.core.graphics.ColorUtils;
 
@@ -131,7 +132,7 @@ public class MessageDrawable extends Drawable {
     private boolean renderingBackgroundCache;
 
     /** Light/dark of the surface this bubble is drawn on (a chat may carry a theme of its own). */
-    private boolean isDarkForVolume() {
+    private boolean isDarkSurface() {
         if (currentType == TYPE_PREVIEW) {
             return Theme.isCurrentThemeDark();
         }
@@ -143,6 +144,10 @@ public class MessageDrawable extends Drawable {
 
     private boolean isCompact() {
         return Theme.isCompactMode(resourcesProvider) && currentType != TYPE_PREVIEW && overrideColor == null;
+    }
+
+    private boolean usesGlassBubble() {
+        return overrideColor == null && MawGlass.enabled() && !isCompact();
     }
 
     private int getCompactOutColor() {
@@ -234,6 +239,12 @@ public class MessageDrawable extends Drawable {
             gradientColor1 = 0;
             gradientColor2 = 0;
             gradientColor3 = 0;
+            animatedGradient = false;
+        } else if (usesGlassBubble()) {
+            // A dialog theme may supply an opaque, animated outgoing gradient. Both directions
+            // use the same material, with the day/night palette belonging to this dialog.
+            color = MawGlass.glassBubbleColor(isDarkSurface(), isOut, isSelected);
+            gradientColor1 = gradientColor2 = gradientColor3 = 0;
             animatedGradient = false;
         } else if (isOut) {
             color = getColor(isSelected ? Theme.key_chat_outBubbleSelected : Theme.key_chat_outBubble);
@@ -398,6 +409,8 @@ public class MessageDrawable extends Drawable {
             color = overrideColor;
         } else if (isOut && isCompact()) {
             color = getCompactOutColor();
+        } else if (usesGlassBubble()) {
+            color = MawGlass.glassBubbleColor(isDarkSurface(), isOut, isSelected);
         } else if (isSelected) {
             color = getColor(isOut ? Theme.key_chat_outBubbleSelected : Theme.key_chat_inBubbleSelected);
         } else {
@@ -444,23 +457,7 @@ public class MessageDrawable extends Drawable {
                 Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 shadowPaint.setColor(color);
                 setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
-                if (MawGlass.enabled()) {
-                    // Lower lip of a raised glass bubble: a darker copy of the shape shifted down, under the fill.
-                    // A transparent pass first so the bubble path is generated for this bitmap size.
-                    Paint pathProbe = new Paint();
-                    pathProbe.setColor(0);
-                    draw(canvas, pathProbe);
-                    final Path lipPath = pathDrawCacheParams != null ? pathDrawCacheParams.path : path;
-                    MawGlass.paintBubbleLip(canvas, lipPath, AndroidUtilities.dpf2(1.5f), color, isDarkForVolume());
-                }
                 draw(canvas, shadowPaint);
-                if (MawGlass.enabled()) {
-                    // Raised glass bubble: glossy top, shaded bottom, specular top edge and dark inner bottom edge,
-                    // baked into the nine-patch. The stretched middle row stays flat, so the shading keeps its height
-                    // on tall bubbles.
-                    final Path bubblePath = pathDrawCacheParams != null ? pathDrawCacheParams.path : path;
-                    MawGlass.paintVolumeShading(canvas, bubblePath, 0, 0, bitmap.getWidth(), bitmap.getHeight(), isDarkForVolume(), 1f);
-                }
 
                 backgroundDrawable[idx2][idx] = new NinePatchDrawable(bitmap, getByteBuffer(bitmap.getWidth() / 2 - 1, bitmap.getWidth() / 2 + 1, bitmap.getHeight() / 2 - 1, bitmap.getHeight() / 2 + 1, color).array(), new Rect(), null);
                 setBounds(backupRect);
@@ -589,14 +586,21 @@ public class MessageDrawable extends Drawable {
     }
 
     public void drawCached(Canvas canvas, PathDrawParams patchDrawCacheParams, Paint paintToUse) {
+        drawCached(canvas, patchDrawCacheParams, paintToUse, null, 0f);
+    }
+
+    private void drawCached(Canvas canvas, PathDrawParams patchDrawCacheParams, Paint paintToUse, View anchor, float selection) {
         this.pathDrawCacheParams = patchDrawCacheParams;
         if (crossfadeFromDrawable != null) {
             crossfadeFromDrawable.pathDrawCacheParams = patchDrawCacheParams;
         }
-        draw(canvas, paintToUse);
-        this.pathDrawCacheParams = null;
-        if (crossfadeFromDrawable != null) {
-            crossfadeFromDrawable.pathDrawCacheParams = null;
+        try {
+            draw(canvas, paintToUse, anchor, selection);
+        } finally {
+            this.pathDrawCacheParams = null;
+            if (crossfadeFromDrawable != null) {
+                crossfadeFromDrawable.pathDrawCacheParams = null;
+            }
         }
     }
 
@@ -615,6 +619,20 @@ public class MessageDrawable extends Drawable {
 
     public void drawCached(Canvas canvas, PathDrawParams patchDrawCacheParams, boolean forceRemoveMessageTail) {
         drawCached(canvas, patchDrawCacheParams, null, forceRemoveMessageTail);
+    }
+
+    /** The anchor is only valid for this draw. Theme drawables are shared by many cells. */
+    public void drawCached(Canvas canvas, PathDrawParams cache, boolean removeTail, View anchor) {
+        drawCached(canvas, cache, removeTail, anchor, 0f);
+    }
+
+    public void drawCached(Canvas canvas, PathDrawParams cache, boolean removeTail, View anchor, float selection) {
+        forceRemoveMessageTail = removeTail;
+        try {
+            drawCached(canvas, cache, null, anchor, selection);
+        } finally {
+            forceRemoveMessageTail = false;
+        }
     }
 
     public void draw(Canvas canvas, boolean forceRemoveMessageTail) {
@@ -639,11 +657,20 @@ public class MessageDrawable extends Drawable {
     }
 
     public void draw(Canvas canvas, Paint paintToUse) {
+        draw(canvas, paintToUse, null, 0f);
+    }
+
+    private void draw(Canvas canvas, Paint paintToUse, View anchor, float selection) {
         if (!isOut && isCompact() && !renderingBackgroundCache) {
             return;
         }
         Rect bounds = getBounds();
-        if (!shouldRemoveMessageTail() && paintToUse == null && paint.getStyle() == Paint.Style.FILL && gradientShader == null && overrideRoundRadius == 0 && overrideRounding <= 0) {
+        final boolean glass = paintToUse == null && paint.getStyle() == Paint.Style.FILL && usesGlassBubble();
+        if (glass && gradientShader != null) {
+            gradientShader = null;
+            paint.setShader(null);
+        }
+        if (!glass && !shouldRemoveMessageTail() && paintToUse == null && paint.getStyle() == Paint.Style.FILL && gradientShader == null && overrideRoundRadius == 0 && overrideRounding <= 0) {
             Drawable background = getBackgroundDrawable();
             if (background != null) {
                 background.setBounds(bounds);
@@ -692,7 +719,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad, smallRad, shouldRemoveMessageTail());
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad, smallRad, shouldRemoveMessageTail(), this);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -702,22 +729,40 @@ public class MessageDrawable extends Drawable {
         }
 
         if (paintToUse == null && gradientShader == null) {
-            if (overrideColor != null) {
+            if (glass) {
+                // Selection changes the tint of a single sample, including during highlight animations.
+                final boolean dark = isDarkSurface();
+                int color = MawGlass.glassBubbleColor(dark, isOut, isSelected);
+                if (selection > 0f) {
+                    color = ColorUtils.blendARGB(color, MawGlass.glassBubbleColor(dark, isOut, true), Math.min(1f, selection));
+                }
+                colorAlpha = Color.alpha(color);
+                paint.setColor(color);
+            } else if (overrideColor != null) {
                 colorAlpha = Color.alpha(overrideColor);
                 paint.setColor(overrideColor);
             }
             int wasAlpha = paint.getAlpha();
             paint.setAlpha(colorAlpha * alpha / 255);
-            final boolean mawBubbleVolume = MawGlass.enabled() && MawGlass.volumeShadingApplies(paint.getColor(), isDarkForVolume());
-            if (mawBubbleVolume) {
-                // Lower lip under the fill: the physical thickness of the raised bubble
-                MawGlass.paintBubbleLip(canvas, path, AndroidUtilities.dpf2(1.5f), paint.getColor(), isDarkForVolume());
+            if (glass && anchor != null) {
+                // Body corners follow generatePath, including grouped neighbours.
+                final float radius = Math.min(rad, (bounds.height() - padding) / 2f);
+                final float lowerOuter = botButtonsBottom ? nearRad : radius;
+                rect.set(bounds.left + (isOut || currentType == TYPE_MEDIA ? padding : dp(8)),
+                        bounds.top + padding,
+                        bounds.right - (!isOut || currentType == TYPE_MEDIA ? padding : dp(8)),
+                        bounds.bottom - padding);
+                MawGlass.paintBubbleBackdrop(canvas, anchor, path, rect,
+                        isOut ? radius : isTopNear ? nearRad : radius,
+                        isOut ? isTopNear ? nearRad : radius : radius,
+                        isOut ? isBottomNear ? nearRad : radius : lowerOuter,
+                        isOut ? lowerOuter : isBottomNear || botButtonsBottom ? nearRad : radius,
+                        alpha / 255f, isDarkSurface());
             }
             canvas.drawPath(path, paint);
-            if (mawBubbleVolume) {
-                // The bubble's own translucency is what the gloss sits on, so the shading keeps full strength
-                final float depthStrength = alpha / 255f;
-                MawGlass.paintVolumeShading(canvas, path, bounds.left, bounds.top, bounds.right, bounds.bottom, isDarkForVolume(), depthStrength);
+            if (glass) {
+                rect.set(bounds);
+                MawGlass.paintGlassRim(canvas, path, rect, alpha / 255f, isDarkSurface());
             }
             paint.setAlpha(wasAlpha);
         } else {
@@ -766,7 +811,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad, smallRad, shouldRemoveMessageTail());
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad, smallRad, shouldRemoveMessageTail(), this);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -938,7 +983,7 @@ public class MessageDrawable extends Drawable {
                 selectedPaint.setAlpha((int) (Color.alpha(getColor(Theme.key_chat_outBubbleGradientSelectedOverlay)) * (alpha / 255.0f)));
             }
         }
-        if (gradientShader == null) {
+        if (gradientShader == null && !usesGlassBubble()) {
             Drawable background = getBackgroundDrawable();
             if (background.getAlpha() != alpha) {
                 background.setAlpha(alpha);
@@ -990,6 +1035,17 @@ public class MessageDrawable extends Drawable {
         int lastNearRad;
         int lastSmallRad;
         boolean lastRemoveMessageTail;
+
+        private int lastShape;
+
+        private boolean invalidatePath(Rect bounds, boolean bottom, boolean top, int rad, int nearRad, int smallRad, boolean removeTail, MessageDrawable bubble) {
+            // A recycled cell can retain its dimensions and change direction or neighbours.
+            int shape = (bubble.currentType << 4) | (bubble.isOut ? 8 : 0) | (bubble.botButtonsBottom ? 4 : 0)
+                    | (bubble.isTopNear ? 2 : 0) | (bubble.isBottomNear ? 1 : 0);
+            boolean changed = lastShape != shape;
+            lastShape = shape;
+            return invalidatePath(bounds, bottom, top, rad, nearRad, smallRad, removeTail) || changed;
+        }
 
         public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop, int rad, int nearRad, int smallRad, boolean removeMessageTail) {
             boolean invalidate = lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || lastRad != rad || lastNearRad != nearRad || lastSmallRad != smallRad || lastRemoveMessageTail != removeMessageTail || !drawFullTop || !drawFullBottom;

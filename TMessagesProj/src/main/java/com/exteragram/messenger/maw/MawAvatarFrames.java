@@ -17,28 +17,24 @@ import java.util.ArrayList;
  */
 public final class MawAvatarFrames implements Choreographer.FrameCallback {
     private static final MawAvatarFrames CLOCK = new MawAvatarFrames();
-    private static final long MIN_INTERVAL_NS = 16_000_000L;
     private final ArrayList<View> pending = new ArrayList<>(24);
     private final ArrayList<WeakReference<View>> paused = new ArrayList<>();
     private final Rect visible = new Rect();
     private boolean posted;
     private boolean background;
-    private long lastFrame;
     private volatile float angle;
 
     private MawAvatarFrames() {}
 
     public static float angle() {
-        if (Looper.myLooper() == Looper.getMainLooper() && !CLOCK.background && !CLOCK.posted
-                && (CLOCK.lastFrame == 0 || System.nanoTime() - CLOCK.lastFrame > 48_000_000L)) {
-            CLOCK.sampleAngle(System.nanoTime());
+        if (Looper.myLooper() == Looper.getMainLooper() && !CLOCK.background) {
+            CLOCK.sampleAngle(MawFrameClock.nowNanos());
         }
         return CLOCK.angle;
     }
 
     private void sampleAngle(long frameTimeNanos) {
-        lastFrame = frameTimeNanos;
-        angle = (SystemClock.uptimeMillis() % 12000L) / 12000f * 360f;
+        angle = (frameTimeNanos % 12_000_000_000L) / 12_000_000_000f * 360f;
     }
 
     private boolean visible(View owner) {
@@ -94,20 +90,16 @@ public final class MawAvatarFrames implements Choreographer.FrameCallback {
         if (posted) Choreographer.getInstance().removeFrameCallback(this);
         posted = false;
         pending.clear();
-        lastFrame = 0;
     }
 
     @Override public void doFrame(long frameTimeNanos) {
+        MawFrameClock.beginFrame(frameTimeNanos);
         if (background || !MawGlass.avatarRotate() || MawGlass.avatarShape() == 0) {
             // Redraw once on disable so a retained display list does not freeze mid-turn.
             if (!background) {
                 for (int i = 0; i < pending.size(); i++) pending.get(i).invalidate();
             }
             cancel();
-            return;
-        }
-        if (frameTimeNanos - lastFrame < MIN_INTERVAL_NS) {
-            Choreographer.getInstance().postFrameCallback(this);
             return;
         }
         sampleAngle(frameTimeNanos);

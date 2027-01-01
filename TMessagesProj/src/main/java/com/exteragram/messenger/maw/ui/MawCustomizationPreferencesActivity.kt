@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
@@ -28,13 +27,15 @@ import org.telegram.ui.Components.LayoutHelper
 
 /** Separate "Custom" tab: backdrop figures, gradient colours and angle. */
 class MawCustomizationPreferencesActivity : BaseFragment() {
+    private val valueBindings = ArrayList<Pair<TextView, () -> String>>()
 
     override fun createView(context: Context): View {
+        valueBindings.clear()
         val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
-        actionBar.setTitle("Кастомайз")
+        actionBar.setTitle(org.telegram.messenger.LocaleController.getString(R.string.MawCustomize))
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
         actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
@@ -46,7 +47,7 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
         })
 
         val glassRoot = MawGlassRootFrame(context)
-        val scroll = ScrollView(context).apply {
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -146,41 +147,23 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
         return glassRoot
     }
 
+    override fun onFragmentDestroy() {
+        valueBindings.clear()
+        super.onFragmentDestroy()
+    }
+
     private fun refresh() {
         MawGlass.refreshFastCache()
         MawGlass.invalidateCache()
         MawGlass.notifyStyleChanged()
+        valueBindings.forEach { (label, value) -> label.text = value() }
     }
 
     private fun showColorDialog(context: Context, key: String, current: Int) {
-        val edit = EditText(context).apply {
-            setText(String.format("#%06X", 0xFFFFFF and current))
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            setHintTextColor(Theme.getColor(Theme.key_dialogTextHint))
-            hint = "#RRGGBB"
+        MawColorPickerDialog.show(this, context, org.telegram.messenger.LocaleController.getString(R.string.MawGradientPicker), current) { hex ->
+            MawConfig.setString(key, hex)
+            refresh()
         }
-        val wrap = LinearLayout(context).apply {
-            setPadding(dp(20f), dp(8f), dp(20f), 0)
-            addView(edit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        }
-        AlertDialog.Builder(context)
-            .setTitle("Цвет градиента")
-            .setView(wrap)
-            .setPositiveButton("Применить") { _, _ ->
-                val raw = edit.text?.toString()?.trim().orEmpty()
-                val hex = if (raw.startsWith("#")) raw else "#$raw"
-                try {
-                    Color.parseColor(hex)
-                    MawConfig.setString(key, hex.uppercase())
-                    refresh()
-                } catch (_: IllegalArgumentException) {
-                    Toast.makeText(context, "Нужен формат #RRGGBB", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
     }
 
     private fun showPresetDialog(context: Context) {
@@ -249,7 +232,9 @@ class MawCustomizationPreferencesActivity : BaseFragment() {
 
     private fun addActionRow(parent: LinearLayout, title: String, key: String, value: () -> String, onClick: () -> Unit) {
         addRow(parent, title, value(), onClick)
-        MawSetupLinks.bind(parent.getChildAt(parent.childCount - 1), "customize/$key")
+        val row = parent.getChildAt(parent.childCount - 1) as LinearLayout
+        valueBindings.add((row.getChildAt(row.childCount - 1) as TextView) to value)
+        MawSetupLinks.bind(row, "customize/$key")
     }
 
     private fun addRow(parent: LinearLayout, title: String, value: String, onClick: (() -> Unit)?) {

@@ -311,8 +311,8 @@ class PluginCatalogActivity(private val repositoryId: Long) : BasePreferencesAct
     }
 
     override fun onFragmentCreate(): Boolean {
-        notificationCenter.addObserver(this, NotificationCenter.pluginCatalogUpdated)
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginsUpdated)
+        notificationCenter.addWeakObserver(this, NotificationCenter.pluginCatalogUpdated)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginsUpdated)
         reloadCatalog()
         controller.loadRepositories { repositories ->
             repository = repositories.firstOrNull { it.repositoryId == repositoryId }

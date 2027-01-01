@@ -834,7 +834,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
 
             } catch (SQLiteException e) {
-                e.printStackTrace();
+                PrivateLog.e(e);
             }
             if (needRequest) {
                 final TLMethod<TLRPC.messages_Messages> request;
@@ -1022,7 +1022,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            PrivateLog.e(e);
         }
         return stickerSet;
     }
@@ -21734,7 +21734,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 cursor.dispose();
             } catch (SQLiteException e) {
-                e.printStackTrace();
+                PrivateLog.e(e);
             }
             int newUnreadCount = 0;
             for (int i = 0; i < unreadReactions.size(); i++) {
@@ -21773,7 +21773,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         state.dispose();
                     }
                 } catch (SQLiteException e) {
-                    e.printStackTrace();
+                    PrivateLog.e(e);
                 }
             }
             if (isReactions) {

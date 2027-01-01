@@ -84,7 +84,7 @@ class MawCallGlassOverlayView(context: Context) : View(context) {
         // Without the window visibility check this repainted 30 times a second for as long as the animation
         // setting was on - including while the app sat in the background during a call
         if (MawMotion.enabled() && windowVisibility == View.VISIBLE && isShown && alpha > 0f) {
-            postInvalidateDelayed(33L)
+            com.exteragram.messenger.maw.MawFrameClock.request(this)
         }
     }
 }

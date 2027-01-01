@@ -96,7 +96,7 @@ public final class EncryptedFileDataSource extends BaseDataSource {
         try {
             fileInputStream.read(buffer, offset, length);
         } catch (IOException e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         }
         bytesRemaining -= length;
         bytesTransferred(length);
@@ -114,7 +114,7 @@ public final class EncryptedFileDataSource extends BaseDataSource {
         try {
             fileInputStream.close();
         } catch (IOException e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         }
         if (opened) {
             opened = false;

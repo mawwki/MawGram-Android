@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
@@ -270,7 +271,7 @@ public class ShapeDetector {
         final int A = a;
         final Shape shape = constructShape(bestShape, initialPoints);
         if (BuildVars.LOGS_ENABLED) {
-            Log.i("shapedetector", "took " + (System.currentTimeMillis() - start) + "ms to " + (shape != null ? "" : "not ") + "detect a shape" + (shape != null ? " (template#" + A + " shape#" + bestShape + ")" : ""));
+            if (BuildConfig.DEBUG_VERSION) Log.i("shapedetector", "took " + (System.currentTimeMillis() - start) + "ms to " + (shape != null ? "" : "not ") + "detect a shape" + (shape != null ? " (template#" + A + " shape#" + bestShape + ")" : ""));
         }
         AndroidUtilities.runOnUIThread(() -> {
             if (detectGeneration != generation.get()) {
@@ -561,7 +562,7 @@ public class ShapeDetector {
                         sb.append("],\n\t\t\"freq\": ").append(Math.round(template.score / (float) templatesUsageScore * 100 * 100f) / 100f).append("\n\t}");
                     }
                     sb.append("\n]");
-                    Log.i("shapedetector", sb.toString());
+                    if (BuildConfig.DEBUG_VERSION) Log.i("shapedetector", sb.toString());
                 } else {
                     Template template = new Template();
                     template.shapeType = which - 1;

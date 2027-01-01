@@ -2605,6 +2605,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             child.setEnabled(false);
             child.setAccessibilityDelegate(null);
         }
+        if (hasSections()) ThemeBind.updateSectionBackground(child);
         super.onChildAttachedToWindow(child);
     }
 
@@ -2813,7 +2814,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     @Override
     public boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        if (sectionsItemDecoration != null && child != draggingChild) {
+        if (child != draggingChild && (sectionsItemDecoration != null ||
+                bitmapSectionsItemDecoration != null && usesGlassSections())) {
             canvas.save();
             clipChild(canvas, child);
             boolean r = super.drawChild(canvas, child, drawingTime);
@@ -3506,9 +3508,25 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     public void setUseThemeSections(boolean enabled) {
         if (useThemeSections != enabled) {
             useThemeSections = enabled;
+            updateSectionBindings();
             invalidate();
         }
     }
+
+    private void updateSectionBindings() {
+        for (int i = 0; i < getChildCount(); i++) {
+            ThemeBind.updateSectionBackground(getChildAt(i));
+        }
+    }
+
+    boolean usesGlassSections() {
+        return !useThemeSections && MawGlass.enabled();
+    }
+
+    public boolean isGlassSectionItem(View child) {
+        return usesGlassSections() && isVisualSectionItem(child);
+    }
+
     private SectionsDrawingMode bitmapSectionsDrawingMode = SectionsDrawingMode.OPTIMIZED_BACKGROUND;
     private int bitmapSectionsBackgroundColorKey = Theme.key_windowBackgroundGray;
 
@@ -3563,6 +3581,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             removeItemDecoration(bitmapSectionsItemDecoration);
             bitmapSectionsItemDecoration = null;
         }
+        updateSectionBindings();
     }
 
     public void setLegacySections(boolean legacySections) {
@@ -3644,6 +3663,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             sectionsItemDecoration = new ListSectionsDecoration(this, isSectionView, sectionPadding, sectionTopPadding);
             addItemDecoration(sectionsItemDecoration);
         }
+        updateSectionBindings();
     }
 
     public void setSections() {
@@ -4164,8 +4184,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private final static Path sectionBackgroundPath = new Path();
     private final static float[] radii = new float[8];
     public static void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha, Theme.ResourcesProvider resourcesProvider) {
-        if (MawGlass.unifiedBackground()) {
-            // Frosted glass section cards over the unified backdrop (light theme: translucent, dark: denser)
+        if (resourcesProvider == null && MawGlass.enabled()) {
             MawGlass.paintGlassSectionCard(canvas, rect, topRadius, bottomRadius, alpha);
             return;
         }
@@ -4188,10 +4207,12 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         }
     }
     public void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha) {
-        if (useThemeSections) {
-            drawThemeSection(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
+        if (usesGlassSections()) {
+            // A profile provider supplies the peer's tint. The list owns the material and its window coordinates.
+            MawGlass.paintGlassSectionCard(canvas, this, rect, topRadius, bottomRadius, alpha,
+                    resourcesProvider == null ? 0 : getSectionColorForDecoration());
         } else {
-            drawBackgroundRect(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
+            drawThemeSection(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
         }
     }
 
@@ -4202,7 +4223,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     private void clipChild(Canvas canvas, View child) {
-        if (bitmapSectionsItemDecoration != null || child == null || !shouldClipChildToSection(child) || !sectionsItemDecoration.isSectionItem.run(child) || !isVisualSectionItem(child))
+        if (child == null || !shouldClipChildToSection(child) || !isVisualSectionItem(child))
             return;
 
         boolean prev, next;

@@ -1,5 +1,7 @@
 package org.telegram.ui.Components.Paint;
 
+import org.telegram.messenger.BuildConfig;
+
 import android.graphics.RectF;
 import android.opengl.GLES20;
 import android.opengl.GLUtils;
@@ -10,7 +12,7 @@ public class Utils {
     public static void HasGLError() {
         int error = GLES20.glGetError();
         if (error != 0) {
-            Log.d("Paint", GLUtils.getEGLErrorString(error));
+            if (BuildConfig.DEBUG_VERSION) Log.d("Paint", GLUtils.getEGLErrorString(error));
         }
     }
 

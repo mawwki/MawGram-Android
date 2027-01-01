@@ -20,7 +20,6 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Build;
 import android.os.Bundle;
@@ -88,6 +87,7 @@ import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundPro
 import org.telegram.utils.glass.GlassEngine;
 import org.telegram.utils.glass.GlassSettings;
 import org.telegram.utils.glass.source.GlassSourceColor;
+import org.telegram.utils.glass.source.GlassSource;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.Components.chat.ViewPositionWatcher;
 import org.telegram.ui.Components.glass.GlassTabView;
@@ -180,6 +180,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private void initBlurSources() {
         iBlur3SourceColor = new GlassSourceColor();
+        tabsBackdrop = new MawGlassSource(() -> contentView, iBlur3SourceColor);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             iBlur3SourceTabGlass = createTabSource(false);
@@ -206,8 +207,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         Bulletin.addDelegate(contentView, delegate);
     }
 
-    private final Rect tabsWallpaperBounds = new Rect();
-
     private boolean hasVisiblePage(int index) {
         final BaseFragment fragment = fragmentsArr.valueAt(index).fragment;
         return viewPager != null && viewPager.getPositionVisibility(fragmentsArr.keyAt(index)) > 0
@@ -216,20 +215,19 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 && fragmentPosition.right > 0 && fragmentPosition.left < contentView.getWidth();
     }
 
-    /** In unified mode the wallpaper is the only source. Other modes use the visible page bounds. */
+    /** Use the visible page's live capture above the wallpaper, including in unified mode. */
     @RequiresApi(api = Build.VERSION_CODES.S)
     private GlassSourceRenderNode createTabSource(boolean frosted) {
-        final GlassSourceRenderNode source = new GlassSourceRenderNode(iBlur3SourceColor);
+        final GlassSourceRenderNode source = new GlassSourceRenderNode(tabsBackdrop);
         source.setupRenderer(new RenderNodeWithHash.Renderer() {
             @Override
             public void renderNodeCalculateHash(IBlur3Hash hash) {
                 hash.add(getEstBackgroundColor());
                 hash.add(SharedConfig.chatBlurEnabled());
-                hash.add(MawGlass.unifiedBackground());
-                if (MawGlass.unifiedBackground()) {
+                hash.add(MawGlass.enabled());
+                if (MawGlass.enabled()) {
                     hash.add(MawGlass.styleVersion());
                     hash.add(MawGlass.wallpaperGeneration());
-                    return;
                 }
 
                 for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
@@ -256,12 +254,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 final int width = fragmentView.getMeasuredWidth();
                 final int height = fragmentView.getMeasuredHeight();
 
-                canvas.drawColor(getEstBackgroundColor());
-                if (MawGlass.unifiedBackground()) {
-                    tabsWallpaperBounds.set(0, 0, width, height);
-                    MawGlass.paintWallpaperSlice(canvas, contentView, tabsWallpaperBounds, true);
-                    return;
-                }
+                boolean needsWallpaper = MawGlass.unifiedBackground();
+                if (!MawGlass.enabled()) canvas.drawColor(getEstBackgroundColor());
 
                 for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
                     final FragmentState state = fragmentsArr.valueAt(a);
@@ -272,6 +266,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                         TabFragmentDelegate delegate = (TabFragmentDelegate) fragment;
                         final GlassSourceRenderNode pageSource = frosted ? delegate.getFrostedGlassSource() : delegate.getGlassSource();
                         if (pageSource != null) {
+                            // A full-screen capture already includes the window texture behind its content.
+                            if (needsWallpaper) {
+                                if (!(pageSource.underSource instanceof MawGlassSource)
+                                        || !fragmentPosition.contains(0, 0, width, height)) {
+                                    tabsBackdrop.draw(canvas, 0, 0, width, height);
+                                }
+                                needsWallpaper = false;
+                            }
                             canvas.save();
                             canvas.clipRect(fragmentPosition);
                             canvas.translate(fragmentPosition.left, fragmentPosition.top);
@@ -280,6 +282,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                         }
                     }
                 }
+                if (needsWallpaper) tabsBackdrop.draw(canvas, 0, 0, width, height);
             }
         });
         return source;
@@ -512,7 +515,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         for (int a = 0; a < tabs.length; a++) {
             final int index = a;
             tabs[index].setOnClickListener(v -> {
-                if (viewPager.isManualScrolling() || viewPager.isTouch()) {
+                if (viewPager.isTouch() || (viewPager.isManualScrolling() && !MawMotion.usesMaterialTransitions())) {
                     return;
                 }
 
@@ -522,7 +525,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 }
 
                 int position = indexToPosition(index);
-                if (viewPager.getCurrentPosition() == position) {
+                if (viewPager.getTargetPosition() == position) {
+                    if (viewPager.isPageTransitionRunning()) return;
                     final BaseFragment fragment = getCurrentVisibleFragment();
                     if (fragment instanceof MainTabsActivity.TabFragmentDelegate) {
                         ((MainTabsActivity.TabFragmentDelegate) fragment).onParentScrollToTop();
@@ -531,8 +535,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 }
 
                 MawBassSounds.play(MawBassSounds.Sound.CLICK);
-                selectTab(position, true);
-                viewPager.scrollToPosition(position);
+                if (viewPager.scrollToPosition(position)) {
+                    selectTab(position, true);
+                }
             });
         }
 
@@ -553,7 +558,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         selectTab(viewPager.getCurrentPosition(), false);
 
-        iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        iBlur3SourceColor.setColor(fadeColor());
 
 
         if (viewPositionWatcher != null) {
@@ -562,10 +567,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         viewPositionWatcher = new ViewPositionWatcher(contentView);
 
 
+        final GlassSource fallback = MawGlass.enabled() ? tabsBackdrop : iBlur3SourceColor;
         BlurredBackgroundDrawableViewFactory iBlur3FactoryGlass = new BlurredBackgroundDrawableViewFactory(
-            iBlur3SourceTabGlass != null ? iBlur3SourceTabGlass : iBlur3SourceColor,
-            iBlur3SourceTabFrosted != null ? iBlur3SourceTabFrosted : iBlur3SourceColor,
-            iBlur3SourceColor);
+            iBlur3SourceTabGlass != null ? iBlur3SourceTabGlass : fallback,
+            iBlur3SourceTabFrosted != null ? iBlur3SourceTabFrosted : fallback,
+            fallback);
         iBlur3FactoryGlass.setSourceRootView(viewPositionWatcher, contentView);
         iBlur3FactoryGlass.setLiquidGlassEffectAllowed(true);
 
@@ -885,9 +891,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 dropFragmentAtPosition(getPositionCallsOrSettings());
                 dropCallsFragmentAfterPageScroll = false;
             }
-            if (currentPosition != getPositionProfile()) {
-                dropFragmentAtPosition(getPositionProfile());
-            }
+            // Keep the paused profile, including its header layout and warm wallpaper.
+            // The normal theme/account/memory lifecycle releases hidden views.
         }
 
         final BaseFragment currentFragment = getCurrentVisibleFragment();
@@ -1583,6 +1588,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     /* * */
 
     private @NonNull GlassSourceColor iBlur3SourceColor;
+    private MawGlassSource tabsBackdrop;
     private @Nullable GlassSourceRenderNode iBlur3SourceTabGlass;
     private @Nullable GlassSourceRenderNode iBlur3SourceTabFrosted;
 
@@ -1621,7 +1627,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private void blur3_onFragmentGlassCaptured() {
         if (deferTabBlur()) return;
-        if (!MawGlass.unifiedBackground() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceTabGlass != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceTabGlass != null) {
             iBlur3SourceTabGlass.invalidateRenderer();
             iBlur3SourceTabFrosted.invalidateRenderer();
             blur3_invalidateBlur();
@@ -1639,7 +1645,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         MainTabsUiHelper.setBlurBounds(tabsCapturePosition, contentView, navigationBarHeight + updateLayoutHeight);
         final int bottom = (int) tabsCapturePosition.bottom;
         final int top = (int) tabsCapturePosition.top;
-        final boolean capturePages = !MawGlass.unifiedBackground() && isBottomTabsEnabled() && getActiveTabSource() != null;
+        final boolean capturePages = isBottomTabsEnabled() && getActiveTabSource() != null;
 
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
             final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
@@ -1672,8 +1678,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
     }
 
+    private int fadeColor() {
+        return MawGlass.enabled() ? MawGlass.glassPanelColor(MawGlass.isDarkTheme(resourceProvider)) : getEstBackgroundColor();
+    }
+
     private void blur3_updateFadeColors() {
-        final int color = getEstBackgroundColor();
+        final int color = fadeColor();
         if (iBlur3SourceColor.getColor() == color) return;
         iBlur3SourceColor.setColor(color);
         if (fadeView != null) {

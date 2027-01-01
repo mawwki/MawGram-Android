@@ -1025,7 +1025,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                     viewData.activeZoom = x;
                 }
             } catch (JSONException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
                 return null;
             }
         } else if (graph instanceof TL_stats.TL_statsGraphAsync) {
@@ -1691,7 +1691,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                     try {
                         childData = createChartData(new JSONObject(json), data.graphType, data == languagesData);
                     } catch (JSONException e) {
-                        e.printStackTrace();
+                        org.telegram.messenger.PrivateLog.e(e);
                     }
                 } else if (response instanceof TL_stats.TL_statsGraphError) {
                     Toast.makeText(getContext(), ((TL_stats.TL_statsGraphError) response).error, Toast.LENGTH_LONG).show();
@@ -2388,7 +2388,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                                     activeZoom = x;
                                 }
                             } catch (JSONException e) {
-                                e.printStackTrace();
+                                org.telegram.messenger.PrivateLog.e(e);
                             }
                         }
                         if (response instanceof TL_stats.TL_statsGraphError) {

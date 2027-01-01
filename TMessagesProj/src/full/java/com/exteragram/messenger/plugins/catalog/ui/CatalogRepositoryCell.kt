@@ -110,7 +110,7 @@ class CatalogRepositoryCell(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         badge.attach()
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.emojiLoaded)
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded)
     }
 
     override fun onDetachedFromWindow() {

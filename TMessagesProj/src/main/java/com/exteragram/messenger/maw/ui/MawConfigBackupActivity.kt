@@ -9,7 +9,6 @@ import android.graphics.Color
 import android.util.TypedValue
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.maw.MawBassSounds
@@ -46,7 +45,7 @@ class MawConfigBackupActivity : BaseFragment() {
 
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
-        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
     }
 
     override fun createView(context: Context): View {
@@ -54,7 +53,7 @@ class MawConfigBackupActivity : BaseFragment() {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle("Сохранение конфигов")
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
         // the white divider the container draws under the bar would cut a pale line through the accent header
         actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
@@ -66,7 +65,7 @@ class MawConfigBackupActivity : BaseFragment() {
         })
 
         val rootFrame = MawGlassRootFrame(context)
-        val scroll = ScrollView(context).apply {
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
             setBackgroundColor(Color.TRANSPARENT)
             isVerticalScrollBarEnabled = false

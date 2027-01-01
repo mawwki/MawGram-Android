@@ -1222,6 +1222,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             glassTabView.setText(text);
             glassTabView.setTabAnimation(tabAnimation);
             currentId = id;
+            updateCheckedState(false);
         }
 
         @Override
@@ -2760,7 +2761,11 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
 
         containerView.addView(bottomFadeView, LayoutHelper.createFrameMatchParent());
 
-        BlurredBackgroundDrawable tabsViewBackground = iBlur3FactoryLiquidGlass.create(buttonsRecyclerViewWrapper, BlurredBackgroundProviderImpl.mainTabs(resourcesProvider));
+        // Share the sheet's existing downsampled captures. This material chooses
+        // the stronger frosted source only in MawGram Glass; other styles keep
+        // their original capture and liquid-glass settings.
+        BlurredBackgroundDrawable tabsViewBackground = iBlur3FactoryLiquidGlass.create(buttonsRecyclerViewWrapper, BlurredBackgroundProviderImpl.attachTabs(resourcesProvider));
+        tabsViewBackground.setMaterialFrostedSource(iBlur3SourceGlassFrosted);
         tabsViewBackground.setRadius(dp((BUTTONS_PANEL_HEIGHT_DP - BUTTONS_PANEL_INSET_DP * 2) / 2f));
         tabsViewBackground.setPadding(dp(BUTTONS_PANEL_INSET_DP));
         buttonsRecyclerViewWrapper.setBackground(tabsViewBackground);

@@ -20,7 +20,6 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.exteragram.messenger.maw.MawBassSounds
@@ -52,21 +51,36 @@ import java.net.URL
  * - Bass UI Sounds (volume + 6 per-action toggles with instant preview)
  * - Cats on Composer (all 13 Komaru settings)
  */
-class MawMediaEffectsPreferencesActivity : BaseFragment() {
+class MawMediaEffectsPreferencesActivity(private val section: Int = FUN) : BaseFragment() {
+    companion object {
+        private const val REQ_PICK_VIDEO = 49217
+        const val FUN = 0
+        const val WALLPAPERS = 1
+        const val TYPING = 2
+        @JvmStatic fun sectionForRoute(key: String): Int = when {
+            key.startsWith("maw_video_") || key.startsWith("video-") || key.startsWith("wallpaper-") -> WALLPAPERS
+            key.startsWith("maw_typing_") -> TYPING
+            else -> FUN
+        }
+    }
 
     private var customVideoStatusTv: TextView? = null
 
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
-        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
     }
 
     override fun createView(context: Context): View {
         val barFg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
-        actionBar.setTitle("Смешнявки, обои и звуки")
+        actionBar.setTitle(org.telegram.messenger.LocaleController.getString(when (section) {
+            WALLPAPERS -> R.string.MawVideoWallpapers
+            TYPING -> R.string.MawPrefInputLive
+            else -> R.string.MawEffects
+        }))
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
         // the white divider the container draws under the bar would cut a pale line through the accent header
         actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
@@ -78,7 +92,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         })
 
         val glassRoot = MawGlassRootFrame(context)
-        val scroll = ScrollView(context).apply {
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -89,6 +103,7 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         scroll.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         glassRoot.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
 
+        if (section == WALLPAPERS) {
         // === 1. Live Video Wallpapers (21 MP4 + Custom File + URL + tuning) ===
         val videoCard = createCard(context)
         addHeader(videoCard, "Живые видео-обои (21 MP4 + свои)")
@@ -106,6 +121,8 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         addToggle(videoCard, "Пауза в фоне (экономия батареи)", "maw_video_bg_pause_inactive") {}
         root.addView(videoCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
+        }
+        if (section == TYPING) {
         // === 2. Typing & Erase Animation ===
         val typingCard = createCard(context)
         addHeader(typingCard, "Анимация печати и стирания")
@@ -142,7 +159,8 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
             setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText))
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-            background = GradientDrawable().apply {
+            background = if (MawGlass.enabled()) MawGlassCards.panelDrawable(14f, sampleWallpaper = false)
+            else GradientDrawable().apply {
                 cornerRadius = dpf2(14f)
                 setColor(Theme.getColor(Theme.key_windowBackgroundGray))
             }
@@ -150,6 +168,8 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         typingCard.addView(testBox, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16f, 6f, 16f, 12f))
         root.addView(typingCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
+        }
+        if (section == FUN) {
         // === 3. Bass UI Sounds ===
         val bassCard = createCard(context)
         addHeader(bassCard, "Басовые звуки интерфейса")
@@ -182,6 +202,8 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         addChips(catsCard, "Где показывать", "cats_scope", arrayOf("Везде", "Личные", "Группы/Каналы"))
         root.addView(catsCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
+        }
+
         MawSetupLinks.locate(this, glassRoot)
         fragmentView = glassRoot
         return glassRoot
@@ -198,12 +220,14 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         }
 
         fun makeActionBtn(iconRes: Int, label: String, primary: Boolean, onClick: () -> Unit): LinearLayout {
-            val fg = if (primary) Color.WHITE else Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+            val fg = if (primary && !MawGlass.enabled()) Color.WHITE else Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
             return LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
-                background = GradientDrawable().apply {
+                background = if (MawGlass.enabled()) {
+                    MawGlassCards.panelDrawable(14f, if (primary) accent else 0, sampleWallpaper = false)
+                } else GradientDrawable().apply {
                     cornerRadius = dpf2(14f)
                     if (primary) {
                         setColor(MawGlass.blendColors(accent, if (dark) Color.rgb(36, 30, 48) else accent, 0.20))
@@ -588,11 +612,13 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         fun updateHighlight(sel: Int) {
             for (i in views.indices) {
                 val active = i == sel
-                views[i].background = GradientDrawable().apply {
+                views[i].background = if (MawGlass.enabled()) {
+                    MawGlassCards.panelDrawable(14f, if (active) MawGlass.accentColor() else 0, sampleWallpaper = false)
+                } else GradientDrawable().apply {
                     cornerRadius = dpf2(14f)
                     setColor(if (active) MawGlass.accentColor() else Theme.getColor(Theme.key_windowBackgroundGray))
                 }
-                views[i].setTextColor(if (active) Color.WHITE else Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
+                views[i].setTextColor(if (active && !MawGlass.enabled()) Color.WHITE else Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
             }
         }
         for (i in labels.indices) {
@@ -614,7 +640,5 @@ class MawMediaEffectsPreferencesActivity : BaseFragment() {
         parent.addView(hsv)
     }
 
-    companion object {
-        private const val REQ_PICK_VIDEO = 49217
-    }
+
 }

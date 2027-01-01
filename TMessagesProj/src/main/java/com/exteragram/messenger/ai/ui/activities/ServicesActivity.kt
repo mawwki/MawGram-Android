@@ -69,7 +69,7 @@ class ServicesActivity : BasePreferencesActivity(), NotificationCenter.Notificat
     private var newServiceDrawable: AddButtonDrawable? = null
 
     override fun onFragmentCreate(): Boolean {
-        notificationCenter.addObserver(this, NotificationCenter.servicesUpdated)
+        notificationCenter.addWeakObserver(this, NotificationCenter.servicesUpdated)
         OnDeviceAvailability.refresh(::reloadServices)
         return super.onFragmentCreate()
     }

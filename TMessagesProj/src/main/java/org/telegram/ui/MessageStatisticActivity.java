@@ -765,7 +765,7 @@ public class MessageStatisticActivity extends BaseFragment implements Notificati
                         try {
                             childData = StatisticActivity.createChartData(new JSONObject(json), 1, false);
                         } catch (JSONException e) {
-                            e.printStackTrace();
+                            org.telegram.messenger.PrivateLog.e(e);
                         }
                     } else if (response1 instanceof TL_stats.TL_statsGraphError) {
                         AndroidUtilities.runOnUIThread(() -> {
@@ -896,7 +896,7 @@ public class MessageStatisticActivity extends BaseFragment implements Notificati
                                     try {
                                         childData = StatisticActivity.createChartData(new JSONObject(json), data.graphType, false);
                                     } catch (JSONException e) {
-                                        e.printStackTrace();
+                                        org.telegram.messenger.PrivateLog.e(e);
                                     }
                                 } else if (response instanceof TL_stats.TL_statsGraphError) {
                                     Toast.makeText(getContext(), ((TL_stats.TL_statsGraphError) response).error, Toast.LENGTH_LONG).show();

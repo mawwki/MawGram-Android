@@ -444,7 +444,7 @@ public class Icon3D {
             br.close();
             is.close();
         } catch (IOException e) {
-            e.printStackTrace();
+            org.telegram.messenger.PrivateLog.e(e);
         }
         return sb.toString();
     }

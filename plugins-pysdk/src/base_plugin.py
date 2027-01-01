@@ -11,6 +11,7 @@
 import functools
 import inspect
 import _sdk_version
+from _maw_plugin_policy import private_class, private_lookup, private_member
 
 import traceback
 from abc import ABC, abstractmethod
@@ -849,6 +850,8 @@ class BasePlugin:
 
         unhook = None
         try:
+            if private_member(method_or_constructor):
+                return None
             java_callback_instance = self.__get_java_callback_instance(
                 xposed_hook, priority, before=before, after=after,
                 before_filters=before_filters, after_filters=after_filters
@@ -891,6 +894,8 @@ class BasePlugin:
             raise TypeError("method_name cannot be None")
 
         try:
+            if private_lookup(hook_class, method_name):
+                return None
             java_callback_instance = self.__get_java_callback_instance(
                 xposed_hook, priority, before=before, after=after,
                 before_filters=before_filters, after_filters=after_filters
@@ -928,6 +933,8 @@ class BasePlugin:
             raise TypeError("xposed_hook or before or after cannot be None")
 
         try:
+            if private_class(hook_class):
+                return None
             java_callback_instance = self.__get_java_callback_instance(
                 xposed_hook, priority, before=before, after=after,
                 before_filters=before_filters, after_filters=after_filters
@@ -954,7 +961,7 @@ class BasePlugin:
         missing = [name for name, value in targets.items() if value is None]
         if missing:
             self.log(f"Cannot install a partial {kind} hook: {', '.join(missing)} is None")
-        return bool(missing)
+        return bool(missing) or any(private_member(member) for member in targets.values())
 
     def _install_partial(self, target, callback: Callable, priority: Optional[int],
                          param_types: List[Any], result_type: Any, description: str):

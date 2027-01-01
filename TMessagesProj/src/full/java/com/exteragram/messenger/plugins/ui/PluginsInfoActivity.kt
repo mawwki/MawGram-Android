@@ -80,8 +80,8 @@ class PluginsInfoActivity : BasePreferencesActivity(),
         super.onFragmentCreate()
 
         NotificationCenter.getGlobalInstance().apply {
-            addObserver(this@PluginsInfoActivity, NotificationCenter.pluginsPySdkInfoChanged)
-            addObserver(this@PluginsInfoActivity, NotificationCenter.pluginAnalyzerUpdateChanged)
+            addWeakObserver(this@PluginsInfoActivity, NotificationCenter.pluginsPySdkInfoChanged)
+            addWeakObserver(this@PluginsInfoActivity, NotificationCenter.pluginAnalyzerUpdateChanged)
         }
         PythonPluginsEngine.Updater.notifyWhenChangeStatus = true
         return true

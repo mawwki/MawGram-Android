@@ -1,5 +1,7 @@
 package org.telegram.utils.twidget;
 
+import org.telegram.messenger.BuildConfig;
+
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -174,7 +176,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
         }
         client.nativeId = nativeId;
         if (org.telegram.messenger.BuildVars.LOGS_ENABLED)
-            android.util.Log.d("WidgetEngine", "create " + (SystemClock.uptimeMillis() - start) + " ms"
+            if (BuildConfig.DEBUG_VERSION) android.util.Log.d("WidgetEngine", "create " + (SystemClock.uptimeMillis() - start) + " ms"
                     + (cold ? " (engine started: " + bound + " ms to bind)" : ""));
         long id = nextId.incrementAndGet();
         clients.put(id, client);

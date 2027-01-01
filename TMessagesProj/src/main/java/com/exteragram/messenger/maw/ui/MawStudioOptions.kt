@@ -34,20 +34,17 @@ internal object MawStudioOptions {
         R.string.MawStudioOptical, R.string.MawStudioLiquid, R.string.MawStudioCrystal,
         R.string.MawStudioVelvet, R.string.MawStudioChroma
     )
-    private val colors = arrayOf("", "#7CC6E8", "#C8B9A6", "#9B72CF", "#A6979C", "#57C7A5", "#E88B6A", "#4CC9F0")
-    private val hex = Regex("^#[0-9a-fA-F]{6}$")
+
 
     fun show(host: BaseFragment, context: Context, label: Int) {
         when (label) {
             R.string.MawStudio -> showStyle(host, context)
             R.string.MawStudioSpeed -> showSpeed(host, context)
             R.string.MawStudioAccent -> showAccent(host, context)
-            R.string.MawStudioRate -> {
-                val rates = intArrayOf(15, 24, 30, 45, 60)
-                showChoices(host, context, label, rates.map { it.toString() }, rates.indexOf(MawConfig.intValue(RATE))) {
-                    MawConfig.setInt(RATE, rates[it])
-                }
-            }
+            R.string.MawStudioRate -> host.showDialog(AlertDialog.Builder(context)
+                .setTitle(getString(label))
+                .setMessage(getString(R.string.MawStudioRateAuto))
+                .setPositiveButton(getString(R.string.OK), null).create())
             R.string.MawStudioTheme -> showChoices(host, context, label,
                 intArrayOf(R.string.MawStudioThemeAuto, R.string.MawStudioThemeDark, R.string.MawStudioThemeLight)
                     .map { getString(it) }, MawConfig.intValue(MODE)) { MawConfig.setInt(MODE, it) }
@@ -162,40 +159,13 @@ internal object MawStudioOptions {
     }
 
     private fun showAccent(host: BaseFragment, context: Context) {
-        val current = MawConfig.stringValue(ACCENT)
-        val names = colors.map { it.ifEmpty { getString(R.string.MawStudioAccentAuto) } } +
-            getString(R.string.MawStudioAccentCustom)
-        host.showDialog(AlertDialog.Builder(context).setTitle(getString(R.string.MawStudioAccent))
-            .setItems(names.mapIndexed { i, name -> if (colors.getOrNull(i).equals(current, true)) "✓ $name" else name }.toTypedArray()) { _, i ->
-                if (i == colors.size) {
-                    val input = EditText(context).apply {
-                        setSingleLine()
-                        setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-                        hint = "#7CC6E8"
-                        filters = arrayOf(InputFilter.LengthFilter(7))
-                        setText(current)
-                    }
-                    val layout = body(context).apply { addView(input, LinearLayout.LayoutParams(-1, -2)) }
-                    val dialog = AlertDialog.Builder(context).setTitle(getString(R.string.MawStudioAccentCustom))
-                        .setView(layout).setNegativeButton(getString(R.string.Cancel), null)
-                        .setPositiveButton(getString(R.string.OK), null).create()
-                    dialog.setOnShowListener {
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                            val value = input.text.toString().trim()
-                            if (!hex.matches(value)) {
-                                input.error = getString(R.string.MawStudioAccentInvalid)
-                            } else {
-                                MawConfig.setString(ACCENT, value)
-                                changed()
-                                dialog.dismiss()
-                            }
-                        }
-                    }
-                    host.showDialog(dialog)
-                } else {
-                    MawConfig.setString(ACCENT, colors[i])
-                    changed()
-                }
-            }.setNegativeButton(getString(R.string.Cancel), null).create())
+        val current = runCatching { android.graphics.Color.parseColor(MawConfig.stringValue(ACCENT)) }
+            .getOrDefault(MawGlass.accentColor())
+        MawColorPickerDialog.show(host, context, getString(R.string.MawStudioAccent), current,
+            resetTitle = getString(R.string.MawStudioAccentAuto),
+            onReset = { MawConfig.setString(ACCENT, ""); changed() }) { hex ->
+            MawConfig.setString(ACCENT, hex)
+            changed()
+        }
     }
 }

@@ -378,11 +378,11 @@ object MawGiftApi {
     }
 
     // Desktop public profile GET only. No issuer credentials, moderation or asset redirects.
-    private const val DESKTOP_URL = "https://79-174-81-218.sslip.io/mawgift"
+    private val DESKTOP_URL = BuildConfig.MAWGIFT_DESKTOP_URL
 
     @JvmStatic
     fun allowsDesktopLookup(): Boolean = !BuildConfig.MAWGIFT_DISABLED &&
-        baseUrl() == "https://example.com/mawgift" && MawGiftPrefs.proxyHost().isEmpty()
+        BuildConfig.MAWGIFT_DEFAULT_ROUTE && MawGiftPrefs.proxyHost().isEmpty()
 
     private val desktopHttps by lazy {
         OkHttpClient.Builder()

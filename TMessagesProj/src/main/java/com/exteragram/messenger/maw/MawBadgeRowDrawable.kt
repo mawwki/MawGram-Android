@@ -8,13 +8,13 @@ import org.telegram.messenger.AndroidUtilities
 
 /** Name icon, optional full-colour decoration, then a separate Komaru medal. */
 class MawBadgeRowDrawable @JvmOverloads constructor(
-    private val icon: Drawable,
+    private val icon: Drawable?,
     private val medal: Drawable?,
     private val side: Int,
     private val decoration: Drawable? = null
 ) : Drawable() {
     private val step = side + AndroidUtilities.dp(3f)
-    private val width = side + (if (decoration != null) step else 0) + (if (medal != null) step else 0)
+    private val width = side + (listOfNotNull(icon, decoration, medal).size - 1).coerceAtLeast(0) * step
 
     override fun getIntrinsicWidth() = width
     override fun getIntrinsicHeight() = side
@@ -23,10 +23,13 @@ class MawBadgeRowDrawable @JvmOverloads constructor(
         val box = bounds
         if (box.isEmpty) return
         val y = box.centerY() - side / 2
-        icon.setBounds(box.left, y, box.left + side, y + side)
-        icon.draw(canvas)
+        icon?.let {
+            it.setBounds(box.left, y, box.left + side, y + side)
+            it.draw(canvas)
+        }
         decoration?.let {
-            it.setBounds(box.left + step, y, box.left + step + side, y + side)
+            val x = box.left + if (icon != null) step else 0
+            it.setBounds(x, y, x + side, y + side)
             it.draw(canvas)
         }
         medal?.let {
@@ -36,13 +39,13 @@ class MawBadgeRowDrawable @JvmOverloads constructor(
     }
 
     override fun setAlpha(alpha: Int) {
-        icon.alpha = alpha
+        icon?.alpha = alpha
         decoration?.alpha = alpha
         medal?.alpha = alpha
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
-        icon.colorFilter = colorFilter
+        icon?.colorFilter = colorFilter
         medal?.colorFilter = colorFilter
     }
 

@@ -134,10 +134,7 @@ internal object MawSettingsUi {
             val glass = MawGlass.enabled()
             setTextColor(Theme.getColor(if (glass) Theme.key_windowBackgroundWhiteBlackText else Theme.key_windowBackgroundWhiteBlueHeader))
             if (glass) {
-                background = GradientDrawable().apply {
-                    cornerRadius = dpf2(14f)
-                    setColor(MawGlass.withAlpha(Theme.getColor(Theme.key_windowBackgroundWhite), 220))
-                }
+                background = MawGlassCards.panelDrawable(14f)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) }
             }

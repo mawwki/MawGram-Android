@@ -82,7 +82,9 @@ public class SimpleActionBarMenu extends LinearLayout {
                 item.iconView.setImageResource(icon);
             }
             lp = new LinearLayout.LayoutParams(Math.min(width, dp(48)), ViewGroup.LayoutParams.MATCH_PARENT);
-            lp.leftMargin = lp.rightMargin = -dp(5);
+            // Separate glass circles need their full hit slot. The compact pill's
+            // negative margins put 42dp circles only 38dp apart.
+            lp.leftMargin = lp.rightMargin = com.exteragram.messenger.maw.MawGlass.enabled() ? 0 : -dp(5);
         }
         addView(item, index, lp);
         item.setOnClickListener(v -> {
@@ -140,6 +142,8 @@ public class SimpleActionBarMenu extends LinearLayout {
     public void updateItemsColors() {
         final int color = parentBar.getItemsColor(isActionMode);
         final int selector = parentBar.getItemsBackgroundColor(isActionMode);
+        final int iconMargin = com.exteragram.messenger.maw.MawGlass.enabled() ? 0 : -dp(5);
+        boolean spacingChanged = false;
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View view = getChildAt(a);
             if (view instanceof ActionBarMenuItem) {
@@ -147,9 +151,21 @@ public class SimpleActionBarMenu extends LinearLayout {
                 item.setIconColor(color);
                 if (item.textView != null) {
                     item.textView.setTextColor(color);
+                } else {
+                    final LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) item.getLayoutParams();
+                    if (lp.leftMargin != iconMargin || lp.rightMargin != iconMargin) {
+                        lp.leftMargin = lp.rightMargin = iconMargin;
+                        spacingChanged = true;
+                    }
                 }
                 item.setBackground(Theme.createSelectorDrawable(selector, item.textView != null ? 5 : 1));
             }
+        }
+        if (spacingChanged) {
+            // Retained tabs receive style changes without rebuilding their items.
+            // The new circles and their slots must take effect in the same layout.
+            skipNextAnimation = true;
+            requestLayout();
         }
     }
 

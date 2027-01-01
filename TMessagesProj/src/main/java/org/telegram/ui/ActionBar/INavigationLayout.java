@@ -66,6 +66,9 @@ public interface INavigationLayout {
 
     boolean isSwipeInProgress();
 
+    /** Complete owned navigation before changing window geometry or transferring fragments. */
+    default void finishNavigationTransition() {}
+
     void onPause();
     void onResume();
     void onBackPressed();

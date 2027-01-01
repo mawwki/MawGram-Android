@@ -31,6 +31,7 @@ import com.exteragram.messenger.maw.MawAvatarShapes
 import com.exteragram.messenger.maw.MawAvatarFrames
 import com.exteragram.messenger.maw.MawConfig
 import com.exteragram.messenger.maw.MawGlass
+import com.exteragram.messenger.maw.style.GlassStyleEngine
 import com.exteragram.messenger.maw.MawMotion
 import com.exteragram.messenger.maw.MawPalette
 import org.telegram.messenger.AndroidUtilities
@@ -67,7 +68,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
     override fun onThemeColorsChanged() {
         super.onThemeColorsChanged()
         // the header follows the accent swatch picked on this very screen
-        actionBar?.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
     }
 
     override fun createView(context: Context): View {
@@ -75,7 +76,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle("Оформление")
         actionBar.setAllowOverlayTitle(true)
-        actionBar.setBackgroundColor(MawGlassCards.headerColor())
+        MawGlassCards.applyHeader(actionBar)
         actionBar.setCastShadows(false)
         actionBar.setTitleColor(barFg)
         actionBar.setItemsColor(barFg, false)
@@ -91,7 +92,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
 
         val glassRoot = MawGlassRootFrame(context)
         rootGlass = glassRoot
-        val scroll = ScrollView(context).apply {
+        val scroll = MawSettingsScrollView(context).apply {
             isFillViewport = true
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -133,7 +134,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
             val changed = idx != MawGlass.currentStyleMode()
             MawGlass.setStyleMode(idx)
             // Tab layout, sheet geometry and ActionBar blur factories are created with the fragment views.
-            if (changed) parentLayout?.rebuildAllFragmentViews(false, false)
+            if (changed) parentLayout?.rebuildFragments(0)
             refreshAllVisuals()
         }
         styleStrip = sStrip
@@ -177,11 +178,11 @@ class MawGlassPreferencesActivity : BaseFragment() {
         addSliderRow(glassToggleCard, "Размытие стекла", "maw_glass_blur", 0, 48, " px") {
             refreshAllVisuals()
         }
-        addSliderRow(glassToggleCard, "Прозрачность панелей", "maw_glass_opacity", 15, 85, "%") {
-            refreshAllVisuals()
+        addSliderRow(glassToggleCard, "Плотность заливки панелей", "maw_glass_opacity", 15, 85, "%") {
+            refreshTints()
         }
-        addSliderRow(glassToggleCard, "Прозрачность пузырей", "maw_glass_bubble_opacity", 20, 95, "%") {
-            refreshAllVisuals()
+        addSliderRow(glassToggleCard, "Плотность заливки пузырей", "maw_glass_bubble_opacity", 20, 95, "%") {
+            previewCard?.invalidate()
         }
         addSliderRow(glassToggleCard, "Радиус скругления", "maw_glass_radius", 8, 28, " px") {
             refreshAllVisuals()
@@ -237,10 +238,13 @@ class MawGlassPreferencesActivity : BaseFragment() {
         addSliderRow(animCard, "Скорость анимаций", "maw_anim_speed", 50, 180, "%") {
             refreshAllVisuals()
         }
-        addSliderRow(animCard, "Частота кадров анимаций", "maw_anim_fps", 30, 240, " FPS") {
-            MawMotion.applyPreferredRefreshRate(parentActivity?.window)
-            refreshAllVisuals()
-        }
+        animCard.addView(TextView(context).apply {
+            text = "Частота анимаций — автоматически по экрану"
+            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+            textSize = 13f
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            MawSetupLinks.bind(this, "glass/maw_anim_fps")
+        }, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
         addToggleRow(animCard, "Анимация запуска MawGram", "maw_anim_splash") {}
         // MawMotion читает оба ключа, но переключателей для них не было — они всегда оставались true
         addToggleRow(animCard, "Отклик на наведение", "maw_anim_hover") { refreshAllVisuals() }
@@ -269,13 +273,19 @@ class MawGlassPreferencesActivity : BaseFragment() {
         return glassRoot
     }
 
+    private fun refreshTints() {
+        // MawConfig already updated the material. Only the tint changed, so keep the wallpaper.
+        val column = rootScroll?.getChildAt(0) as? LinearLayout ?: return
+        for (i in 0 until column.childCount) column.getChildAt(i).invalidate()
+    }
+
     private fun refreshAllVisuals() {
         MawGlass.syncMd3Palette()
         MawGlass.invalidateCache()
         val hex = MawConfig.stringValue("maw_accent_color").ifEmpty { "#A6979C" }.uppercase()
         accentHeaderLabel?.text = "Акцентный цвет · $hex"
         rootGlass?.invalidate()
-        previewCard?.invalidate()
+        refreshTints()
         styleStrip?.setSelectedIndex(MawGlass.currentStyleMode(), false)
         styleStrip?.invalidate()
         swatchStrip?.invalidate()
@@ -348,16 +358,24 @@ class MawGlassPreferencesActivity : BaseFragment() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(6f), dp(16f), dp(10f))
         }
+        fun caption(value: Int): String {
+            val displayed = when (key) {
+                "maw_glass_opacity", "maw_glass_bubble_opacity" ->
+                    GlassStyleEngine.tintPercent((value - minVal).toFloat() / (maxVal - minVal))
+                else -> value
+            }
+            return "$label · $displayed$suffix"
+        }
         val current = MawConfig.intValue(key).coerceIn(minVal, maxVal)
         val header = TextView(ctx).apply {
-            text = "$label: $current$suffix"
+            text = caption(current)
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
         }
         val seek = MawMd3SliderView(ctx).apply {
             setRangeAndValue(minVal, maxVal, current)
             onValueChanged = { v, fromUser ->
-                header.text = "$label: $v$suffix"
+                header.text = caption(v)
                 if (fromUser) {
                     MawConfig.setInt(key, v)
                     onChanged(v)
@@ -374,95 +392,18 @@ class MawGlassPreferencesActivity : BaseFragment() {
     }
 
     private fun showCustomColorDialog(context: Context) {
-        val input = EditText(context).apply {
-            inputType = InputType.TYPE_CLASS_TEXT
-            setText(MawConfig.stringValue("maw_accent_color").ifEmpty { "#A6979C" })
-            hint = "#RRGGBB"
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+        MawColorPickerDialog.show(this, context, org.telegram.messenger.LocaleController.getString(R.string.MawAccentPicker), MawGlass.accentColor()) { hex ->
+            MawConfig.setString("maw_accent_color", hex)
+            MawGlass.syncMd3Palette()
+            MawGlass.invalidateCache()
+            MawGlass.notifyStyleChanged()
+            refreshAllVisuals()
         }
-        val hsvContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
-        }
-        val previewSwatch = View(context).apply {
-            setBackgroundColor(MawGlass.accentColor())
-        }
-        hsvContainer.addView(previewSwatch, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0f, 0f, 0f, 10f))
-
-        val curHsv = FloatArray(3)
-        Color.colorToHSV(MawGlass.accentColor(), curHsv)
-        fun updateFromHsv() {
-            val c = Color.HSVToColor(curHsv)
-            previewSwatch.setBackgroundColor(c)
-            input.setText(String.format("#%06X", 0xFFFFFF and c))
-        }
-        val hueBar = SeekBar(context).apply {
-            max = 360
-            progress = curHsv[0].roundToInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser) { curHsv[0] = p.toFloat(); updateFromHsv() }
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-        val satBar = SeekBar(context).apply {
-            max = 100
-            progress = (curHsv[1] * 100).roundToInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser) { curHsv[1] = p / 100f; updateFromHsv() }
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-        val valBar = SeekBar(context).apply {
-            max = 100
-            progress = (curHsv[2] * 100).roundToInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser) { curHsv[2] = p / 100f; updateFromHsv() }
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-        hsvContainer.addView(hueBar)
-        hsvContainer.addView(satBar)
-        hsvContainer.addView(valBar)
-        hsvContainer.addView(input)
-
-        AlertDialog.Builder(context)
-            .setTitle("Свой акцентный цвет")
-            .setView(hsvContainer)
-            .setPositiveButton("Применить") { _, _ ->
-                val raw = input.text.toString().trim()
-                val normalized = if (raw.startsWith("#")) raw else "#$raw"
-                try {
-                    val parsed = Color.parseColor(normalized)
-                    val hex = String.format("#%06X", 0xFFFFFF and parsed)
-                    MawConfig.setString("maw_accent_color", hex)
-                    MawGlass.syncMd3Palette()
-                    MawGlass.invalidateCache()
-                    MawGlass.notifyStyleChanged()
-                    refreshAllVisuals()
-                } catch (_: IllegalArgumentException) {
-                }
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
     }
 
     // --- Live Glassmorphism / MD3E Preview Card (1:1 maw_glass.cpp lines 1057-1155) ---
     private class LiveGlassPreviewView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1f
-        }
         private val clipPath = Path()
         private val rectF = RectF()
         private val listR = RectF()
@@ -475,7 +416,6 @@ class MawGlassPreferencesActivity : BaseFragment() {
         private val fabR = RectF()
         private val line1 = RectF()
         private val line2 = RectF()
-        private val listBorder = RectF()
         private val topBlob = Path()
         private val bottomCookie = Path()
         private val halo = Path()
@@ -499,8 +439,6 @@ class MawGlassPreferencesActivity : BaseFragment() {
             fabR.set(composeR.right + dp(6f), composeR.top, composeR.right + dp(32f), composeR.bottom)
             line1.set(pillR.left + dp(35f), pillR.top + dp(10f), max(pillR.left + dp(45f), pillR.right - dp(13f)), pillR.top + dp(15f))
             line2.set(pillR.left + dp(35f), pillR.top + dp(20f), max(pillR.left + dp(42f), pillR.right - dp(27f)), pillR.top + dp(24f))
-            listBorder.set(listR)
-            listBorder.inset(0.5f, 0.5f)
             rectF.set(w - dpf2(78f), -dpf2(22f), w + dpf2(30f), dpf2(86f))
             MawAvatarShapes.organicBlobPath(rectF, 5, 0.16, 0.06, 18.0, topBlob)
             rectF.set(w - dp(48f), h - dp(46f), w + dp(6f), h + dp(8f))
@@ -565,13 +503,13 @@ class MawGlassPreferencesActivity : BaseFragment() {
             }
 
 
-            val panelAlpha = MawGlass.panelOpacity() / 100f
-            val glassTint = MawGlass.withAlphaF(Color.rgb(28, 25, 34), panelAlpha)
-            paint.color = if (md3e) pal.surfaceContainerLow else glassTint
-            canvas.drawRoundRect(listR, rad * 0.75f, rad * 0.75f, paint)
-            if (!md3e && MawGlass.borderEnabled()) {
-                strokePaint.color = Color.argb(36, 255, 255, 255)
-                canvas.drawRoundRect(listBorder, rad * 0.7f, rad * 0.7f, strokePaint)
+            val glass = MawGlass.enabled()
+            val fallback = if (glass || md3e) 0 else MawGlass.withAlphaF(Color.rgb(28, 25, 34), MawGlass.panelOpacity() * .01f)
+            if (glass) {
+                MawGlass.paintGlassPanel(canvas, null, listR, rad * 0.75f)
+            } else {
+                paint.color = if (md3e) pal.surfaceContainerLow else fallback
+                canvas.drawRoundRect(listR, rad * 0.75f, rad * 0.75f, paint)
             }
 
             // Active chat pill in preview
@@ -603,8 +541,12 @@ class MawGlassPreferencesActivity : BaseFragment() {
             MawGlass.paintGlassBubble(canvas, outB, dpf2(16f), dpf2(16f), dpf2(16f), dpf2(5f), outbg = true, selected = false, baseColor = accent)
 
             // Floating compose pill + expressive squircle FAB
-            paint.color = if (md3e) pal.surfaceContainerHigh else glassTint
-            canvas.drawRoundRect(composeR, dpf2(13f), dpf2(13f), paint)
+            if (glass) {
+                MawGlass.paintGlassPanel(canvas, null, composeR, dpf2(13f))
+            } else {
+                paint.color = if (md3e) pal.surfaceContainerHigh else fallback
+                canvas.drawRoundRect(composeR, dpf2(13f), dpf2(13f), paint)
+            }
             paint.color = if (md3e) pal.primary else accent
             if (md3e) {
                 canvas.drawRoundRect(fabR, dpf2(9f), dpf2(9f), paint)
@@ -980,7 +922,7 @@ class MawGlassPreferencesActivity : BaseFragment() {
             }
             canvas.restore()
             if (MawMotion.enabled() && windowVisibility == View.VISIBLE) {
-                postInvalidateDelayed(33L)
+                com.exteragram.messenger.maw.MawFrameClock.request(this)
             }
         }
 

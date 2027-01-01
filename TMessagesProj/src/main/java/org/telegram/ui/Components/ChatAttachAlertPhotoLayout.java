@@ -1599,7 +1599,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 fos.flush();
                 fos.close();
             } catch (IOException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
 
             float scale = AvatarConstructorFragment.STICKER_DEFAULT_SCALE;
@@ -1639,7 +1639,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 fos.flush();
                 fos.close();
             } catch (IOException e) {
-                e.printStackTrace();
+                org.telegram.messenger.PrivateLog.e(e);
             }
 
             MediaController.PhotoEntry photoEntry;

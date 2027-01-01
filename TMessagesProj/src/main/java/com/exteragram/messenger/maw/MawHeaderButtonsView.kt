@@ -131,9 +131,8 @@ class MawHeaderButtonsView(
 
             val btn = FrameLayout(context).apply {
                 contentDescription = getString(def.titleRes)
-                background = GradientDrawable().apply {
+                background = if (MawGlass.enabled()) GlassControlDrawable(isOn) else GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    if (MawGlass.borderEnabled()) setStroke(dp(1f), MawGlass.RIM)
                     if (isOn) {
                         setColor(MawGlass.withAlpha(accent, if (dark) 190 else 215))
                     } else {
@@ -158,7 +157,9 @@ class MawHeaderButtonsView(
             val icon = ImageView(context).apply {
                 setImageResource(def.iconRes)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                colorFilter = PorterDuffColorFilter(if (isOn) Color.WHITE else fgNormal, PorterDuff.Mode.SRC_IN)
+                val ink = if (MawGlass.enabled()) Theme.getColor(Theme.key_actionBarDefaultIcon)
+                    else if (isOn) Color.WHITE else fgNormal
+                colorFilter = PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_IN)
             }
             btn.addView(icon, LayoutHelper.createFrame(iconSize, iconSize, Gravity.CENTER))
             row.addView(btn, LayoutHelper.createLinear(size, size, Gravity.CENTER_VERTICAL, 3, 0, 3, 0))
@@ -317,7 +318,7 @@ class MawHeaderButtonsView(
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(dp(10f), dp(8f), dp(8f), dp(8f))
-                        background = GradientDrawable().apply {
+                        background = if (MawGlass.enabled()) GlassControlDrawable(true, dpf2(12f)) else GradientDrawable().apply {
                             cornerRadius = dpf2(12f)
                             setColor(if (dark) Color.argb(32, 255, 255, 255) else Color.argb(22, 0, 0, 0))
                         }
@@ -397,7 +398,7 @@ class MawHeaderButtonsView(
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
                             setPadding(dp(10f), dp(9f), dp(12f), dp(9f))
-                            background = GradientDrawable().apply {
+                            background = if (MawGlass.enabled()) GlassControlDrawable(false, dpf2(12f)) else GradientDrawable().apply {
                                 cornerRadius = dpf2(12f)
                                 setColor(if (dark) Color.argb(18, 255, 255, 255) else Color.argb(12, 0, 0, 0))
                             }
